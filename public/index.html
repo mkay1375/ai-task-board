@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI Task Board</title>
+  <link rel="stylesheet" href="/board.css">
+  <script type="module" src="/board.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="/" aria-label="AI Task Board home"><span class="mark" aria-hidden="true"></span>AI Task Board</a>
+      <div class="sync">
+        <span id="sync-status" role="status">Connecting…</span>
+        <button id="refresh" type="button">Sync now</button>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="board-heading">
+      <div>
+        <h1>Task board</h1>
+        <p>Follow your Codex chats through to merge.</p>
+      </div>
+      <label class="filter">
+        <span>Project</span>
+        <select id="project"><option value="">All projects</option></select>
+      </label>
+    </div>
+    <div id="issues" hidden role="status"></div>
+    <div class="board">
+      <section class="lane doing" aria-labelledby="doing-title">
+        <header><h2 id="doing-title">Doing</h2><span id="doing-count" class="count"></span></header>
+        <ul id="doing" class="tasks"></ul>
+      </section>
+      <section class="lane done" aria-labelledby="done-title">
+        <header><h2 id="done-title">Done</h2><span id="done-count" class="count"></span></header>
+        <ul id="done" class="tasks"></ul>
+      </section>
+    </div>
+  </main>
+  <dialog id="link-dialog" aria-labelledby="dialog-title">
+    <form id="link-form">
+      <h2 id="dialog-title">Link a pull request</h2>
+      <p id="dialog-task"></p>
+      <label for="pull-url">Pull request URL</label>
+      <input id="pull-url" name="url" type="url" placeholder="https://github.com/owner/repo/pull/42" required>
+      <p id="link-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="auto-link" type="button" class="text-button">Use automatic matching</button>
+        <button id="cancel" type="button">Cancel</button>
+        <button class="primary" type="submit">Save PR link</button>
+      </div>
+    </form>
+  </dialog>
+  <template id="task-template">
+    <li class="task">
+      <div class="task-top"><span class="repository"></span><time></time></div>
+      <h3></h3>
+      <p class="activity"></p>
+      <div class="task-actions">
+        <a class="chat-link">Open chat</a>
+        <a class="pr-link" hidden></a>
+        <button class="text-button link-button" type="button">Link PR</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

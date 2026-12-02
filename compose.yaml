@@ -1,0 +1,44 @@
+name: ai-task-board
+
+services:
+  board:
+    build: .
+    init: true
+    restart: unless-stopped
+    user: "${AI_BOARD_UID:-1000}:${AI_BOARD_GID:-1000}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777,size=768m
+    ports:
+      - "127.0.0.1:4177:4177"
+    environment:
+      AI_BOARD_LISTEN_HOST: 0.0.0.0
+      AI_BOARD_CODEX_STORE: /codex
+      AI_BOARD_GITHUB_TOKEN_FILE: /run/secrets/github_token
+      AI_BOARD_STATE: /data/tasks.json
+      AI_BOARD_POLL_SECONDS: "${AI_BOARD_POLL_SECONDS:-60}"
+      AI_BOARD_HISTORY_DAYS: "${AI_BOARD_HISTORY_DAYS:-14}"
+    volumes:
+      - type: bind
+        source: "${AI_BOARD_CODEX_HOME:-${HOME}/.codex}"
+        target: /codex
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.board
+        target: /data
+        bind:
+          create_host_path: false
+    secrets:
+      - github_token
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4177/api/board').then(r=>r.json()).then(b=>{if(!b.lastSync||Object.values(b.sources).some(Boolean))process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 10s
+      start_period: 30s
+
+secrets:
+  github_token:
+    environment: AI_BOARD_GITHUB_TOKEN
