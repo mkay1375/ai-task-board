@@ -1,7 +1,8 @@
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, copyFileSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { chatMessage, turnActivity } from './chat.mjs';
 
 let cacheDirectory;
 const snapshots = new Map();
@@ -17,7 +18,17 @@ function fingerprint(path) {
 }
 
 function snapshot(source) {
-  cacheDirectory ||= mkdtempSync(join(tmpdir(), 'codex-board-'));
+  if (!cacheDirectory) {
+    if (process.env.AI_BOARD_CONTAINER === '1') {
+      // A restarted container may have left a snapshot in its private writable layer.
+      for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
+        if (entry.isDirectory() && /^codex-board-[A-Za-z0-9]{6}$/.test(entry.name)) {
+          rmSync(join(tmpdir(), entry.name), { recursive: true, force: true });
+        }
+      }
+    }
+    cacheDirectory = mkdtempSync(join(tmpdir(), 'codex-board-'));
+  }
   const previous = snapshots.get(source);
   const wal = `${source}-wal`;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -48,6 +59,43 @@ function snapshot(source) {
   throw new Error('Codex database changed during all snapshot attempts.');
 }
 
+const rolloutActivity = new Map();
+
+function currentRolloutStatus(path) {
+  if (!path) return null;
+  let fd;
+  try {
+    const info = statSync(path);
+    const cached = rolloutActivity.get(path);
+    if (cached?.size === info.size && cached.mtime === info.mtimeMs) return cached.status;
+    fd = openSync(path, 'r');
+    let end = info.size;
+    let suffix = '';
+    let status = null;
+    while (end > 0 && !status) {
+      const start = Math.max(0, end - 65536);
+      const buffer = Buffer.alloc(end - start);
+      readSync(fd, buffer, 0, buffer.length, start);
+      const lines = (buffer.toString('utf8') + suffix).split('\n');
+      suffix = start ? lines.shift() : '';
+      for (let index = lines.length - 1; index >= 0; index--) {
+        let event;
+        try { event = JSON.parse(lines[index]); } catch { continue; }
+        if (event.type !== 'event_msg') continue;
+        status = { task_started: 'inProgress', task_complete: 'completed', turn_aborted: 'interrupted' }[event.payload?.type];
+        if (status) break;
+      }
+      end = start;
+    }
+    rolloutActivity.set(path, { size: info.size, mtime: info.mtimeMs, status });
+    return status;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 function findDatabase(directory, prefix) {
   const pattern = new RegExp(`^${prefix}_(\\d+)\\.sqlite$`);
   return readdirSync(directory)
@@ -56,20 +104,23 @@ function findDatabase(directory, prefix) {
     .sort((a, b) => b.version - a.version)[0]?.name;
 }
 
-export function openCodexStore(directory) {
+export function openCodexStore(directory, { live = false } = {}) {
   const stateName = findDatabase(directory, 'state');
   const historyName = findDatabase(directory, 'thread_history');
   if (!stateName) throw new Error('No Codex state database was found in the mounted directory.');
 
-  const state = new DatabaseSync(snapshot(join(directory, stateName)), { readOnly: true });
+  const database = name => new DatabaseSync(live ? join(directory, name) : snapshot(join(directory, name)), { readOnly: true });
+  const state = database(stateName);
+  const hasRollout = state.prepare('PRAGMA table_info(threads)').all().some(column => column.name === 'rollout_path');
   let history;
   try {
     history = historyName
-      ? new DatabaseSync(snapshot(join(directory, historyName)), { readOnly: true })
+      ? database(historyName)
       : null;
     const threads = state.prepare(`
       SELECT id, cwd, name, COALESCE(NULLIF(preview, ''), first_user_message, title) AS preview,
-             created_at AS createdAt, updated_at AS updatedAt, git_branch, git_origin_url
+             created_at AS createdAt, updated_at AS updatedAt, git_branch, git_origin_url,
+             ${hasRollout ? "rollout_path" : "NULL"} AS rolloutPath
       FROM threads
       WHERE archived = 0 AND updated_at >= ? AND source IN ('cli', 'vscode', 'appServer', 'unknown')
         AND COALESCE(thread_source, 'user') = 'user'
@@ -80,12 +131,20 @@ export function openCodexStore(directory) {
       WHERE thread_id = ? AND attachment_type = 'pull_request'
     `);
     const latest = history?.prepare(`
-      SELECT status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1
+      SELECT t.status, i.item_json FROM thread_turns AS t
+      LEFT JOIN thread_items AS i ON i.thread_id = t.thread_id AND i.item_id = t.final_agent_item_id
+      WHERE t.thread_id = ? ORDER BY t.rollout_ordinal DESC LIMIT 1
     `);
     const replies = history?.prepare(`
       SELECT i.item_json FROM thread_turns AS t
       LEFT JOIN thread_items AS i ON i.thread_id = t.thread_id AND i.item_id = t.final_agent_item_id
       WHERE t.thread_id = ? ORDER BY t.rollout_ordinal DESC LIMIT 3
+    `);
+
+    const messages = history?.prepare(`
+      SELECT rollout_ordinal, item_json FROM thread_items
+      WHERE thread_id = ? AND rollout_ordinal < ? AND item_type IN ('userMessage', 'agentMessage')
+      ORDER BY rollout_ordinal DESC LIMIT 51
     `);
 
     return {
@@ -103,14 +162,19 @@ export function openCodexStore(directory) {
           if (message?.type === 'agentMessage' && message.text) yield message.text;
         }
       },
-      status(thread) {
-        switch (latest?.get(thread.id)?.status) {
-          case 'completed': return 'Last turn completed';
-          case 'failed': return 'Last turn failed';
-          case 'interrupted': return 'Last turn interrupted';
-          case 'inProgress': return 'Last recorded turn is in progress';
-          default: return 'Activity unavailable';
-        }
+      activity(thread) {
+        const turn = latest?.get(thread.id);
+        return turnActivity((live && currentRolloutStatus(thread.rolloutPath)) || turn?.status, turn?.item_json && JSON.parse(turn.item_json));
+      },
+      conversation(threadId, cursor) {
+        const before = cursor === null ? Number.MAX_SAFE_INTEGER : Number(cursor);
+        if (!Number.isSafeInteger(before) || before < 0) return { messages: [], nextCursor: null };
+        const items = messages?.all(threadId, before) || [];
+        const page = items.slice(0, 50);
+        return {
+          messages: page.map(row => chatMessage(JSON.parse(row.item_json))).filter(Boolean).reverse(),
+          nextCursor: items.length > 50 ? String(page.at(-1).rollout_ordinal) : null,
+        };
       },
       close() {
         history?.close();

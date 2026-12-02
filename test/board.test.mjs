@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { loadInstances } from '../instances.mjs';
 import { createBoard } from '../board.mjs';
 import { parsePullUrl } from '../github.mjs';
 
@@ -12,6 +13,7 @@ test('discovers chats and only moves a task to Done after a confirmed merge', as
   const flag = join(root, 'merged');
   const store = join(root, 'state', 'tasks.json');
   const previous = process.env.PATH;
+  const previousHome = process.env.AI_BOARD_CODEX_HOME;
   const repo = 'https://github.com/acme/widget';
   await mkdir(bin);
   try {
@@ -61,9 +63,13 @@ if (!result) process.exit(1);
 console.log(JSON.stringify(result));
 `, { mode: 0o700 });
     process.env.PATH = `${bin}:${previous}`;
-    const board = await createBoard(store, 14);
+    process.env.AI_BOARD_CODEX_HOME = root;
+    await mkdir(join(root, 'state'));
+    const settings = join(root, 'state', 'instances.json');
+    const instances = await loadInstances(settings);
+    const board = await createBoard(store, 14, instances);
     await board.refresh();
-    const card = (id, current = board) => current.snapshot().tasks.find(task => task.id === id);
+    const card = (id, current = board) => current.snapshot().tasks.find(task => task.id === `local-${id}`);
     assert.deepEqual(board.snapshot().sources, { codex: null, github: null });
     assert.equal(card('attachment').pullState, 'open');
     assert.equal(card('branch').pullState, 'closed');
@@ -75,13 +81,29 @@ console.log(JSON.stringify(result));
     await board.refresh();
     assert.equal(card('attachment').pullState, 'merged');
     assert.equal(card('branch').pullState, 'closed');
-    await board.link('untied', parsePullUrl(`${repo}/pull/6`));
-    const restarted = await createBoard(store, 14);
+    await board.link('local-untied', parsePullUrl(`${repo}/pull/6`));
+    await instances.save([{ id: 'local', name: 'Test instance', enabled: false }]);
+    const persisted = await loadInstances(settings);
+    assert.deepEqual(persisted.publicList(), [{ id: 'local', name: 'Test instance', enabled: false, home: root,
+      profile: undefined, socket: undefined, custom: false }]);
+    assert.equal(board.snapshot().tasks.length, 0);
+    await persisted.save([{ id: 'local', name: 'Test instance', enabled: true }]);
+    const restarted = await createBoard(store, 14, persisted);
+    await restarted.markDone('local-branch', true);
+    await restarted.refresh();
+    assert.equal(card('branch', restarted).manualDone, true);
+    const reloaded = await createBoard(store, 14, persisted);
+    assert.equal(card('branch', reloaded).manualDone, true);
+    await reloaded.markDone('local-branch', false);
+    assert.equal(card('branch', reloaded).manualDone, false);
+    assert.equal(card('chat', restarted).openUrl, 'codex://threads/chat');
     assert.equal(card('untied', restarted).pullState, 'merged');
     assert.equal(card('untied', restarted).linkSource, 'manual');
     assert.equal(card('chat', restarted).pull.url, `${repo}/pull/5`);
   } finally {
     process.env.PATH = previous;
+    if (previousHome === undefined) delete process.env.AI_BOARD_CODEX_HOME;
+    else process.env.AI_BOARD_CODEX_HOME = previousHome;
     await rm(root, { recursive: true, force: true });
   }
 });

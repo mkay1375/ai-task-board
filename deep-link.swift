@@ -1,0 +1,109 @@
+import AppKit
+
+final class LinkHandler: NSObject, NSApplicationDelegate {
+  private let bundleID = "com.openai.codex"
+  private let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+  private var businessHome: String { "\(home)/.chatgpt-business" }
+  private var businessProfile: String { "\(businessHome)/profile" }
+
+  private func location(for id: String) -> (home: String, profile: String?)? {
+    if id == "business" { return ("\(businessHome)/codex", businessProfile) }
+    if id == "personal" { return ("\(home)/.codex", nil) }
+    guard UUID(uuidString: id) != nil,
+          let path = Bundle.main.object(forInfoDictionaryKey: "BoardInstancesPath") as? String,
+          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let instances = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]],
+          let instance = instances[id], instance["enabled"] as? Bool == true,
+          let codexHome = instance["home"] as? String, codexHome.hasPrefix("/"),
+          let profile = instance["profile"] as? String, profile.hasPrefix("/") else { return nil }
+    return (codexHome, profile)
+  }
+
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    NSAppleEventManager.shared().setEventHandler(
+      self, andSelector: #selector(receive(_:reply:)), forEventClass: 0x4755524c, andEventID: 0x4755524c)
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { NSApp.terminate(nil) }
+  }
+
+  private func application(for profile: String?) -> NSRunningApplication? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { app in
+      let ps = Process()
+      let output = Pipe()
+      ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+      ps.arguments = ["-ww", "-p", String(app.processIdentifier), "-o", "command="]
+      ps.standardOutput = output
+      guard (try? ps.run()) != nil else { return false }
+      let data = output.fileHandleForReading.readDataToEndOfFile()
+      ps.waitUntilExit()
+      guard ps.terminationStatus == 0, let command = String(data: data, encoding: .utf8) else { return false }
+      if let profile {
+        return command.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(" --user-data-dir=\(profile)")
+          || command.contains(" --user-data-dir=\(profile) ")
+      }
+      return !command.contains(" --user-data-dir")
+    }
+  }
+
+  @objc private func receive(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    guard let raw = event.paramDescriptor(forKeyword: 0x2d2d2d2d)?.stringValue,
+          let url = URLComponents(string: raw), url.scheme == "ai-task-board",
+          let id = url.host, let instance = location(for: id),
+          url.user == nil, url.password == nil, url.port == nil,
+          url.query == nil, url.fragment == nil else { return }
+    let parts = url.path.split(separator: "/")
+    guard parts.count == 2, parts[0] == "threads", let threadID = UUID(uuidString: String(parts[1])) else { return }
+    let link = "codex://threads/\(threadID.uuidString.lowercased())"
+    if let app = application(for: instance.profile) {
+      deliver(link, to: app)
+      return
+    }
+
+    let config = NSWorkspace.OpenConfiguration()
+    config.createsNewApplicationInstance = true
+    if let profile = instance.profile {
+      config.arguments = ["--user-data-dir=\(profile)"]
+      config.environment = ["CODEX_HOME": instance.home, "CODEX_ELECTRON_USER_DATA_PATH": profile]
+    }
+    guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+      fail("Install ChatGPT before opening a Codex chat.")
+      return
+    }
+    NSWorkspace.shared.openApplication(at: appURL, configuration: config) { [self] app, _ in
+      DispatchQueue.main.async {
+        guard let app else { self.fail("Could not launch ChatGPT."); return }
+        self.deliver(link, to: app)
+      }
+    }
+  }
+
+  private func deliver(_ link: String, to app: NSRunningApplication) {
+    let target = NSAppleEventDescriptor(processIdentifier: app.processIdentifier)
+    let event = NSAppleEventDescriptor(eventClass: 0x4755524c, eventID: 0x4755524c,
+      targetDescriptor: target, returnID: -1, transactionID: 0)
+    event.setParam(NSAppleEventDescriptor(string: link), forKeyword: 0x2d2d2d2d)
+    do {
+      _ = try event.sendEvent(options: [.noReply, .neverInteract], timeout: 5)
+      app.activate()
+    } catch {
+      fail("Could not send the link to ChatGPT. \(error.localizedDescription)")
+      return
+    }
+    NSApp.terminate(nil)
+  }
+
+  private func fail(_ message: String) {
+    let alert = NSAlert()
+    alert.messageText = message
+    alert.runModal()
+    NSApp.terminate(nil)
+  }
+}
+
+let app = NSApplication.shared
+let handler = LinkHandler()
+app.delegate = handler
+app.run()

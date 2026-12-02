@@ -1,3 +1,4 @@
+import { chatMessage, turnActivity } from './chat.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,19 +9,22 @@ const desktopHome = join(homedir(), '.chatgpt-business', 'codex');
 const codexHome = process.env.AI_BOARD_CODEX_HOME || process.env.CODEX_HOME
   || (existsSync(join(desktopHome, 'sessions')) ? desktopHome : join(homedir(), '.codex'));
 
-export async function connectCodex() {
-  const socket = process.env.AI_BOARD_CODEX_SOCKET;
+export async function connectCodex(home = codexHome, socket = process.env.AI_BOARD_CODEX_SOCKET, experimentalApi = false) {
   const args = socket ? ['app-server', 'proxy', '--sock', socket] : ['app-server', '--stdio'];
-  const child = spawn('codex', args, {
-    env: { ...process.env, CODEX_HOME: codexHome },
+  const child = spawn(process.env.AI_BOARD_CODEX_BIN || 'codex', args, {
+    env: { ...process.env, CODEX_HOME: home },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
+  const closed = new Promise(resolve => child.once('close', resolve));
   const pending = new Map();
+  const listeners = new Set();
   let nextId = 0;
   let disconnected = false;
   function disconnect() {
     disconnected = true;
     for (const { reject } of pending.values()) reject(new Error('Codex App Server disconnected.'));
+    for (const listener of listeners) listener(null);
+    listeners.clear();
   }
   child.on('error', disconnect);
   child.on('close', disconnect);
@@ -29,6 +33,13 @@ export async function connectCodex() {
   lines.on('line', line => {
     let message;
     try { message = JSON.parse(line); } catch { return; }
+    if (message.method) {
+      if (message.id !== undefined) send({ id: message.id, error: {
+        code: -32601, message: 'Interactive requests must be handled in Codex.',
+      } });
+      else for (const listener of listeners) listener(message);
+      return;
+    }
     const request = pending.get(message.id);
     if (!request) return;
     if (message.error) {
@@ -59,15 +70,22 @@ export async function connectCodex() {
     lines.close();
     child.stdin.end();
     child.kill();
+    return closed;
   }
   try {
-    await call('initialize', { clientInfo: { name: 'ai_task_board', version: '0.1.0' } });
+    await call('initialize', {
+      clientInfo: { name: 'ai_task_board', version: '0.1.0' },
+      ...(experimentalApi && { capabilities: { experimentalApi } }),
+    });
     send({ method: 'initialized' });
   } catch (error) {
     close();
     throw error;
   }
-  return { call, close };
+  return { call, close, onNotification(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  } };
 }
 
 export async function* recentThreads(codex, since) {
@@ -107,42 +125,72 @@ export async function* recentFinalMessages(codex, threadId) {
   }
 }
 
-export async function chatStatus(codex, thread) {
+async function chatActivity(codex, thread) {
   const { type, activeFlags } = thread.status || {};
   if (type === 'active') {
-    if (activeFlags?.includes('waitingOnApproval')) return 'Waiting for approval';
-    if (activeFlags?.includes('waitingOnUserInput')) return 'Waiting for input';
-    return 'Codex running';
+    if (activeFlags?.includes('waitingOnApproval')) return { status: 'Waiting for approval', reply: null };
+    if (activeFlags?.includes('waitingOnUserInput')) return { status: 'Waiting for input', reply: 'question' };
+    return { status: 'Codex running', reply: null };
   }
-  if (type === 'systemError') return 'Codex reported an error';
+  if (type === 'systemError') return { status: 'Codex reported an error', reply: null };
   try {
     const { data } = await codex.call('thread/turns/list', {
-      threadId: thread.id, limit: 1, itemsView: 'notLoaded',
+      threadId: thread.id, limit: 1, itemsView: 'full',
     });
-    switch ((data[0]?.turn || data[0])?.status) {
-      case 'completed': return 'Last turn completed';
-      case 'failed': return 'Last turn failed';
-      case 'interrupted': return 'Last turn interrupted';
-      case 'inProgress': return 'Turn in progress';
-      default: return 'Activity unavailable';
-    }
+    const turn = data[0]?.turn || data[0];
+    const message = turn?.items?.findLast(item => item.type === 'agentMessage' && item.phase === 'final_answer');
+    return turnActivity(turn?.status, message);
   } catch {
-    return 'Activity unavailable';
+    return turnActivity();
   }
 }
 
-export async function openThreadStore() {
-  const storePath = process.env.AI_BOARD_CODEX_STORE;
+async function chatConversation(codex, threadId, cursor) {
+  const page = await codex.call('thread/turns/list', {
+    threadId, cursor: cursor ?? undefined, limit: 6, sortDirection: 'desc', itemsView: 'full',
+  });
+  const messages = page.data.slice().reverse().flatMap(turn => (turn.turn || turn).items || []);
+  return {
+    messages: messages.map(chatMessage).filter(Boolean),
+    nextCursor: page.nextCursor ?? null,
+  };
+}
+
+export async function openThreadStore({ id, store: storePath, home, socket, viaHost }, host) {
+  if (viaHost || (storePath && host)) {
+    let rows;
+    let fallback;
+    return {
+      async *threads(since) {
+        try {
+          const data = await host('threads', { instanceId: id, since });
+          rows = new Map(data.map(row => [row.thread.id, row]));
+          for (const row of data) yield row.thread;
+        } catch (error) {
+          if (!storePath) throw error;
+          const { openCodexStore } = await import('./codex-store.mjs');
+          fallback = openCodexStore(storePath);
+          yield* fallback.threads(since);
+        }
+      },
+      attachments: threadId => fallback ? fallback.attachments(threadId) : rows.get(threadId).attachments,
+      finalMessages: threadId => fallback ? fallback.finalMessages(threadId) : rows.get(threadId).messages,
+      activity: thread => fallback ? fallback.activity(thread) : rows.get(thread.id).activity,
+      conversation: (threadId, cursor) => host('conversation', { instanceId: id, threadId, cursor }),
+      close() { fallback?.close(); },
+    };
+  }
   if (storePath) {
     const { openCodexStore } = await import('./codex-store.mjs');
     return openCodexStore(storePath);
   }
-  const codex = await connectCodex();
+  const codex = await connectCodex(home, socket ?? null);
   return {
     threads: since => recentThreads(codex, since),
     attachments: id => pullAttachments(codex, id),
     finalMessages: id => recentFinalMessages(codex, id),
-    status: thread => chatStatus(codex, thread),
+    activity: thread => chatActivity(codex, thread),
+    conversation: (id, cursor) => chatConversation(codex, id, cursor),
     close: codex.close,
   };
 }

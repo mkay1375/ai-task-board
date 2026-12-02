@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Codex chat · AI Task Board</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/board.css">
+  <script type="module" src="/chat.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="/"><span class="mark" aria-hidden="true"></span>AI Task Board</a>
+    </div>
+  </header>
+  <main class="shell chat-page">
+    <h1 id="chat-title">Codex chat</h1>
+    <p id="chat-context">Read-only chat</p>
+    <a id="open-codex" target="_blank" rel="noopener noreferrer" hidden>Open in Codex ↗</a>
+    <p id="chat-state" role="status">Loading messages…</p>
+    <button id="older" type="button" hidden>Load earlier messages</button>
+    <ol id="chat-messages" class="chat-messages"></ol>
+  </main>
+</body>
+</html>

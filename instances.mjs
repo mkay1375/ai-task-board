@@ -1,0 +1,98 @@
+import { existsSync } from 'node:fs';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { isAbsolute, join } from 'node:path';
+
+export async function loadInstances(file) {
+  const personalHome = join(homedir(), '.codex');
+  const businessHome = join(homedir(), '.chatgpt-business', 'codex');
+  const mountedStore = process.env.AI_BOARD_CODEX_STORE;
+  const mountedPersonal = process.env.AI_BOARD_CODEX_PERSONAL_STORE;
+  const override = process.env.AI_BOARD_CODEX_HOME || process.env.CODEX_HOME;
+  const business = { id: 'business', name: 'ChatGPT Business', enabled: true, home: process.env.AI_BOARD_BUSINESS_HOST_HOME || businessHome };
+  const personal = { id: 'personal', name: 'ChatGPT Personal', enabled: true, home: process.env.AI_BOARD_PERSONAL_HOST_HOME || personalHome };
+  let available;
+  let legacyId;
+  if (mountedStore || mountedPersonal) {
+    available = [
+      ...(mountedStore ? [{ ...business, store: mountedStore }] : []),
+      ...(mountedPersonal ? [{ ...personal, store: mountedPersonal }] : []),
+    ];
+    legacyId = mountedStore ? business.id : personal.id;
+  } else if (override || process.env.AI_BOARD_CODEX_SOCKET) {
+    available = [{ id: 'local', name: 'Codex', enabled: true, home: override, socket: process.env.AI_BOARD_CODEX_SOCKET }];
+    legacyId = 'local';
+  } else {
+    available = [
+      ...(existsSync(businessHome) ? [{ ...business, home: businessHome }] : []),
+      { ...personal, home: personalHome },
+    ];
+    legacyId = available[0].id;
+  }
+
+  let preferences = {};
+  let writes = Promise.resolve();
+  let firstRun = false;
+  try {
+    preferences = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    firstRun = true;
+  }
+
+  const all = () => [
+    ...available.map(instance => ({ ...instance, ...preferences[instance.id] })),
+    ...Object.entries(preferences).filter(([id, value]) => value.custom && /^[a-z0-9-]+$/.test(id))
+      .map(([id, value]) => ({ ...value, id, viaHost: Boolean(mountedStore || mountedPersonal) })),
+  ];
+  const publicList = () => all().map(({ id, name, enabled, home, profile, socket, custom }) =>
+    ({ id, name, enabled, home, profile, socket, custom: Boolean(custom) }));
+
+  async function save(values) {
+    if (!Array.isArray(values)) return false;
+    const operation = writes.then(async () => {
+      const current = new Map(all().map(instance => [instance.id, instance]));
+      const seen = new Set();
+      const next = Object.create(null);
+      for (const value of values) {
+        if (typeof value?.name !== 'string' || !value.name.trim() || value.name.length > 80 ||
+            typeof value.enabled !== 'boolean') return false;
+        const existing = value.id && current.get(value.id);
+        if (value.id && (!existing || seen.has(value.id))) return false;
+        const id = existing?.id || randomUUID();
+        seen.add(id);
+        const entry = { name: value.name.trim(), enabled: value.enabled };
+        if (!existing || existing.custom) {
+          if ([value.home, value.profile, value.socket].some(path => path != null && typeof path !== 'string')) return false;
+          const home = value.home?.trim();
+          const profile = value.profile?.trim() || null;
+          const socket = value.socket?.trim() || null;
+          if (!isAbsolute(home || '') || [home, profile, socket].some(path =>
+            path && (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))))) return false;
+          Object.assign(entry, { home, profile, socket, custom: true });
+        }
+        next[id] = entry;
+      }
+      if (!available.every(instance => seen.has(instance.id))) return false;
+      const temp = `${file}.${process.pid}.tmp`;
+      await writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
+      await rename(temp, file);
+      preferences = next;
+      return true;
+    });
+    writes = operation.catch(() => {});
+    return operation;
+  }
+
+  if (firstRun) await save(publicList());
+  return {
+    all, publicList, save, legacyId,
+    get: id => all().find(instance => instance.id === id),
+    link(id, threadId) {
+      const instance = all().find(item => item.id === id);
+      if (instance?.custom && !instance.profile) return null;
+      return id === 'local' ? `codex://threads/${threadId}` : `ai-task-board://${id}/threads/${threadId}`;
+    },
+  };
+}

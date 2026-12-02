@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const exec = promisify(execFile);
 const allowedHosts = new Set(['github.com', ...(process.env.AI_BOARD_GITHUB_HOSTS || '')
@@ -72,6 +73,28 @@ export function mentionedPulls(text, repo) {
   return [...pulls.values()];
 }
 
+async function fetchPage(url, headers) {
+  function request() {
+    return fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+  }
+  let response;
+  try {
+    response = await request();
+  } catch {
+    await delay(400);
+    return request();
+  }
+  if (![429, 500, 502, 503, 504].includes(response.status)) return response;
+  const retryAfter = response.headers.get('retry-after');
+  const retryDelay = retryAfter === null ? 400
+    : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+  if (!Number.isFinite(retryDelay) || retryDelay > 2000 ||
+      response.headers.get('x-ratelimit-remaining') === '0') return response;
+  await response.body?.cancel();
+  await delay(Math.max(0, retryDelay));
+  return request();
+}
+
 async function githubFetch(repo, path, paginate) {
   if (repo.host !== 'github.com') throw new Error('The Docker GitHub credential is scoped to github.com.');
   const token = (await readFile(process.env.AI_BOARD_GITHUB_TOKEN_FILE, 'utf8')).trim();
@@ -80,13 +103,15 @@ async function githubFetch(repo, path, paginate) {
   let url = new URL(path, origin + '/');
   const pages = [];
   while (url && url.origin === origin) {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10000),
+    const response = await fetchPage(url, {
+      Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`,
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`GitHub API returned HTTP ${response.status}.`);
+      throw new Error(`GitHub API returned HTTP ${response.status}.`, {
+        cause: { status: response.status, rateLimited: response.status === 429 ||
+          response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after') },
+      });
     }
     const data = await response.json();
     if (!paginate) return data;

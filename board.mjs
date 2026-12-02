@@ -11,22 +11,37 @@ async function inBatches(items, action) {
   }
 }
 
-export async function createBoard(stateFile, historyDays) {
+export async function createBoard(stateFile, historyDays, instances, host, { todayFirst = false } = {}) {
   let tasks = new Map();
   try {
     const saved = JSON.parse(await readFile(stateFile, 'utf8'));
-    tasks = new Map(saved.map(task => [task.id, task]));
+    for (const task of saved) {
+      const instanceId = task.instanceId || instances.legacyId;
+      const threadId = task.threadId || task.id;
+      const id = `${instanceId}-${threadId}`;
+      tasks.set(id, { ...task, id, threadId, instanceId });
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
 
+  let loadedDays = todayFirst ? 0 : historyDays;
+  function historySince() {
+    if (!todayFirst) return Math.floor(Date.now() / 1000) - historyDays * 86400;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - loadedDays);
+    return Math.floor(start.getTime() / 1000);
+  }
   let refreshing = null;
   let lastSync = null;
   let sources = {};
   let writes = Promise.resolve();
   const nextDiscovery = new Map();
   const repoCache = new Map();
-  let attachmentsSupported = true;
+  const defaultBranches = new Map();
+  let defaultBranchesExpire = 0;
+  const unsupportedAttachments = new Set();
 
   function commit(change) {
     const operation = writes.then(async () => {
@@ -42,45 +57,48 @@ export async function createBoard(stateFile, historyDays) {
     return operation;
   }
 
-  async function getThreads(updated, reportedPulls) {
-    const codex = await openThreadStore();
+  async function getThreads(instance, updated, reportedPulls) {
+    const codex = await openThreadStore(instance, host);
     try {
-      const since = Math.floor(Date.now() / 1000) - historyDays * 86400;
+      const since = historySince();
       const threads = [];
       for await (const thread of codex.threads(since)) threads.push(thread);
       await inBatches(threads, async thread => {
-        const previous = updated.get(thread.id);
+        const id = `${instance.id}-${thread.id}`;
+        const previous = updated.get(id);
         const remote = thread.gitInfo?.originUrl;
-        if (!process.env.AI_BOARD_CODEX_STORE && !remote && thread.cwd && !repoCache.has(thread.cwd)) {
+        if (!instance.store && !instance.viaHost && !remote && thread.cwd && !repoCache.has(thread.cwd)) {
           repoCache.set(thread.cwd, localRepository(thread.cwd));
         }
         const repo = remote ? repository(remote) : await repoCache.get(thread.cwd) || null;
+        const activity = await codex.activity(thread);
         const task = {
-          ...previous, id: thread.id,
+          ...previous, id, threadId: thread.id, instanceId: instance.id,
           title: (thread.name?.trim() || thread.preview?.trim() || 'Untitled Codex chat').slice(0, 240),
           project: basename(thread.cwd || '') || 'Codex',
+          projectFolder: thread.cwd || null,
           repo, branch: thread.gitInfo?.branch || null, createdAt: thread.createdAt,
           updatedAt: thread.updatedAt,
-          codexStatus: previous?.pullState === 'merged' ? previous.codexStatus : await codex.status(thread),
+          codexStatus: activity.status,
         };
         updated.set(task.id, task);
         if (task.pull || Date.now() < (nextDiscovery.get(task.id) || 0)) return;
         task.match = null;
-        if (attachmentsSupported) {
+        if (!unsupportedAttachments.has(instance.id)) {
           try {
-            const attached = attachedPulls(await codex.attachments(task.id));
+            const attached = attachedPulls(await codex.attachments(thread.id));
             if (attached.length > 1) task.match = 'Multiple attached PRs';
             if (attached.length === 1) {
               task.pull = attached[0];
               task.linkSource = 'attachment';
             }
           } catch (error) {
-            if (error.code === -32601) attachmentsSupported = false;
+            if (error.code === -32601) unsupportedAttachments.add(instance.id);
           }
         }
         if (task.pull || task.match) return;
         try {
-          for await (const message of codex.finalMessages(task.id)) {
+          for await (const message of codex.finalMessages(thread.id)) {
             const mentioned = mentionedPulls(message, task.repo);
             if (!mentioned.length) continue;
             if (mentioned.length === 1) reportedPulls.set(task.id, mentioned[0]);
@@ -100,25 +118,31 @@ export async function createBoard(stateFile, historyDays) {
     const updated = new Map([...tasks].map(([id, task]) => [id, { ...task }]));
     const status = { codex: null, github: null };
     const reportedPulls = new Map();
-    try {
-      await getThreads(updated, reportedPulls);
-    } catch (error) {
-      console.error('Codex sync:', error.message);
-      status.codex = process.env.AI_BOARD_CODEX_STORE
-        ? 'Codex could not be read. Check the mounted chat store.'
-        : 'Codex could not be reached. Check the Codex CLI and chat store.';
-    }
+    const enabled = instances.all().filter(instance => instance.enabled);
+    const results = await Promise.allSettled(enabled.map(instance => getThreads(instance, updated, reportedPulls)));
+    const unavailable = enabled.filter((instance, index) => {
+      const result = results[index];
+      if (result.status === 'fulfilled') return false;
+      console.error(`Codex sync (${instance.id}):`, result.reason.message);
+      return true;
+    });
+    if (unavailable.length) status.codex = `Could not sync ${unavailable.map(instance => instance.name).join(', ')}.`;
+    const enabledIds = new Set(enabled.map(instance => instance.id));
+    const visible = [...updated.values()].filter(task => enabledIds.has(task.instanceId) && task.updatedAt >= historySince());
 
     const branchCounts = new Map();
-    const defaultBranches = new Map();
-    for (const { repo, branch } of updated.values()) {
+    if (Date.now() >= defaultBranchesExpire) {
+      defaultBranches.clear();
+      defaultBranchesExpire = Date.now() + refreshDiscoveryMs;
+    }
+    for (const { repo, branch } of visible) {
       if (!repo || !branch) continue;
       const key = `${repoKey(repo)}:${branch}`;
       branchCounts.set(key, (branchCounts.get(key) || 0) + 1);
     }
 
     const githubErrors = [];
-    await inBatches([...updated.values()].filter(task => task.pullState !== 'merged'), async task => {
+    await inBatches(visible.filter(task => task.pullState !== 'merged'), async task => {
       try {
         let result;
         if (!task.pull && Date.now() >= (nextDiscovery.get(task.id) || 0) &&
@@ -145,6 +169,7 @@ export async function createBoard(stateFile, historyDays) {
               }
             }
           }
+          task.githubError = false;
         }
         if (!task.pull) return;
         result ||= await readPull(task.pull);
@@ -158,10 +183,19 @@ export async function createBoard(stateFile, historyDays) {
       }
     });
     if (githubErrors.length) {
+      defaultBranches.clear();
       const errors = githubErrors.map(error => error.message);
-      status.github = errors.some(message => /authenticate|gh auth login|bad credentials|HTTP 401/i.test(message))
-        ? 'GitHub authorization failed. Run gh auth status to check your sign-in.'
-        : 'Some GitHub checks failed. The board kept the last confirmed PR state.';
+      if (errors.some(message => /authenticate|gh auth login|bad credentials|HTTP 401/i.test(message))) {
+        status.github = 'GitHub authorization failed. Run gh auth status to check your sign-in.';
+      } else if (githubErrors.some(error => error.cause?.rateLimited)) {
+        status.github = 'GitHub rate limited the board. It will check again on a later sync.';
+      } else if (githubErrors.every(error => [403, 404].includes(error.cause?.status)) ||
+          errors.every(message => /HTTP (403|404)/.test(message))) {
+        status.github = 'GitHub could not access some repositories or PRs with the current credentials.';
+      } else {
+        status.github = 'Some GitHub checks could not finish. Last confirmed PR states are shown.';
+      }
+      console.warn('GitHub sync:', [...new Set(errors)].join(' '));
     }
     await commit(current => {
       for (const [id, task] of updated) {
@@ -184,18 +218,48 @@ export async function createBoard(stateFile, historyDays) {
 
   return {
     refresh,
+    async loadMore() {
+      if (refreshing) await refreshing;
+      loadedDays = Math.min(365, loadedDays + 7);
+      await refresh();
+    },
     snapshot() {
       return {
+        historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: Boolean(refreshing), sources,
-        tasks: [...tasks.values()].map(({ repo, revision, pull, ...task }) => ({
+        instances: instances.publicList(),
+        tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && task.updatedAt >= historySince())
+          .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
+          openUrl: instances.link(task.instanceId, threadId),
           ...task, repository: repo ? `${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
         })),
       };
     },
+    async conversation(id, cursor) {
+      const task = tasks.get(id) || tasks.get(`${instances.legacyId}-${id}`);
+      const instance = task && instances.get(task.instanceId);
+      if (!instance?.enabled) return null;
+      const store = await openThreadStore(instance, host);
+      try {
+        const conversation = await store.conversation(task.threadId, cursor);
+        return { title: task.title, project: task.project, instance: instance.name,
+          openUrl: instances.link(instance.id, task.threadId), ...conversation };
+      } finally {
+        store.close();
+      }
+    },
+    async markDone(id, done) {
+      if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
+      await commit(current => {
+        const task = current.get(id);
+        current.set(id, { ...task, manualDone: done, revision: (task.revision || 0) + 1 });
+      });
+      return true;
+    },
     async link(id, pull) {
       // Validate before replacing a confirmed association.
-      if (!tasks.has(id)) return false;
+      if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
       const result = pull && await readPull(pull);
       await commit(current => {
         const task = current.get(id);

@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>AI Task Board</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/board.css">
   <script type="module" src="/board.js"></script>
 </head>
-<body>
+<body class="board-page">
   <header class="masthead">
     <div class="shell masthead-inner">
       <a class="wordmark" href="/" aria-label="AI Task Board home"><span class="mark" aria-hidden="true"></span>AI Task Board</a>
       <div class="sync">
         <span id="sync-status" role="status">Connecting…</span>
         <button id="refresh" type="button">Sync now</button>
+        <button id="settings" type="button">Codex settings</button>
       </div>
     </div>
   </header>
@@ -22,25 +24,81 @@
     <div class="board-heading">
       <div>
         <h1>Task board</h1>
-        <p>Follow your Codex chats through to merge.</p>
+        <p id="board-description">Follow your Codex chats through to merge.</p>
+        <p id="project-folder" hidden></p>
       </div>
-      <label class="filter">
-        <span>Project</span>
-        <select id="project"><option value="">All projects</option></select>
-      </label>
+      <div class="filters">
+        <label class="filter">
+          <span>Project</span>
+          <select id="project"><option value="">All projects</option></select>
+        </label>
+        <label class="today-filter">
+          <input id="today-only" type="checkbox" checked>
+          Today only
+        </label>
+        <button id="load-more" type="button">Load more</button>
+      </div>
     </div>
     <div id="issues" hidden role="status"></div>
+    <div id="action-error" hidden role="alert"></div>
     <div class="board">
+      <section class="lane todo-lane" aria-labelledby="todo-title">
+        <header>
+          <h2 id="todo-title">Todo <span id="todo-count" class="count"></span></h2>
+          <button id="new-todo" type="button" disabled>Add task</button>
+        </header>
+        <p id="todo-error" role="alert" hidden></p>
+        <ul id="todo-items" class="tasks" tabindex="0" aria-label="Todo tasks"></ul>
+      </section>
       <section class="lane doing" aria-labelledby="doing-title">
         <header><h2 id="doing-title">Doing</h2><span id="doing-count" class="count"></span></header>
-        <ul id="doing" class="tasks"></ul>
+        <ul id="doing" class="tasks" tabindex="0" aria-label="Doing chats"></ul>
       </section>
       <section class="lane done" aria-labelledby="done-title">
         <header><h2 id="done-title">Done</h2><span id="done-count" class="count"></span></header>
-        <ul id="done" class="tasks"></ul>
+        <ul id="done" class="tasks" tabindex="0" aria-label="Done chats"></ul>
       </section>
     </div>
   </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h2 id="settings-title">Codex instances</h2>
+      <p>Choose which instances to sync.</p>
+      <div id="instances"></div>
+      <button id="add-instance" type="button">Add instance</button>
+      <p id="settings-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="close-settings" type="button">Cancel</button>
+        <button class="primary" type="submit">Save settings</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="todo-dialog" aria-labelledby="todo-dialog-title">
+    <form id="todo-form">
+      <h2 id="todo-dialog-title">Add a Todo</h2>
+      <label for="todo-name">Title (optional)</label>
+      <input id="todo-name" maxlength="240" placeholder="AI-generated when saved">
+      <label for="todo-instance">Codex instance</label>
+      <select id="todo-instance" required></select>
+      <label for="todo-cwd">Project</label>
+      <select id="todo-cwd" required></select>
+      <p id="todo-project-status" role="status" hidden></p>
+      <label for="todo-prompt">Prompt</label>
+      <textarea id="todo-prompt" required maxlength="32000" rows="5"
+        aria-autocomplete="list" aria-controls="skill-options" aria-describedby="skill-hint"
+        placeholder="What should Codex do?"></textarea>
+      <div id="skill-menu" hidden>
+        <ul id="skill-options" role="listbox" aria-label="Skills" hidden></ul>
+        <p id="skill-status" role="status" hidden></p>
+      </div>
+      <p id="skill-hint">Type <kbd>$</kbd> to mention a skill.</p>
+      <p id="todo-form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-todo" type="button">Cancel</button>
+        <button class="primary" type="submit">Save task</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="link-dialog" aria-labelledby="dialog-title">
     <form id="link-form">
       <h2 id="dialog-title">Link a pull request</h2>
@@ -55,15 +113,30 @@
       </div>
     </form>
   </dialog>
+  <svg width="0" height="0" class="task-icon-library" aria-hidden="true">
+    <symbol id="task-icon-open" viewBox="0 0 24 24"><path d="M13 3h8v8m0-8-10 10M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="task-icon-chat" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2h-7l-6 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 9h8m-8 4h5"/></symbol>
+    <symbol id="task-icon-pull" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10m12 0v-5a5 5 0 0 0-5-5h-2m3-3-3 3 3 3"/></symbol>
+    <symbol id="task-icon-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/></symbol>
+    <symbol id="task-icon-edit" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/></symbol>
+    <symbol id="task-icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="task-icon-undo" viewBox="0 0 24 24"><path d="M8 5 3 10l5 5m-5-5h11a6 6 0 0 1 0 12"/></symbol>
+    <symbol id="task-icon-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4zM11 13 22 2"/></symbol>
+    <symbol id="task-icon-remove" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v6m4-6v6"/></symbol>
+  </svg>
   <template id="task-template">
     <li class="task">
-      <div class="task-top"><span class="repository"></span><time></time></div>
-      <h3></h3>
-      <p class="activity"></p>
+      <div class="task-top">
+        <span class="folder"></span>
+        <span class="task-meta"><span class="status-icon" role="img"></span><time></time></span>
+      </div>
+      <h4></h4>
       <div class="task-actions">
-        <a class="chat-link">Open chat</a>
+        <a class="chat-link" target="_blank" rel="noopener noreferrer"></a>
+        <a class="transcript-link" target="_blank" rel="noopener noreferrer"></a>
         <a class="pr-link" hidden></a>
-        <button class="text-button link-button" type="button">Link PR</button>
+        <button class="link-button" type="button"></button>
+        <button class="done-button" type="button"></button>
       </div>
     </li>
   </template>

@@ -3,14 +3,7 @@ set -eu
 
 cd "$(dirname "$0")"
 if [ -z "${AI_BOARD_CODEX_HOME:-}" ]; then
-  desktop_store="$HOME/.chatgpt-business/codex"
-  if [ -n "${CODEX_HOME:-}" ]; then
-    AI_BOARD_CODEX_HOME=$CODEX_HOME
-  elif [ -d "$desktop_store/sessions" ]; then
-    AI_BOARD_CODEX_HOME=$desktop_store
-  else
-    AI_BOARD_CODEX_HOME="$HOME/.codex"
-  fi
+  AI_BOARD_CODEX_HOME="$HOME/.chatgpt-business/codex"
 fi
 if [ -z "${AI_BOARD_GITHUB_TOKEN:-}" ]; then
   AI_BOARD_GITHUB_TOKEN=$(gh auth token --hostname github.com)

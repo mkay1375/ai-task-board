@@ -1,7 +1,10 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadInstances } from './instances.mjs';
+import { hostClient } from './bridge.mjs';
+import { loadTodos } from './todos.mjs';
 import { createBoard } from './board.mjs';
 import { parsePullUrl } from './github.mjs';
 
@@ -13,6 +16,8 @@ function numericSetting(name, fallback, min, max) {
   return value;
 }
 
+process.env.TZ ||= 'Asia/Tehran';
+
 const port = numericSetting('AI_BOARD_PORT', 4177, 1024, 65535);
 const listenHost = process.env.AI_BOARD_LISTEN_HOST || '127.0.0.1';
 const pollSeconds = numericSetting('AI_BOARD_POLL_SECONDS', 60, 10, 3600);
@@ -20,17 +25,61 @@ const days = numericSetting('AI_BOARD_HISTORY_DAYS', 14, 1, 365);
 const stateFile = process.env.AI_BOARD_STATE
   ? resolve(process.env.AI_BOARD_STATE)
   : fileURLToPath(new URL('./.board/tasks.json', import.meta.url));
-const board = await createBoard(stateFile, days);
+await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
+const instances = await loadInstances(join(dirname(stateFile), 'instances.json'));
+const host = hostClient(join(dirname(stateFile), 'connector'));
+const board = await createBoard(stateFile, days, instances, host, { todayFirst: true });
+const todos = await loadTodos(join(dirname(stateFile), 'todos.json'), instances, host, () => {
+  void board.refresh().then(() => board.refresh());
+});
+function snapshot() {
+  const state = board.snapshot();
+  const imported = new Set(state.tasks.map(task => task.id));
+  return { ...state, pollSeconds, todos: todos.list().filter(todo =>
+    todo.status !== 'sent' || !imported.has(`${todo.instanceId}-${todo.threadId}`)).map(todo => ({
+      ...todo, openUrl: todo.threadId ? instances.link(todo.instanceId, todo.threadId) : null,
+    })) };
+}
 const files = {
   '/': ['index.html', 'text/html'],
+  '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
+  '/task-actions.js': ['task-actions.js', 'text/javascript'],
+  '/todos.js': ['todos.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
+  '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
+  '/open-codex': ['open-codex.html', 'text/html'],
+  '/launch-codex.js': ['launch-codex.js', 'text/javascript'],
+  '/open-codex.js': ['open-codex.js', 'text/javascript'],
+  '/chat.js': ['chat.js', 'text/javascript'],
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 
 function json(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));
+}
+
+async function readJson(req, limit) {
+  function invalid(status, message) {
+    return Object.assign(new Error(message), { status });
+  }
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    throw invalid(415, 'Send a JSON request.');
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw invalid(413, 'Request is too large.');
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw invalid(400, 'Invalid request.');
+  }
 }
 
 const server = createServer(async (req, res) => {
@@ -46,7 +95,72 @@ const server = createServer(async (req, res) => {
 
   try {
     if (method === 'GET' && path === '/api/board') {
-      return json(res, 200, { ...board.snapshot(), pollSeconds });
+      return json(res, 200, snapshot());
+    }
+    if (method === 'POST' && path === '/api/instances') {
+      const values = await readJson(req, 1024 * 1024);
+      if (!await instances.save(values)) return json(res, 400, { error: 'Enter a name and absolute host paths for each added instance.' });
+      const refresh = board.refresh;
+      void refresh().then(() => refresh(true));
+      return json(res, 200, { instances: instances.publicList() });
+    }
+    if (method === 'POST' && path === '/api/open-codex') {
+      const { url } = await readJson(req, 512) || {};
+      if (typeof url !== 'string') return json(res, 400, { error: 'Choose a chat to open.' });
+      try {
+        return json(res, 200, await host('open', { url }));
+      } catch (error) {
+        return json(res, 502, { error: error.message.startsWith('The local Codex connector did not respond')
+          ? 'The local Codex connector did not respond.' : error.message });
+      }
+    }
+    if (method === 'GET' && path === '/api/projects') {
+      const instanceId = new URLSearchParams(req.url.split('?')[1]).get('instanceId');
+      if (!instances.get(instanceId)?.enabled) return json(res, 400, { error: 'Choose an enabled Codex instance.' });
+      try {
+        return json(res, 200, await host('projects', { instanceId }));
+      } catch {
+        return json(res, 502, { error: 'Could not load projects for this Codex instance.' });
+      }
+    }
+    if (method === 'POST' && path === '/api/skills') {
+      const { instanceId, cwd } = await readJson(req, 8192) || {};
+      if (!instances.get(instanceId)?.enabled || typeof cwd !== 'string' || !isAbsolute(cwd) || cwd.length > 4096) {
+        return json(res, 400, { error: 'Choose a Codex instance and enter an absolute project folder.' });
+      }
+      try {
+        return json(res, 200, await host('skills', { instanceId, cwd }));
+      } catch (error) {
+        return json(res, 502, { error: error.message });
+      }
+    }
+    if (method === 'POST' && path === '/api/todos') {
+      const id = await todos.create(await readJson(req, 262144));
+      return id ? json(res, 201, { id }) : json(res, 400, { error: 'Enter a task title, prompt, project folder, and enabled Codex instance.' });
+    }
+    const todo = method === 'POST' && path?.match(/^\/api\/todos\/([a-f0-9-]+)\/(send|remove)$/);
+    if (todo) {
+      const action = todo[2] === 'send' ? todos.send : todos.remove;
+      if (!await action(todo[1])) return json(res, 409, { error: 'This action is unavailable. Check the Todo status and Codex settings.' });
+      return json(res, 200, snapshot());
+    }
+    const completion = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/done$/);
+    if (completion) {
+      const { done } = await readJson(req, 128) || {};
+      if (typeof done !== 'boolean') return json(res, 400, { error: 'Provide the chat’s Done state.' });
+      if (!await board.markDone(completion[1], done)) return json(res, 404, { error: 'Chat was not found.' });
+      return json(res, 200, snapshot());
+    }
+    const chat = method === 'GET' && path?.match(/^\/api\/chats\/([\w-]+)$/);
+    if (chat) {
+      const cursor = new URLSearchParams(req.url.split('?')[1]).get('before');
+      if (cursor && cursor.length > 2048) return json(res, 400, { error: 'Invalid chat cursor.' });
+      const conversation = await board.conversation(chat[1], cursor);
+      return conversation ? json(res, 200, conversation) : json(res, 404, { error: 'Chat was not found on this board.' });
+    }
+    if (method === 'POST' && path === '/api/history/more') {
+      await board.loadMore();
+      return json(res, 200, snapshot());
     }
     if (method === 'POST' && path === '/api/refresh') {
       void board.refresh(true);
@@ -54,16 +168,7 @@ const server = createServer(async (req, res) => {
     }
     const match = path?.match(/^\/api\/tasks\/([\w-]+)\/pull$/);
     if (method === 'POST' && match) {
-      if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
-        return json(res, 415, { error: 'Send a JSON request.' });
-      }
-      let raw = '';
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 4096) return json(res, 413, { error: 'PR link is too long.' });
-      }
-      let url;
-      try { url = JSON.parse(raw)?.url; } catch { return json(res, 400, { error: 'Invalid request.' }); }
+      const { url } = await readJson(req, 4096) || {};
       const pull = parsePullUrl(url);
       if (url !== null && !pull) return json(res, 400, { error: 'Enter a GitHub pull request URL.' });
       try {
@@ -74,7 +179,8 @@ const server = createServer(async (req, res) => {
       return json(res, 200, board.snapshot());
     }
 
-    const file = method === 'GET' && Object.hasOwn(files, path) && files[path];
+    const file = method === 'GET' && (path?.match(/^\/chats\/[\w-]+$/)
+      ? ['chat.html', 'text/html'] : Object.hasOwn(files, path) && files[path]);
     if (file) {
       const [name, type] = file;
       const body = await readFile(new URL(`./public/${name}`, import.meta.url));
@@ -83,6 +189,7 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 404, { error: 'Page not found.' });
   } catch (error) {
+    if (error.status) return json(res, error.status, { error: error.message });
     console.error(error.message);
     return json(res, 500, { error: 'The board could not complete this request.' });
   }
