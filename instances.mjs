@@ -89,6 +89,13 @@ export async function loadInstances(file) {
   return {
     all, publicList, save, legacyId,
     get: id => all().find(instance => instance.id === id),
+    projectLink(id, folder) {
+      const instance = all().find(item => item.id === id);
+      if (!instance?.enabled || (instance.custom && !instance.profile) ||
+          typeof folder !== 'string' || !isAbsolute(folder) || folder.includes('\0')) return null;
+      const base = id === 'local' ? 'codex://' : `ai-task-board://${id}/`;
+      return `${base}new?path=${encodeURIComponent(folder)}`;
+    },
     link(id, threadId) {
       const instance = all().find(item => item.id === id);
       if (instance?.custom && !instance.profile) return null;

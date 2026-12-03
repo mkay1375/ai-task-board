@@ -8,7 +8,8 @@ import markdownIt from '/markdown-it.js';
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const laneNames = { todo: 'Todo', open: 'Open', resolved: 'Resolved' };
+// Todo is temporarily hidden until dispatch works reliably.
+const laneNames = { open: 'Open', resolved: 'Resolved' };
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const times = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const markdown = markdownIt({ html: false, breaks: true, linkify: true });
@@ -34,6 +35,10 @@ let renaming;
 let renamePending = false;
 const renameDialog = $('rename-dialog');
 let renderedKey;
+let motionContext;
+const cardMotion = new Set();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) clearCardMotion(); });
 let toastTimer;
 let undo;
 const detailData = new Map();
@@ -51,13 +56,22 @@ async function request(path, options) {
 }
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const entryKey = entry => `${entry.kind}:${entry.task.id}`;
-const entries = () => boardEntries(board || {});
+const entries = () => boardEntries(board || {}).filter(entry => entry.kind !== 'todo');
 const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
   today: todayFilter.checked, search: $('search').value, attention: attentionOnly, ...overrides });
 function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
 function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
+}
+function projectLinksMarkup(projectEntries, name) {
+  const targets = [...new Map(projectEntries.filter(({ task }) => task.projectOpenUrl)
+    .map(({ task }) => [task.projectOpenUrl, task])).values()];
+  if (!targets.length) return `<span>${html(name)}</span>`;
+  return targets.map(task => `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.projectFolder || task.cwd}`)}">${html(name)}${targets.length > 1 ? ` (${html(instanceName(task))})` : ''}</a>`).join(' · ');
+}
+function bindProjectLinks(root) {
+  root.querySelectorAll('[data-project-open]').forEach(link => bindOpenInCodex(link, link.dataset.projectOpen));
 }
 function toast(message, action) {
   clearTimeout(toastTimer);
@@ -122,9 +136,22 @@ function card(entry) {
   const item = document.createElement('li');
   item.className = 'task-card';
   item.dataset.highlightKey = key;
+  if (kind === 'todo' && task.threadId) item.dataset.motionAlias = `chat:${task.instanceId}-${task.threadId}`;
   const name = instanceName(task);
   item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div><h3>${html(task.title)}</h3></button><div class="card-footer">${statusMarkup(status)}</div>`;
   const footer = item.querySelector('.card-footer');
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
+    const rename = document.createElement('button');
+    rename.className = 'icon-btn';
+    rename.dataset.rename = key;
+    rename.title = 'Rename task';
+    rename.setAttribute('aria-label', `Rename task: ${task.title}`);
+    rename.innerHTML = icon('rename');
+    rename.addEventListener('click', () => openRename(entry, rename));
+    actions.append(rename);
+  }
   if (task.pull) {
     const link = document.createElement('a');
     link.className = 'pr-number';
@@ -152,8 +179,6 @@ function card(entry) {
     item.append(actions);
   }
   if (kind === 'chat') {
-    const actions = document.createElement('div');
-    actions.className = 'card-actions';
     if (task.openUrl) {
       const open = document.createElement('a');
       open.className = 'icon-btn open-codex-link';
@@ -177,8 +202,8 @@ function card(entry) {
       done.addEventListener('click', () => void markDone(task, !isDone(task), done));
       actions.append(done);
     }
-    if (actions.childElementCount) footer.append(actions);
   }
+  if (actions.childElementCount) footer.append(actions);
   if (kind === 'chat') item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
   return item;
 }
@@ -191,7 +216,8 @@ function renderLane(lane, visible) {
     const heading = document.createElement('h3');
     heading.className = 'group-header';
     heading.title = project.key;
-    heading.innerHTML = `${icon('folder')}<span>${html(project.name)}</span><small>${project.entries.length}</small>`;
+    heading.innerHTML = `${icon('folder')}${projectLinksMarkup(project.entries, project.name)}<small>${project.entries.length}</small>`;
+    bindProjectLinks(heading);
     const cards = document.createElement('ul');
     cards.className = 'project-tasks';
     if (lane === 'open') {
@@ -222,11 +248,72 @@ function renderLane(lane, visible) {
   list.replaceChildren(...groups);
   $(`${lane}-count`).textContent = laneEntries.length;
 }
+// Keep motion separate from status highlights and from the interactive destination card.
+function clearCardMotion() {
+  for (const cleanup of cardMotion) cleanup();
+  cardMotion.clear();
+}
+function captureCardPositions() {
+  const positions = new Map();
+  if (reducedMotion.matches || $('board').hidden) return positions;
+  for (const element of $('board').querySelectorAll('.task-card')) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const position = { rect, element, lane: element.closest('.lane').id };
+    positions.set(element.dataset.highlightKey, position);
+    if (element.dataset.motionAlias) positions.set(element.dataset.motionAlias, position);
+  }
+  return positions;
+}
+function animateCardPositions(before) {
+  if (reducedMotion.matches || $('board').hidden || !before.size) return;
+  const play = (element, frames, duration, ghost) => {
+    const animation = element.animate(frames, { duration, easing: 'cubic-bezier(.22,1,.36,1)' });
+    const cleanup = () => { animation.cancel(); ghost?.remove(); cardMotion.delete(cleanup); };
+    cardMotion.add(cleanup);
+    animation.onfinish = cleanup;
+  };
+  for (const element of $('board').querySelectorAll('.task-card')) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const previous = before.get(element.dataset.highlightKey);
+    if (!previous) {
+      play(element, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 280);
+      continue;
+    }
+    const dx = previous.rect.left - rect.left, dy = previous.rect.top - rect.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    if (previous.lane === element.closest('.lane').id) {
+      play(element, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], 380);
+      continue;
+    }
+    const ghost = previous.element.cloneNode(true);
+    ghost.classList.add('card-motion-ghost');
+    ghost.classList.remove('task-highlight-complete', 'task-highlight-attention');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    ghost.removeAttribute('id');
+    ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+    Object.assign(ghost.style, { left: `${previous.rect.left}px`, top: `${previous.rect.top}px`,
+      width: `${previous.rect.width}px`, height: `${previous.rect.height}px` });
+    document.body.append(ghost);
+    play(element, [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .7 }, { opacity: 1, offset: 1 }], 520);
+    play(ghost, [
+      { transform: 'translate(0,0)', opacity: 1 },
+      { transform: `translate(${-dx * .5}px,${-dy * .5 - 18}px) scale(1.025)`, opacity: 1, offset: .45 },
+      { transform: `translate(${-dx}px,${-dy}px) scale(${rect.width / previous.rect.width},${rect.height / previous.rect.height})`, opacity: 0 },
+    ], 520, ghost);
+  }
+}
 function renderTasks(force = false) {
   const all = entries();
   const key = JSON.stringify([all, filters(), view, mobileLane, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
   renderedKey = key;
+  const nextMotionContext = JSON.stringify([filters(), view, mobileLane]);
+  const positions = nextMotionContext === motionContext ? captureCardPositions() : new Map();
+  clearCardMotion();
+  motionContext = nextMotionContext;
   const active = document.activeElement;
   const focusKey = active?.dataset.detail;
   const visible = filterEntries(all, filters());
@@ -245,7 +332,8 @@ function renderTasks(force = false) {
   }
   $('project-nav').innerHTML = groupProjects(all).map(project => `<button class="nav-item ${selectedProject === project.key ? 'active' : ''}" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span><span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></button>`).join('');
   const currentProject = groupProjects(all).find(p => p.key === selectedProject);
-  $('page-title').textContent = currentProject?.name || 'Task board';
+  $('page-title').innerHTML = currentProject ? projectLinksMarkup(currentProject.entries, currentProject.name) : 'Task board';
+  bindProjectLinks($('page-title'));
   $('breadcrumb').textContent = currentProject?.name || (attentionOnly ? 'Needs attention' : 'All tasks');
   const folders = [...new Set(all.filter(e => projectKey(e.task) === selectedProject).map(e => e.task.projectFolder || e.task.cwd).filter(Boolean))];
   $('project-folder').hidden = !selectedProject || !folders.length;
@@ -263,6 +351,7 @@ function renderTasks(force = false) {
   $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
   applyTaskHighlights();
   updateCountdowns();
+  animateCardPositions(positions);
   const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
   $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
   if (focusKey) [...document.querySelectorAll('[data-detail]')].find(el => el.dataset.detail === focusKey && el.getClientRects().length)?.focus({ preventScroll: true });
@@ -394,24 +483,29 @@ function openDetail(key) {
   detailDialog.showModal();
   void loadDetail();
 }
+function openRename({ task, kind }, trigger) {
+  renaming = { task, kind, trigger };
+  $('rename-title').value = task.title;
+  $('rename-hint').textContent = kind === 'chat' ? 'This name is saved on the board.' : 'This title will be used when sending the task to Codex.';
+  showError('rename-error');
+  renameDialog.showModal();
+  $('rename-title').focus(); $('rename-title').select();
+}
 function renderDetail() {
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
   $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   const actions = $('detail-actions');
+  $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
+  const projectProperty = [...$('detail-body').querySelectorAll('.property')].find(property => property.firstElementChild.textContent === 'Project');
+  projectProperty.querySelector('strong').innerHTML = projectLinksMarkup([selected], projectLabel(task));
+  bindProjectLinks($('detail-body'));
   actions.replaceChildren();
   if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
     const rename = document.createElement('button');
     rename.className = 'btn quiet'; rename.id = 'detail-rename'; rename.textContent = 'Rename task';
-    rename.addEventListener('click', () => {
-      renaming = { task, kind };
-      $('rename-title').value = task.title;
-      $('rename-hint').textContent = kind === 'chat' ? 'This name is saved on the board.' : 'This title will be used when sending the task to Codex.';
-      showError('rename-error');
-      renameDialog.showModal();
-      $('rename-title').focus(); $('rename-title').select();
-    });
+    rename.addEventListener('click', () => openRename(selected, rename));
     actions.append(rename);
   }
   if (kind === 'todo') {
@@ -524,7 +618,14 @@ $('rename-form').addEventListener('submit', async event => {
 });
 $('rename-cancel').addEventListener('click', () => renameDialog.close());
 renameDialog.addEventListener('cancel', event => { if (renamePending) event.preventDefault(); });
-renameDialog.addEventListener('close', () => { renaming = null; if (detailDialog.open) $('detail-rename')?.focus(); });
+renameDialog.addEventListener('close', () => {
+  const previous = renaming;
+  renaming = null;
+  if (detailDialog.open) $('detail-rename')?.focus();
+  else if (previous?.trigger?.isConnected) previous.trigger.focus();
+  else if (previous) [...document.querySelectorAll('[data-rename]')]
+    .find(el => el.dataset.rename === `${previous.kind}:${previous.task.id}` && el.getClientRects().length)?.focus({ preventScroll: true });
+});
 $('link-form').addEventListener('submit', event => { event.preventDefault(); void saveLink($('pull-url').value.trim()); });
 $('auto-link').addEventListener('click', () => void saveLink(null));
 $('cancel').addEventListener('click', () => dialog.close());
@@ -579,13 +680,13 @@ document.addEventListener('keydown', event => {
   const lane = event.target.closest('[data-lane]'); const tab = event.target.closest('[data-detail-tab]');
   if ((lane || tab) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault();
-    if (lane) { const lanes = Object.keys(laneNames); mobileLane = lanes[(lanes.indexOf(mobileLane) + (event.key === 'ArrowRight' ? 1 : 2)) % lanes.length]; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); }
+    if (lane) { const lanes = Object.keys(laneNames); mobileLane = lanes[(lanes.indexOf(mobileLane) + (event.key === 'ArrowRight' ? 1 : lanes.length - 1)) % lanes.length]; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); }
     else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
     return;
   }
   if (event.defaultPrevented || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
   if (event.key === '/') { event.preventDefault(); $('search').focus(); }
-  else if (event.key.toLowerCase() === 'n' && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
+  else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
 const settings = $('settings-dialog');
 function instanceRow(instance) {

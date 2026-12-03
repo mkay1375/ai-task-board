@@ -8,7 +8,16 @@ export async function openChat(instances, url, open = launch) {
     /^(?:ai-task-board:\/\/([a-z0-9-]+)\/|codex:\/\/)threads\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i,
   );
   const id = match && (match[1] || 'local');
-  if (!id || !instances.get(id)?.enabled || instances.link(id, match[2]) !== url) {
+  let projectValid = false;
+  try {
+    const project = new URL(url);
+    const instanceId = project.protocol === 'codex:' ? 'local' : project.hostname;
+    if ((project.protocol === 'codex:' && project.hostname === 'new' && project.pathname === '') ||
+        (project.protocol === 'ai-task-board:' && project.pathname === '/new')) {
+      projectValid = instances.projectLink(instanceId, project.searchParams.get('path')) === url;
+    }
+  } catch { /* Invalid or unavailable project link. */ }
+  if (!projectValid && (!id || !instances.get(id)?.enabled || instances.link(id, match[2]) !== url)) {
     throw new Error('This chat has no available Codex desktop link.');
   }
   try {

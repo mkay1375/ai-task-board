@@ -39,9 +39,12 @@ const todos = await loadTodos(join(dirname(stateFile), 'todos.json'), instances,
 function snapshot() {
   const state = board.snapshot();
   const imported = new Set(state.tasks.map(task => task.id));
-  return { ...state, pollSeconds, todos: todos.list().filter(todo =>
+  return { ...state, tasks: state.tasks.map(task => ({ ...task,
+    projectOpenUrl: instances.projectLink(task.instanceId, task.projectFolder || task.cwd),
+  })), pollSeconds, todos: todos.list().filter(todo =>
     todo.status !== 'sent' || !imported.has(`${todo.instanceId}-${todo.threadId}`)).map(todo => ({
       ...todo, openUrl: todo.threadId ? instances.link(todo.instanceId, todo.threadId) : null,
+      projectOpenUrl: instances.projectLink(todo.instanceId, todo.projectFolder || todo.cwd),
     })) };
 }
 const events = createBoardStream(snapshot);
@@ -127,7 +130,7 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { instances: instances.publicList() });
     }
     if (method === 'POST' && path === '/api/open-codex') {
-      const { url } = await readJson(req, 512) || {};
+      const { url } = await readJson(req, 32768) || {};
       if (typeof url !== 'string') return json(res, 400, { error: 'Choose a chat to open.' });
       try {
         return json(res, 200, await host('open', { url }));

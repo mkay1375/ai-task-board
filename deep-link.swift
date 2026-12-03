@@ -53,10 +53,22 @@ final class LinkHandler: NSObject, NSApplicationDelegate {
           let url = URLComponents(string: raw), url.scheme == "ai-task-board",
           let id = url.host, let instance = location(for: id),
           url.user == nil, url.password == nil, url.port == nil,
-          url.query == nil, url.fragment == nil else { return }
+          url.fragment == nil else { return }
     let parts = url.path.split(separator: "/")
-    guard parts.count == 2, parts[0] == "threads", let threadID = UUID(uuidString: String(parts[1])) else { return }
-    let link = "codex://threads/\(threadID.uuidString.lowercased())"
+    let link: String
+    if parts.count == 2, parts[0] == "threads", url.query == nil,
+       let threadID = UUID(uuidString: String(parts[1])) {
+      link = "codex://threads/\(threadID.uuidString.lowercased())"
+    } else if url.path == "/new", let query = url.queryItems, query.count == 1,
+              query[0].name == "path", let path = query[0].value,
+              path.hasPrefix("/"), !path.contains("\0") {
+      var target = URLComponents()
+      target.scheme = "codex"
+      target.host = "new"
+      target.percentEncodedQuery = url.percentEncodedQuery
+      guard let targetLink = target.string else { return }
+      link = targetLink
+    } else { return }
     if let app = application(for: instance.profile) {
       deliver(link, to: app)
       return

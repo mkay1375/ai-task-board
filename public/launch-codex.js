@@ -8,13 +8,13 @@ const url = new URLSearchParams(location.hash.slice(1)).get('chat');
 async function launch() {
   retry.hidden = true;
   if (!url) {
-    status.textContent = 'No chat link was provided.';
+    status.textContent = 'No Codex link was provided.';
     return;
   }
-  status.textContent = 'Opening the chat in the desktop app…';
+  status.textContent = 'Opening Codex in the desktop app…';
   try {
     await requestOpenInCodex(url);
-    status.textContent = 'The chat link was sent to Codex. You can close this window.';
+    status.textContent = 'The link was sent to Codex. You can close this window.';
     window.close();
   } catch (error) {
     status.textContent = error.message || 'Could not open Codex.';

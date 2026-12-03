@@ -94,7 +94,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .attention-btn strong{font-weight:600}
 .sort{display:flex;margin-left:auto;align-items:center;gap:5px;font-size:12px}
 .sort .icon{width:13px}
-.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
 .lane{min-width:0}
 .lane-header{height:45px;display:flex;align-items:center;justify-content:space-between;padding:0 1px 12px;border-bottom:2px solid var(--line);margin-bottom:18px}
 .lane-heading{display:flex;align-items:center;gap:8px}
@@ -108,6 +108,9 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .group{margin-bottom:20px}
 .group-header{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;font-weight:500;margin:0 0 9px 3px}
 .group-header .icon{width:12px;height:12px}
+.project-codex-link{color:inherit;text-decoration:none;cursor:pointer}
+.project-codex-link:hover{text-decoration:underline;color:var(--accent)}
+.project-codex-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
 .group-header small{margin-left:auto;font-size:12px;font-weight:400;padding-right:3px;opacity:.8}
 .status-group+.status-group{margin-top:16px}
 .status-group>ul{list-style:none;padding:0;margin:0}
@@ -515,3 +518,6 @@ body { min-width:280px; }
     border-color:var(--task-highlight);
   }
 }
+
+/* A decorative copy travels while the real card remains interactive. */
+.card-motion-ghost{position:fixed!important;margin:0!important;z-index:1000;pointer-events:none;transform-origin:top left;list-style:none;box-shadow:0 12px 32px #0003}
