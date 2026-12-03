@@ -13,6 +13,13 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
   const completed = task.codexStatus === 'Last turn completed';
   const current = task.autoResolve;
   const sameTurn = turn && current?.turnId === turn.id;
+  const withinQuestionLimit = Number.isSafeInteger(task.userMessageCount) && task.userMessageCount >= 0 &&
+    task.userMessageCount <= (settings.maxUserMessages ?? 3);
+  if (!withinQuestionLimit) {
+    if (turn && !sameTurn) task.autoResolve = { turnId: turn.id, state: 'skipped' };
+    else if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
+    return;
+  }
   if (!settings.enabled || task.later || !completed || !turn) {
     if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;

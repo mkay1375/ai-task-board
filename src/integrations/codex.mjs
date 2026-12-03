@@ -189,6 +189,22 @@ async function chatActivity(codex, thread) {
         Number.isFinite(turn.startedAt) && Number.isFinite(turn.completedAt)) {
       activity.turn = { id: turn.id, startedAt: turn.startedAt * 1000, completedAt: turn.completedAt * 1000,
             ...(Number.isFinite(turn.durationMs) ? { durationMs: turn.durationMs } : {}) };
+      // The latest turn alone cannot tell whether this is a longer conversation.
+      let cursor;
+      let userMessageCount = 0;
+      const cursors = new Set();
+      do {
+        const page = await codex.call('thread/turns/list', {
+          threadId: thread.id, cursor, limit: 100, itemsView: 'full',
+        });
+        for (const entry of page.data) {
+          userMessageCount += ((entry.turn || entry).items || []).filter(item => item.type === 'userMessage').length;
+        }
+        cursor = page.nextCursor;
+        if (cursor && cursors.has(cursor)) throw new Error('Repeated turn cursor.');
+        cursors.add(cursor);
+      } while (cursor);
+      activity.userMessageCount = userMessageCount;
     }
     return activity;
   } catch {

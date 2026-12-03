@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -21,7 +21,7 @@ async function fixture(t) {
     if (hold) await hold.promise;
     return [{ thread: { id: 'chat', name: 'Quick question', cwd: '/widget',
       createdAt: Math.floor(now / 1000) - 1000, updatedAt: Math.floor(now / 1000) },
-    activity: captured, attachments: [], messages: [] }];
+    activity: { userMessageCount: 1, ...captured }, attachments: [], messages: [] }];
   };
   const file = join(directory, 'tasks.json');
   const create = () => createBoard(file, 14, instances, host);
@@ -203,16 +203,16 @@ test('Later persists, cancels countdowns, and remains deferred through new turns
 
 test('configured countdown persists and applies to new turns without resetting existing deadlines', async t => {
   const f = await fixture(t);
-  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 30, shortTaskSeconds: 120 });
+  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 30, shortTaskSeconds: 120, maxUserMessages: 3 });
   assert.equal(await f.board.saveAutoResolve({ enabled: true, delaySeconds: 45 }), true);
   f.answer();
   await f.board.refreshLocal();
   const deadline = f.task().autoResolve.deadline;
   assert.equal(deadline - Date.now(), 45000);
   assert.equal(f.task().autoResolve.delayMs, 45000);
-  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5, shortTaskSeconds: 120 });
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3 });
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5, shortTaskSeconds: 120 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3 });
   f.advance(10000);
   await restored.refreshLocal();
   assert.equal(f.task(restored).autoResolve.state, 'pending');
@@ -232,13 +232,13 @@ test('disabling cancels pending countdowns during an in-flight read and persists
   const release = Promise.withResolvers();
   f.hold(release);
   const sync = f.board.refreshLocal();
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25, shortTaskSeconds: 120 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3 });
   assert.equal(f.task().autoResolve.state, 'cancelled');
   release.resolve();
   await sync;
   f.hold(null);
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25, shortTaskSeconds: 120 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3 });
   f.advance(60000);
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
@@ -253,12 +253,12 @@ test('disabling cancels pending countdowns during an in-flight read and persists
 
 test('invalid settings do not change persisted preferences', async t => {
   const f = await fixture(t);
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15, shortTaskSeconds: 120 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3 });
   for (const value of [null, {}, { enabled: 'yes', delaySeconds: 10 },
     ...[0, -1, 1.5, 3601, '10', null].map(delaySeconds => ({ enabled: true, delaySeconds }))]) {
     assert.equal(await f.board.saveAutoResolve(value), false);
   }
-  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15, shortTaskSeconds: 120 });
+  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3 });
 });
 
 test('short-task limit persists and applies strictly to new turns', async t => {
@@ -275,4 +275,81 @@ test('short-task limit persists and applies strictly to new turns', async t => {
   for (const shortTaskSeconds of [0, -1, 1.5, 86401, '60', null]) {
     assert.equal(await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, shortTaskSeconds }), false);
   }
+});
+
+test('session message limit includes the boundary and protects longer conversations', async t => {
+  const f = await fixture(t);
+  const completedAt = Date.now();
+  for (const count of [3, 4, null]) {
+    f.activity({ status: 'Last turn completed', userMessageCount: count,
+      turn: { id: `count-${count}`, startedAt: completedAt - 1000, completedAt } });
+    await f.board.refreshLocal();
+    assert.equal(f.task().autoResolve.state, count === 3 ? 'pending' : 'skipped');
+  }
+  f.advance(60000);
+  await f.board.refreshLocal();
+  assert.equal(boardEntries(f.board.snapshot())[0].lane, 'open');
+});
+
+test('configured message limit persists and omitted fields preserve it', async t => {
+  const f = await fixture(t);
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 30, maxUserMessages: 5 });
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 20 });
+  const restored = await f.create();
+  assert.equal(restored.snapshot().autoResolve.maxUserMessages, 5);
+  const completedAt = Date.now();
+  f.activity({ status: 'Last turn completed', userMessageCount: 5,
+    turn: { id: 'five', startedAt: completedAt - 1000, completedAt } });
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'pending');
+  f.advance(20000);
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'resolved');
+  for (const maxUserMessages of [-1, 1.5, 1000001, '3', null]) {
+    assert.equal(await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, maxUserMessages }), false);
+  }
+  assert.equal((await f.create()).snapshot().autoResolve.maxUserMessages, 5);
+});
+
+test('lowering the message limit cancels pending answers during an in-flight read', async t => {
+  const f = await fixture(t);
+  f.answer();
+  await f.board.refreshLocal();
+  const release = Promise.withResolvers();
+  f.hold(release);
+  f.advance(30000);
+  const sync = f.board.refreshLocal();
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 30, maxUserMessages: 0 });
+  assert.equal(f.task().autoResolve.state, 'cancelled');
+  release.resolve();
+  await sync;
+  f.hold(null);
+  const restored = await f.create();
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+});
+
+test('older settings migrate to the default message limit', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.file, '..', 'settings.json'), JSON.stringify({
+    autoResolve: { enabled: true, delaySeconds: 12, shortTaskSeconds: 90 },
+  }));
+  const restored = await f.create();
+  assert.deepEqual(restored.snapshot().autoResolve,
+    { enabled: true, delaySeconds: 12, shortTaskSeconds: 90, maxUserMessages: 3 });
+});
+
+test('a refreshed count over the limit cancels an existing same-turn deadline', async t => {
+  const f = await fixture(t);
+  const completedAt = Date.now();
+  const activity = { status: 'Last turn completed', userMessageCount: 3,
+    turn: { id: 'same', startedAt: completedAt - 1000, completedAt } };
+  f.activity(activity);
+  await f.board.refreshLocal();
+  assert.equal(f.task().autoResolve.state, 'pending');
+  f.activity({ ...activity, userMessageCount: 4 });
+  f.advance(30000);
+  await f.board.refreshLocal();
+  assert.equal(f.task().autoResolve.state, 'cancelled');
+  assert.equal(boardEntries(f.board.snapshot())[0].lane, 'open');
 });

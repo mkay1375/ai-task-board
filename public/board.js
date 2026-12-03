@@ -855,6 +855,7 @@ $('settings').addEventListener('click', () => {
   $('auto-resolve-enabled').checked = board.autoResolve.enabled;
   $('auto-resolve-delay').value = board.autoResolve.delaySeconds;
   $('short-task-seconds').value = board.autoResolve.shortTaskSeconds;
+  $('max-user-messages').value = board.autoResolve.maxUserMessages;
   $('auto-resolve-delay').disabled = !board.autoResolve.enabled;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
   closeNavigation();
@@ -889,6 +890,7 @@ $('settings-form').addEventListener('submit', async event => {
       enabled: $('auto-resolve-enabled').checked,
       delaySeconds: Number($('auto-resolve-delay').value),
       shortTaskSeconds: Number($('short-task-seconds').value),
+      maxUserMessages: Number($('max-user-messages').value),
     } }));
     settings.close();
     await load();

@@ -44,7 +44,7 @@ test('reads new Codex chats and PR links written to the live SQLite WAL', () => 
     store = openCodexStore(directory);
     assert.deepEqual(store.attachments('chat-1'), [{ identityKey: url, payload: { url } }]);
     assert.deepEqual([...store.finalMessages('chat-1')], [url]);
-    assert.deepEqual(store.activity({ id: 'chat-1' }), { status: 'Last turn completed', reply: 'reply' });
+    assert.deepEqual(store.activity({ id: 'chat-1' }), { status: 'Last turn completed', reply: 'reply', userMessageCount: 1 });
     assert.deepEqual(store.conversation('chat-1', null), {
       messages: [{ role: 'You', text: 'Open the PR' }, { role: 'Codex', text: url }], nextCursor: null,
     });
@@ -135,8 +135,8 @@ test('tracks unanswered questions in active rollouts without treating async ackn
     const thread = { id: 'chat', rolloutPath: rollout };
     const event = (type, payload) => JSON.stringify({ type, payload }) + '\n';
     const append = (type, payload) => appendFileSync(rollout, event(type, payload));
-    const running = { status: 'Last recorded turn is in progress', reply: null };
-    const waiting = { status: 'Waiting for input', reply: 'question' };
+    const running = { status: 'Last recorded turn is in progress', reply: null, userMessageCount: 0 };
+    const waiting = { status: 'Waiting for input', reply: 'question', userMessageCount: 0 };
     writeFileSync(rollout, event('event_msg', { type: 'task_started' }));
     store = openCodexStore(directory, { live: true });
     assert.deepEqual(store.activity(thread), running);
@@ -161,6 +161,8 @@ test('tracks unanswered questions in active rollouts without treating async ackn
     append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'async-2' });
     assert.deepEqual(store.activity(thread), waiting);
     append('event_msg', { type: 'user_message', message: 'Use the default branch.' });
+    running.userMessageCount = 1;
+    waiting.userMessageCount = 1;
     assert.deepEqual(store.activity(thread), running);
     append('response_item', { type: 'function_call', name: 'functions.request_user_input_async', call_id: 'async-3' });
     assert.deepEqual(store.activity(thread), waiting, 'a follow-up question after a reply needs attention again');
@@ -168,7 +170,37 @@ test('tracks unanswered questions in active rollouts without treating async ackn
     assert.deepEqual(store.activity(thread), running);
     append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'async-4' });
     append('event_msg', { type: 'turn_aborted' });
-    assert.deepEqual(store.activity(thread), { status: 'Last turn interrupted', reply: null });
+    assert.deepEqual(store.activity(thread), { status: 'Last turn interrupted', reply: null, userMessageCount: 1 });
+  } finally {
+    store?.close();
+    state.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('counts full session user messages, appended records, and rewritten rollouts without counting copies', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'task-board-counts-'));
+  const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
+  let store;
+  try {
+    state.exec(`CREATE TABLE threads (id, cwd, name, preview, first_user_message, title, created_at INTEGER,
+      updated_at INTEGER, git_branch, git_origin_url, archived, source, thread_source, rollout_path);
+      CREATE TABLE thread_attachments (thread_id, attachment_type, identity_key, payload);`);
+    const rollout = join(directory, 'chat.jsonl');
+    const thread = { id: 'chat', rolloutPath: rollout };
+    const user = JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: 'Next request' } }) + '\n';
+    const copy = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user' } }) + '\n';
+    writeFileSync(rollout, (user + copy).repeat(3));
+    store = openCodexStore(directory, { live: true });
+    assert.equal(store.activity(thread).userMessageCount, 3);
+    assert.equal(store.activity(thread).userMessageCount, 3);
+    appendFileSync(rollout, user.slice(0, -1));
+    assert.equal(store.activity(thread).userMessageCount, 3, 'partial lines wait for completion');
+    appendFileSync(rollout, '\n');
+    assert.equal(store.activity(thread).userMessageCount, 4);
+    writeFileSync(rollout, user);
+    assert.equal(store.activity(thread).userMessageCount, 1, 'truncated files are recounted');
+    assert.equal(store.activity({ id: 'unavailable' }).userMessageCount, null);
   } finally {
     store?.close();
     state.close();

@@ -357,7 +357,7 @@ test('PR transitions and automatic resolution update the status-change time', as
   await board.refreshGithub();
   assert.equal(task().statusChangedAt, openAt);
 
-  current.activity = { status: 'Last turn completed', turn: { id: 'short',
+  current.activity = { status: 'Last turn completed', userMessageCount: 1, turn: { id: 'short',
     startedAt: now - 10000, completedAt: now, durationMs: 10000 } };
   await board.refreshLocal();
   assert.equal(task().statusChangedAt, now / 1000);
@@ -375,11 +375,14 @@ test('PR transitions and automatic resolution update the status-change time', as
 
 test('merged-PR countdown survives sync and restart; cancellation keeps it open', async t => {
   const current = row('Merge countdown', 'Last turn completed');
+  current.activity.userMessageCount = 10;
   const host = async () => [current];
   const { board, directory } = await fixture(t, host);
   await mockGithub(t, directory, async () => new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
   await board.refresh();
+  await board.saveAutoResolve({ enabled: true, delaySeconds: 30, maxUserMessages: 0 });
   const auto = board.snapshot().tasks[0].autoResolve;
+  assert.equal(auto.state, 'pending');
   assert.equal(auto.reason, 'merge');
   assert.equal(auto.delayMs, 30000);
   await board.refresh();

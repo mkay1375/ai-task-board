@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { WebSocketServer } from 'ws';
-import { connectCodex } from '../src/integrations/codex.mjs';
+import { connectCodex, openThreadStore } from '../src/integrations/codex.mjs';
 
 test('shares the daemon socket, handles RPC errors and notifications, and rejects pending work on disconnect', async t => {
   // macOS limits Unix socket paths to 104 bytes; its per-user tmpdir is too long.
@@ -80,4 +80,42 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const client = await connectCodex(root, null);
   try { assert.deepEqual(await client.call('model/list', {}), { home: root }); }
   finally { await client.close(); }
+});
+
+
+test('counts user messages across all App Server turn pages', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'board-turn-pages-'));
+  const executable = join(root, 'mock-codex');
+  const previous = process.env.AI_BOARD_CODEX_BIN;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AI_BOARD_CODEX_BIN;
+    else process.env.AI_BOARD_CODEX_BIN = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  await writeFile(executable, `#!${process.execPath}
+const user = { type: 'userMessage', content: [{ type: 'text', text: 'Follow up' }] };
+const latest = { id: 'latest', status: 'completed', startedAt: 100, completedAt: 101,
+  items: [user, { type: 'agentMessage', phase: 'final_answer', text: 'Done.' }] };
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (!id) return;
+  let result = {};
+  if (method === 'thread/turns/list') {
+    result = params.limit === 1 ? { data: [latest] } : params.cursor === 'older'
+      ? { data: [{ turn: { items: [user, user, user] } }], nextCursor: null }
+      : { data: [latest], nextCursor: 'older' };
+  }
+  console.log(JSON.stringify({ id, result }));
+});
+`, { mode: 0o700 });
+  process.env.AI_BOARD_CODEX_BIN = executable;
+  const store = await openThreadStore({ home: root });
+  try {
+    const activity = await store.activity({ id: 'chat' });
+    assert.equal(activity.status, 'Last turn completed');
+    assert.equal(activity.userMessageCount, 4);
+    assert.deepEqual(activity.turn, { id: 'latest', startedAt: 100000, completedAt: 101000 });
+  } finally {
+    await store.close();
+  }
 });

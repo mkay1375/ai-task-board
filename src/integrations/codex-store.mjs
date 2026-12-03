@@ -60,6 +60,46 @@ function snapshot(source) {
 }
 
 const rolloutActivity = new Map();
+const rolloutUserMessages = new Map();
+
+// Count canonical user events, not response-item copies or injected instructions.
+// Read only appended bytes after the first scan of a session.
+function rolloutUserMessageCount(path) {
+  if (!path) return null;
+  let fd;
+  try {
+    const info = statSync(path);
+    const previous = rolloutUserMessages.get(path);
+    if (previous?.ino === info.ino && previous.size === info.size && previous.mtime === info.mtimeMs) return previous.count;
+    const cached = previous?.ino === info.ino && info.size > previous.size ? previous : null;
+    let offset = cached?.size ?? 0;
+    let suffix = cached?.suffix ?? Buffer.alloc(0);
+    let count = cached?.count ?? 0;
+    fd = openSync(path, 'r');
+    while (offset < info.size) {
+      const buffer = Buffer.alloc(Math.min(65536, info.size - offset));
+      const length = readSync(fd, buffer, 0, buffer.length, offset);
+      if (!length) return null;
+      offset += length;
+      const data = Buffer.concat([suffix, buffer.subarray(0, length)]);
+      let start = 0;
+      for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, start)) {
+        try {
+          const event = JSON.parse(data.subarray(start, end).toString('utf8'));
+          if (event.type === 'event_msg' && event.payload?.type === 'user_message') count++;
+        } catch { /* Ignore unrelated or malformed records. */ }
+        start = end + 1;
+      }
+      suffix = data.subarray(start);
+    }
+    rolloutUserMessages.set(path, { ino: info.ino, size: offset, mtime: info.mtimeMs, suffix, count });
+    return count;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 function currentRolloutStatus(path) {
   if (!path) return null;
@@ -187,6 +227,9 @@ export function openCodexStore(directory, { live = false } = {}) {
       WHERE thread_id = ? AND rollout_ordinal < ? AND item_type IN ('userMessage', 'agentMessage')
       ORDER BY rollout_ordinal DESC LIMIT 51
     `);
+    const userMessages = history?.prepare(`
+      SELECT COUNT(*) AS count FROM thread_items WHERE thread_id = ? AND item_type = 'userMessage'
+    `);
 
     return {
       *threads(since) {
@@ -209,6 +252,9 @@ export function openCodexStore(directory, { live = false } = {}) {
         const message = turn?.item_json && JSON.parse(turn.item_json);
         const activity = turnActivity(rollout?.status || turn?.status,
           rollout?.status && rollout.status !== 'completed' ? null : message);
+        const rolloutCount = rolloutUserMessageCount(thread.rolloutPath);
+        const historyCount = userMessages?.get(thread.id).count;
+        activity.userMessageCount = rolloutCount === null ? historyCount ?? null : Math.max(rolloutCount, historyCount ?? 0);
         // Lifecycle events override stale history rows, including their timing.
         if (rollout?.status) return { ...activity, ...(rollout.turn ? { turn: rollout.turn } : {}) };
         if (turn?.status === 'completed' && message?.text?.trim() &&
