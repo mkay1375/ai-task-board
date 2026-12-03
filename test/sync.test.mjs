@@ -279,3 +279,18 @@ test('renamed chats keep their board title across concurrent sync and restart', 
   entries[0].enabled = false;
   assert.equal(await restarted.rename('test-chat', 'Paused'), false);
 });
+
+test('saved Later tasks remain in the snapshot beyond the loaded history range', async t => {
+  const { directory } = await fixture(t, async () => []);
+  const old = Math.floor(Date.now() / 1000) - 30 * 86400;
+  const instance = { id: 'test', enabled: true };
+  const instances = { all: () => [instance], publicList: () => [instance],
+    get: id => id === 'test' ? instance : undefined, link: () => null };
+  const file = join(directory, 'tasks.json');
+  await writeFile(file, JSON.stringify([
+    { id: 'test-later', instanceId: 'test', threadId: 'later', later: true, updatedAt: old },
+    { id: 'test-open', instanceId: 'test', threadId: 'open', updatedAt: old },
+  ]));
+  const restored = await createBoard(file, 14, instances, undefined, { todayFirst: true });
+  assert.deepEqual(restored.snapshot().tasks.map(task => task.id), ['test-later']);
+});

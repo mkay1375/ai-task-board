@@ -188,7 +188,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     const status = { github: null };
     const enabled = instances.all().filter(instance => instance.enabled);
     const enabledIds = new Set(enabled.map(instance => instance.id));
-    const visible = [...updated.values()].filter(task => enabledIds.has(task.instanceId) && task.updatedAt >= historySince());
+    const visible = [...updated.values()].filter(task => enabledIds.has(task.instanceId) && (task.later || task.updatedAt >= historySince()));
 
     const branchCounts = new Map();
     if (Date.now() >= defaultBranchesExpire) {
@@ -333,7 +333,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         serverNow: Date.now(), historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
         instances: instances.publicList(),
-        tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && task.updatedAt >= historySince())
+        tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && (task.later || task.updatedAt >= historySince()))
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
           ...task, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
@@ -367,9 +367,20 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
       await commit(current => {
         const task = current.get(id);
-        current.set(id, { ...task, manualDone: done, reopened: !done,
+        current.set(id, { ...task, manualDone: done, reopened: !done, later: false,
           autoResolve: ['pending', 'resolved'].includes(task.autoResolve?.state)
             ? { ...task.autoResolve, state: 'cancelled' } : task.autoResolve, revision: (task.revision || 0) + 1 });
+      });
+      return true;
+    },
+    async markLater(id, later) {
+      if (typeof later !== 'boolean' || !instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
+      await commit(current => {
+        const task = current.get(id);
+        current.set(id, { ...task, later, manualDone: false, reopened: true,
+          autoResolve: ['pending', 'resolved'].includes(task.autoResolve?.state)
+            ? { ...task.autoResolve, state: 'cancelled' } : task.autoResolve,
+          revision: (task.revision || 0) + 1 });
       });
       return true;
     },

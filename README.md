@@ -47,6 +47,8 @@ Requires Node.js 22 or newer and the `codex` and `gh` commands on your PATH. Run
 
 The board checks for a GitHub PR attached to the chat, then looks for a unique PR URL in Codex’s latest final replies. Where the chat has a known GitHub repository, the reply URL must match that repository. The board can also match by a unique feature branch from Codex’s Git metadata. Use **Link PR** or **Change PR** to handle missing or ambiguous links. Your choice and the last confirmed state are saved under `.board/`.
 
+**On Hold** holds open tasks you want to revisit and appears only when it has visible tasks. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
+
 **Today only** is on by default. It shows chats last updated today in your browser’s time zone, including chats in Resolved. Use **Load more** to fetch seven additional days of history and show older chats.
 
 The first sync loads chats active today, using Tehran time by default. Set `TZ` to change the server time zone. **Load more** expands the synced range by seven days, up to 365 days. Saved chat metadata and manual completion states remain available when older chats are loaded again. The Mac connector reads lifecycle events from the current chat history file to detect resumed turns when the history database still contains an earlier interrupted turn.
@@ -55,7 +57,7 @@ Local chat and status changes use native file notifications and are pushed to op
 
 The sidebar starts collapsed on desktop; use the menu button to expand it. Its state and your System, Light, or Dark appearance choice are saved in this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open a card for its prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
 
-Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by chat creation time, newest first. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
+Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by latest chat activity, newest first, within each status group. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
 Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
 

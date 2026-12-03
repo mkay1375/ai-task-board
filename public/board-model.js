@@ -55,7 +55,7 @@ export function boardEntries(board) {
   // alongside existing chats and Todos from that same folder during discovery.
   const withProject = task => ({ ...task, repository: task.repository || repositories.get(task.projectFolder || task.cwd) });
   return [...(board.todos || []).map((task, index) => ({ task: withProject(task), kind: 'todo', lane: 'todo', status: todoStatus(task), order: index })),
-    ...(board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : 'open', status: taskStatus(task) }))];
+    ...(board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) }))];
 }
 
 export function filterEntries(entries, { project = '', instance = '', today = true, search = '', attention = false } = {}, now = new Date()) {
@@ -65,12 +65,12 @@ export function filterEntries(entries, { project = '', instance = '', today = tr
     && (!instance || task.instanceId === instance)
     && (!attention || status.attention)
     // Saved Todos have no activity timestamp and remain available on every day.
-    && (!today || kind === 'todo' || (Number.isFinite(task.updatedAt ?? task.createdAt)
+    && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
       && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
     && (!query || [task.title, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query)))
     .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order
-      : (b.task.createdAt ?? b.task.updatedAt ?? 0) - (a.task.createdAt ?? a.task.updatedAt ?? 0));
+      : (b.task.updatedAt ?? b.task.createdAt ?? 0) - (a.task.updatedAt ?? a.task.createdAt ?? 0));
 }
 
 export function groupProjects(entries) {

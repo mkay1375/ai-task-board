@@ -70,3 +70,31 @@ test('combined filters preserve all Todos, original project keys, and merged com
   assert.equal(filterEntries(entries, { today: false }, now).length, 4);
   assert.equal(groupProjects(filterEntries(entries, {}, now)).find(g => g.name === 'AI Task Board').entries.length, 2);
 });
+
+test('Later tasks remain visible across days while keeping project and search filters', () => {
+  const now = new Date(2026, 11, 3, 12);
+  const yesterday = now.getTime() / 1000 - 86400;
+  const entries = boardEntries({ tasks: [
+    { id: 'later', project: 'alpha', title: 'Revisit this', later: true, updatedAt: yesterday },
+    { id: 'open', project: 'alpha', updatedAt: yesterday },
+  ] });
+  assert.equal(entries[0].lane, 'later');
+  assert.deepEqual(filterEntries(entries, {}, now).map(e => e.task.id), ['later']);
+  assert.equal(filterEntries(entries, { project: 'beta' }, now).length, 0);
+  assert.equal(filterEntries(entries, { search: 'unrelated' }, now).length, 0);
+});
+
+
+test('chats sort by latest activity with creation time as a fallback; Todos keep their order', () => {
+  const entries = boardEntries({ tasks: [
+    { id: 'newer-chat', createdAt: 200, updatedAt: 210 },
+    { id: 'recently-active', createdAt: 100, updatedAt: 300 },
+    { id: 'creation-only', createdAt: 250 },
+    { id: 'no-timestamp' },
+  ], todos: [{ id: 'first-todo' }, { id: 'second-todo' }] });
+  const sorted = filterEntries(entries, { today: false });
+  assert.deepEqual(sorted.filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
+    ['recently-active', 'creation-only', 'newer-chat', 'no-timestamp']);
+  assert.deepEqual(sorted.filter(entry => entry.kind === 'todo').map(entry => entry.task.id),
+    ['second-todo', 'first-todo']);
+});

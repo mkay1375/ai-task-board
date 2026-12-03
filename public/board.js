@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 // Todo is temporarily hidden until dispatch works reliably.
-const laneNames = { open: 'Open', resolved: 'Resolved' };
+const laneNames = { open: 'Open', later: 'On Hold', resolved: 'Resolved' };
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const times = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const markdown = markdownIt({ html: false, breaks: true, linkify: true });
@@ -99,7 +99,7 @@ function timeMarkup(task) {
     : `<time datetime="${date.toISOString()}" title="Created ${html(date.toLocaleString())}">${dates.format(date)}</time>`;
 }
 function autoResolveMarkup(task) {
-  if (isDone(task)) return '';
+  if (isDone(task) || task.later) return '';
   const auto = task.autoResolve;
   if (auto?.state !== 'pending') return '';
   return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in 30s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>Quick answer · moves to Resolved when the bar fills</p></div>`;
@@ -190,6 +190,18 @@ function card(entry) {
       bindOpenInCodex(open, task.openUrl);
       actions.append(open);
     }
+    if (!isDone(task)) {
+      const later = document.createElement('button');
+      const label = task.later ? 'Move to Open' : 'Move to On Hold';
+      later.className = 'icon-btn';
+      later.dataset.later = task.id;
+      later.title = label;
+      later.setAttribute('aria-label', `${label}: ${task.title}`);
+      later.disabled = pendingDone.has(task.id);
+      later.innerHTML = icon(task.later ? 'undo' : 'clock');
+      later.addEventListener('click', () => void markLater(task, !task.later, later));
+      actions.append(later);
+    }
     {
       const done = document.createElement('button');
       const label = isDone(task) ? 'Move to Open' : 'Mark as resolved';
@@ -242,7 +254,7 @@ function renderLane(lane, visible) {
     empty.className = 'empty';
     empty.textContent = !board ? 'Connecting to Codex…' : attentionOnly ? 'No tasks need attention here.'
       : $('search').value || selectedProject || $('instance-filter').value ? 'No matching tasks. Try changing your filters.'
-      : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Chats awaiting a merge will appear here.' : 'Completed chats will appear here.';
+      : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Chats awaiting a merge will appear here.' : 'Completed chats will appear here.';
     groups.push(empty);
   }
   list.replaceChildren(...groups);
@@ -340,8 +352,12 @@ function renderTasks(force = false) {
   $('project-folder').textContent = folders.length === 1 ? folders[0] : `${folders.length} project folders`;
   $('project-folder').title = folders.join('\n');
   $('board-description').hidden = !$('project-folder').hidden;
+  const showLater = visible.some(entry => entry.lane === 'later');
+  $('lane-later').hidden = !showLater;
+  const visibleLanes = Object.entries(laneNames).filter(([lane]) => lane !== 'later' || showLater);
+  if (!showLater && mobileLane === 'later') mobileLane = 'open';
   for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
-  $('mobile-lanes').innerHTML = Object.entries(laneNames).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
+  $('mobile-lanes').innerHTML = visibleLanes.map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
   for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
   $('board').hidden = view !== 'board';
   $('mobile-lanes').hidden = view !== 'board';
@@ -462,6 +478,24 @@ async function markDone(task, done, trigger) {
     if (trigger) [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
   }
 }
+async function markLater(task, later, trigger) {
+  if (pendingDone.has(task.id)) return;
+  pendingDone.add(task.id);
+  renderTasks(true);
+  if (detailDialog.open) renderDetail();
+  try {
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/later`, post({ later }));
+    showError('action-error');
+    await load();
+    toast(later ? 'Moved to On Hold.' : 'Moved to Open.', () => void markLater(task, !later));
+  } catch (error) { showError('action-error', error.message); toast(error.message); }
+  finally {
+    pendingDone.delete(task.id);
+    renderTasks(true);
+    if (detailDialog.open) renderDetail();
+    if (trigger) [...document.querySelectorAll('[data-later]')].find(el => el.dataset.later === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
+  }
+}
 async function actTodo(todo, operation) {
   if (pendingTodos.has(todo.id)) return;
   pendingTodos.add(todo.id);
@@ -522,6 +556,14 @@ function renderDetail() {
       send.addEventListener('click', () => void actTodo(task, 'send')); actions.append(send);
     }
   } else {
+    if (!isDone(task)) {
+      const later = document.createElement('button');
+      later.id = 'detail-later'; later.className = 'btn quiet';
+      later.disabled = pendingDone.has(task.id);
+      later.innerHTML = `${icon(task.later ? 'undo' : 'clock')}${task.later ? 'Move to Open' : 'Move to On Hold'}`;
+      later.addEventListener('click', () => void markLater(task, !task.later));
+      actions.append(later);
+    }
     const done = document.createElement('button');
     done.id = 'detail-done'; done.className = 'btn';
     done.disabled = pendingDone.has(task.id);
@@ -680,7 +722,7 @@ document.addEventListener('keydown', event => {
   const lane = event.target.closest('[data-lane]'); const tab = event.target.closest('[data-detail-tab]');
   if ((lane || tab) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault();
-    if (lane) { const lanes = Object.keys(laneNames); mobileLane = lanes[(lanes.indexOf(mobileLane) + (event.key === 'ArrowRight' ? 1 : lanes.length - 1)) % lanes.length]; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); }
+    if (lane) { const lanes = [...$('mobile-lanes').querySelectorAll('[data-lane]')].map(tab => tab.dataset.lane); mobileLane = lanes[(lanes.indexOf(mobileLane) + (event.key === 'ArrowRight' ? 1 : lanes.length - 1)) % lanes.length]; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); }
     else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
     return;
   }

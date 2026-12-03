@@ -7,7 +7,7 @@ export function reconcileAutoResolve(task, previous, now = Date.now()) {
   const completed = task.codexStatus === 'Last turn completed';
   const current = task.autoResolve;
   const sameTurn = turn && current?.turnId === turn.id;
-  if (!completed || !turn) {
+  if (task.later || !completed || !turn) {
     if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;
   }

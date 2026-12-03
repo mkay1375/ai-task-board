@@ -94,13 +94,15 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .attention-btn strong{font-weight:600}
 .sort{display:flex;margin-left:auto;align-items:center;gap:5px;font-size:12px}
 .sort .icon{width:13px}
-.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.board{--lane-count:3;display:grid;grid-template-columns:repeat(var(--lane-count),minmax(0,1fr));gap:20px;align-items:start}
+.board:has(#lane-later[hidden]){--lane-count:2}
 .lane{min-width:0}
 .lane-header{height:45px;display:flex;align-items:center;justify-content:space-between;padding:0 1px 12px;border-bottom:2px solid var(--line);margin-bottom:18px}
 .lane-heading{display:flex;align-items:center;gap:8px}
 .lane-header h2{font-size:15px;font-weight:600;letter-spacing:-.2px}
 .lane-symbol{height:11px;width:11px;border:1.7px solid var(--muted);border-radius:50%;display:grid;place-items:center}
 .lane-symbol.open{border-color:var(--blue);background:linear-gradient(90deg,var(--blue) 50%,transparent 50%)}
+.lane-symbol.later{border-color:var(--purple);background:var(--purple)}
 .lane-symbol.resolved{background:var(--green);border-color:var(--green);color:var(--surface)}
 .lane-symbol.resolved .icon{width:8px;height:8px;stroke-width:3}
 .lane-count{font-size:12px;background:var(--hover);color:var(--muted);border-radius:5px;padding:2px 5px;min-width:18px;text-align:center}
@@ -242,7 +244,7 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .main{padding:27px 22px 18px}
 .topbar{padding:0 22px}
 .date{display:none}
-.board{gap:13px}
+.board{gap:13px;overflow-x:auto;grid-template-columns:repeat(var(--lane-count),minmax(260px,1fr))}
 .card-open{padding:13px 12px 11px}
 .task-card h3{font-size:14px}
 .filters{gap:7px}

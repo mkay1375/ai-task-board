@@ -169,3 +169,34 @@ test('millisecond duration preserves the strict threshold when source timestamps
   await f.board.markDone('test-chat', false);
   assert.equal(f.task().autoResolve.state, 'skipped', 'Reopening an ineligible answer must not claim a countdown was cancelled');
 });
+
+test('Later persists, cancels countdowns, and remains deferred through new turns', async t => {
+  const f = await fixture(t);
+  f.answer();
+  await f.board.refreshLocal();
+  const release = Promise.withResolvers();
+  f.hold(release);
+  const sync = f.board.refreshLocal();
+  assert.equal(await f.board.markLater('test-chat', true), true);
+  release.resolve();
+  await sync;
+  f.hold(null);
+  f.advance(31000);
+  await f.board.refreshLocal();
+  assert.equal(boardEntries(f.board.snapshot())[0].lane, 'later');
+  assert.equal(f.task().autoResolve.state, 'cancelled');
+  const restored = await f.create();
+  f.answer(48000, 'turn-2');
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'later');
+  assert.notEqual(f.task(restored).autoResolve.state, 'pending');
+  assert.equal(await restored.markLater('missing', true), false);
+  assert.equal(await restored.markLater('test-chat', 'yes'), false);
+  await restored.markLater('test-chat', false);
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  await restored.markLater('test-chat', true);
+  await restored.markDone('test-chat', true);
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+  assert.equal(f.task(restored).later, false);
+});

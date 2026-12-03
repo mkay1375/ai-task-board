@@ -205,6 +205,13 @@ const server = createServer(async (req, res) => {
       if (!await board.cancelAutoResolve(cancellation[1], turnId)) return json(res, 409, { error: 'This countdown is no longer available. Refresh the board.' });
       return json(res, 200, snapshot());
     }
+    const deferral = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/later$/);
+    if (deferral) {
+      const { later } = await readJson(req, 128) || {};
+      if (typeof later !== 'boolean') return json(res, 400, { error: 'Provide the task’s Later state.' });
+      if (!await board.markLater(deferral[1], later)) return json(res, 404, { error: 'Chat was not found.' });
+      return json(res, 200, snapshot());
+    }
     const completion = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/done$/);
     if (completion) {
       const { done } = await readJson(req, 128) || {};
