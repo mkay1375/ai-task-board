@@ -495,7 +495,7 @@ body { min-width:280px; }
   .sidebar-collapsed .project-nav { margin-top:22px; }
   .sidebar-collapsed .nav-item { font-size:0; justify-content:center; padding:10px; gap:0; }
   .sidebar-collapsed .project-select { justify-content:center; }
-  .sidebar-collapsed .project-repo-link { display:none; }
+  .sidebar-collapsed .project-nav .project-repo-link { display:none; }
   .sidebar-collapsed .appearance { margin:13px 0 0; justify-content:center; min-height:30px; }
   .sidebar-collapsed .toast { left:calc(50% + 32px); }
 }
