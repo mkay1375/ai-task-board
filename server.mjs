@@ -175,6 +175,22 @@ const server = createServer(async (req, res) => {
       if (id && value.send) await todos.send(id);
       return id ? json(res, 201, { id }) : json(res, 400, { error: 'Enter a task title, prompt, project folder, and enabled Codex instance.' });
     }
+    const terminal = method === 'POST' && path?.match(/^\/api\/(tasks|todos)\/([\w-]+)\/open-terminal$/);
+    if (terminal) {
+      const task = terminal[1] === 'todos' ? todos.get(terminal[2])
+        : board.snapshot().tasks.find(task => task.id === terminal[2]);
+      if (!task) return json(res, 404, { error: 'Task was not found.' });
+      const cwd = task.cwd || task.projectFolder;
+      if (!instances.get(task.instanceId)?.enabled || !cwd) {
+        return json(res, 409, { error: 'This task has no available working directory.' });
+      }
+      try {
+        return json(res, 200, await host('terminal', { instanceId: task.instanceId, cwd }));
+      } catch (error) {
+        return json(res, 502, { error: error.message.startsWith('The local Codex connector did not respond')
+          ? 'The local Codex connector did not respond.' : error.message });
+      }
+    }
     const renaming = method === 'POST' && path?.match(/^\/api\/(tasks|todos)\/([\w-]+)\/rename$/);
     if (renaming) {
       const { title } = await readJson(req, 4096) || {};

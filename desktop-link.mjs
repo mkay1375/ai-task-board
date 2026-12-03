@@ -1,7 +1,23 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 
 const launch = promisify(execFile);
+
+export async function openTerminal(instances, { instanceId, cwd }, open = launch) {
+  if (!instances.get(instanceId)?.enabled) throw new Error('Enable this Codex instance in settings.');
+  if (typeof cwd !== 'string' || !isAbsolute(cwd) || cwd.length > 4096 || cwd.includes('\0') ||
+      !await stat(cwd).then(info => info.isDirectory(), () => false)) {
+    throw new Error('The task’s working directory no longer exists on the Mac.');
+  }
+  try {
+    await open('/usr/bin/open', ['-b', 'com.apple.Terminal', cwd], { timeout: 5000 });
+    return { requested: true };
+  } catch {
+    throw new Error('macOS could not open Terminal in the task’s working directory.');
+  }
+}
 
 export async function openChat(instances, url, open = launch) {
   const match = typeof url === 'string' && url.match(

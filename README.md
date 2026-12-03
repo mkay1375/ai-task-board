@@ -2,19 +2,29 @@
 
 A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. It moves to **Resolved** when GitHub reports that its linked PR was merged. A PR that closes without merging stays in **Open**. Completed answers that take less than two minutes get a 30-second progress bar before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**.
 
-## Start with Docker Compose
+## Quick start
 
-Install Docker with Compose and sign in to GitHub with `gh auth login --hostname github.com`. From this folder, run:
+Requires macOS, Git, Docker with Compose, the GitHub CLI (`gh`), Node.js 24 LTS, and the Xcode command line tools. Open Codex in ChatGPT at least once so its standard store exists at `~/.codex`. The connector uses ChatGPT's bundled Codex CLI when available, or `codex` on your PATH.
 
 ```sh
+git clone https://github.com/mkay1375/ai-task-board.git
+cd ai-task-board
+gh auth login --hostname github.com
+npm ci
 ./start-compose.sh --wait
+./install-mac-connector.sh
+./install-mac-links.sh
 ```
 
 Open [the board](http://127.0.0.1:4177). Docker keeps it running in the background. Use `docker compose ps` to check the service and `docker compose down` to stop it. Restart any time by rerunning the start script.
 
+For **Send to Codex**, complete the [shared desktop dispatch setup](#shared-desktop-dispatch) so the board and desktop app use the same App Server.
+
 Compose enables only the standard Codex store (`~/.codex`) by default. It reads through the Mac connector, with a read-only mount and local SQLite snapshots as a fallback. The Codex home directory must already exist. Set `AI_BOARD_CODEX_HOME` to use another location; `AI_BOARD_CODEX_PERSONAL_HOME`, when set, takes precedence. In **Codex settings**, you can change the display name, pause syncing, or add additional instances using their absolute Codex home paths. Additional instances, including Business profiles, sync through the Mac connector without extra Docker mounts. An optional desktop profile folder enables targeted links for an added instance. An optional App Server control socket sends tasks through that running App Server. Settings and task state stay in the ignored `.board/` directory across container restarts. The GitHub CLI token is passed as a Compose secret. You can also set `AI_BOARD_GITHUB_TOKEN` to a token with read access to the repositories you want to track.
 
 On the Mac running ChatGPT, install the profile-specific URL handler once using `./install-mac-links.sh` (requires the Xcode command line tools). **Open in Codex** sends the chat link directly from the board to the Mac connector, which opens it in the matching ChatGPT instance. Normal clicks need no browser window or tab. Modified clicks and opening the link from its context menu still use a separate launcher page, which closes after the handoff. The handler exits after dispatching the link. **Read chat** opens the Markdown transcript in a new browser tab.
+
+**Open Terminal** on a task card, list row, or in task details opens macOS Terminal in that task’s saved working directory, including its worktree. The folder must still exist on the Mac. After updating, restart the board and rerun `./install-mac-connector.sh` once active dispatches have finished. No URL-handler update is needed for this action.
 
 Run `./install-mac-connector.sh` once on the Codex Mac to enable Todo dispatch, project and skill discovery, and sync for additional Codex homes. The connector prefers the desktop app's bundled Codex CLI, with the CLI on PATH as a fallback; set `AI_BOARD_CODEX_BIN` during installation to override it. It reads a private queue in `.board/connector/` and does not expose a network listener. To stop it, run `launchctl bootout gui/$(id -u)/local.ai-task-board.connector`.
 
@@ -57,7 +67,7 @@ Local chat and status changes use native file notifications and are pushed to op
 
 The sidebar starts collapsed on desktop; use the menu button to expand it. Its state and your System, Light, or Dark appearance choice are saved in this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open a card for its prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
 
-Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by latest chat activity, newest first, within each status group. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
+Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by latest status change, newest first, within each status group. Use the sort selector to switch to creation date (newest first); your browser remembers the choice across reloads. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
 Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
 
@@ -78,7 +88,7 @@ Tasks taking exactly two minutes or longer, unfinished/failed/interrupted turns,
 | `AI_BOARD_GITHUB_HOSTS` | Optional comma-separated hosts for GitHub Enterprise in direct runs |
 | `AI_BOARD_STATE` | `.board/tasks.json` in the project |
 
-The server listens on localhost. It reads stored Codex chat data and makes authenticated, read-only GitHub requests. It only writes task associations and metadata to its local board state. Run one instance for each state file.
+The server listens on localhost. It reads stored Codex chat data and makes authenticated, read-only GitHub requests. By default, `.board/` stores Todo prompts, selected skill paths, settings, PR associations, and task status. Sending a task starts a Codex chat using the selected profile's permissions. Run one instance for each state file.
 
 Run the automated workflow check with `npm test`.
 

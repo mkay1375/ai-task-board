@@ -94,6 +94,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .attention-btn strong{font-weight:600}
 .sort{display:flex;margin-left:auto;align-items:center;gap:5px;font-size:12px}
 .sort .icon{width:13px}
+.sort select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px;max-width:175px;min-height:32px}
 .board{--lane-count:3;display:grid;grid-template-columns:repeat(var(--lane-count),minmax(0,1fr));gap:20px;align-items:start}
 .board:has(#lane-later[hidden]){--lane-count:2}
 .lane{min-width:0}
@@ -466,6 +467,7 @@ body { min-width:280px; }
 .card-footer > .status { flex:1; }
 .card-footer > .pr-number,.card-actions { flex-shrink:0; }
 .card-actions { display:flex; align-items:center; gap:5px; }
+.card-action-separator { height:18px; border-left:1px solid var(--line); margin-inline:3px; flex-shrink:0; }
 .card-actions .icon-btn { color:var(--accent); }
 .card-actions .icon-btn:hover { background:var(--tint); }
 .card-actions .mark-done-button { color:var(--green); }
@@ -523,3 +525,8 @@ body { min-width:280px; }
 
 /* A decorative copy travels while the real card remains interactive. */
 .card-motion-ghost{position:fixed!important;margin:0!important;z-index:1000;pointer-events:none;transform-origin:top left;list-style:none;box-shadow:0 12px 32px #0003}
+
+.list-task-row { display:flex; align-items:center; gap:8px; padding-right:12px; }
+.list-head { padding-right:66px; }
+.list-task-row > .list-row { flex:1; min-width:0; }
+.list-task-row > .icon-btn { flex-shrink:0; color:var(--accent); }

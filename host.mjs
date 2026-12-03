@@ -8,7 +8,7 @@ import { loadInstances } from './instances.mjs';
 import { randomUUID } from 'node:crypto';
 import { watchCodexHomes } from './local-changes.mjs';
 import { watchFile } from './watch-file.mjs';
-import { openChat } from './desktop-link.mjs';
+import { openChat, openTerminal } from './desktop-link.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
@@ -185,9 +185,10 @@ async function generateTitle(client, prompt) {
 }
 
 async function handle(method, args) {
-  if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open'].includes(method)) throw new Error('Unknown connector request.');
+  if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open', 'terminal'].includes(method)) throw new Error('Unknown connector request.');
   const instances = await loadInstances(configuration);
   if (method === 'open') return openChat(instances, args.url);
+  if (method === 'terminal') return openTerminal(instances, args);
   const instance = instances.get(args.instanceId);
   if (!instance?.enabled || !instance.home) throw new Error('Enable this Codex instance in settings.');
   if (method === 'threads' || method === 'conversation') {

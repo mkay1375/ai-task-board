@@ -2,12 +2,15 @@ import { basename, dirname } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { reconcileAutoResolve } from './auto-resolve.mjs';
 import { openThreadStore } from './codex.mjs';
+import { isDone, taskStatus } from './public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from './github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
 const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const statusKey = task => [task.codexStatus ?? null, task.pullState ?? null, taskStatus(task).label,
+  isDone(task) ? 'resolved' : task.later ? 'later' : 'open'];
 
 async function inBatches(items, action) {
   for (let index = 0; index < items.length; index += 8) {
@@ -57,6 +60,15 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     const operation = writes.then(async () => {
       const updated = new Map(tasks);
       change(updated);
+      // Compare the final merged state so concurrent readers and manual actions
+      // share one persistent clock. Discovery alone is not a status transition.
+      const now = Date.now() / 1000;
+      for (const [id, task] of updated) {
+        const previous = tasks.get(id);
+        if (previous && !equal(statusKey(previous), statusKey(task))) {
+          updated.set(id, { ...task, statusChangedAt: now });
+        }
+      }
       const serialized = JSON.stringify([...updated.values()]);
       if (serialized === JSON.stringify([...tasks.values()])) return;
       await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });

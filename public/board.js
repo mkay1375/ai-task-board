@@ -43,10 +43,16 @@ let toastTimer;
 let undo;
 const detailData = new Map();
 const pendingTodos = new Set();
+const pendingTerminals = new Set();
 const pendingDone = new Set();
 const detailDialog = $('detail-dialog');
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
+const sortSelect = $('task-sort');
+try {
+  const savedSort = localStorage.getItem('ai-board-sort');
+  if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
+} catch {}
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -59,7 +65,7 @@ const entryKey = entry => `${entry.kind}:${entry.task.id}`;
 const entries = () => boardEntries(board || {}).filter(entry => entry.kind !== 'todo');
 const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
-  today: todayFilter.checked, search: $('search').value, attention: attentionOnly, ...overrides });
+  today: todayFilter.checked, search: $('search').value, attention: attentionOnly, sort: sortSelect.value, ...overrides });
 function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
 function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
@@ -130,6 +136,35 @@ async function cancelAutoResolve(task) {
     else [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
   }
 }
+function terminalButton(entry, detail = false) {
+  const { task, kind } = entry;
+  const key = entryKey(entry);
+  const button = document.createElement('button');
+  button.className = detail ? 'btn quiet' : 'icon-btn';
+  if (detail) button.id = 'detail-open-terminal';
+  button.title = task.cwd || task.projectFolder ? `Open Terminal in ${task.cwd || task.projectFolder}` : 'Working directory unavailable';
+  button.setAttribute('aria-label', `Open Terminal: ${task.title}`);
+  button.disabled = !(task.cwd || task.projectFolder) || pendingTerminals.has(key);
+  button.innerHTML = `${icon('terminal')}${detail ? 'Open Terminal' : ''}`;
+  button.addEventListener('click', async () => {
+    if (pendingTerminals.has(key)) return;
+    pendingTerminals.add(key);
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      await request(`/api/${kind === 'todo' ? 'todos' : 'tasks'}/${encodeURIComponent(task.id)}/open-terminal`, post({}));
+      showError('action-error');
+    } catch (error) { showError('action-error', error.message); toast(error.message); }
+    finally {
+      pendingTerminals.delete(key);
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      renderTasks(true);
+      if (detailDialog.open) renderDetail();
+    }
+  });
+  return button;
+}
 function card(entry) {
   const { task, kind, status } = entry;
   const key = entryKey(entry);
@@ -142,6 +177,18 @@ function card(entry) {
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
   actions.className = 'card-actions';
+  if (kind === 'chat' && task.openUrl) {
+    const open = document.createElement('a');
+    open.className = 'icon-btn open-codex-link';
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.title = `Open in Codex (${name})`;
+    open.setAttribute('aria-label', `Open in Codex: ${task.title}`);
+    open.innerHTML = icon('chatgpt');
+    bindOpenInCodex(open, task.openUrl);
+    actions.append(open);
+  }
+  actions.append(terminalButton(entry));
   if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
     const rename = document.createElement('button');
     rename.className = 'icon-btn';
@@ -174,22 +221,16 @@ function card(entry) {
   if (kind === 'todo') {
     const actions = document.createElement('div');
     actions.className = 'quick-send';
-    actions.innerHTML = `<span>${task.status === 'draft' ? 'Saved to Todo' : html(task.status === 'sending' ? 'Dispatch in progress' : 'Chat dispatch')}</span><div class="todo-actions">${task.openUrl ? `<a class="todo-open icon-btn" target="_blank" rel="noopener noreferrer" aria-label="Open in ${html(name)}: ${html(task.title)}">${icon('open')}</a>` : ''}${['draft', 'uncertain'].includes(task.status) ? `<button class="send-btn" data-todo-action="send" data-id="${html(task.id)}" ${pendingTodos.has(task.id) ? 'disabled' : ''} aria-label="${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}: ${html(task.title)}">${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}</button>` : ''}</div>`;
+    actions.innerHTML = `<span>${task.status === 'draft' ? 'Saved to Todo' : html(task.status === 'sending' ? 'Dispatch in progress' : 'Chat dispatch')}</span><div class="todo-actions">${task.openUrl ? `<a class="todo-open icon-btn" target="_blank" rel="noopener noreferrer" aria-label="Open in ${html(name)}: ${html(task.title)}">${icon('chatgpt')}</a>` : ''}${['draft', 'uncertain'].includes(task.status) ? `<button class="send-btn" data-todo-action="send" data-id="${html(task.id)}" ${pendingTodos.has(task.id) ? 'disabled' : ''} aria-label="${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}: ${html(task.title)}">${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}</button>` : ''}</div>`;
     if (task.openUrl) bindOpenInCodex(actions.querySelector('.todo-open'), task.openUrl);
     item.append(actions);
   }
   if (kind === 'chat') {
-    if (task.openUrl) {
-      const open = document.createElement('a');
-      open.className = 'icon-btn open-codex-link';
-      open.target = '_blank';
-      open.rel = 'noopener noreferrer';
-      open.title = `Open in Codex (${name})`;
-      open.setAttribute('aria-label', `Open in Codex: ${task.title}`);
-      open.innerHTML = icon('open');
-      bindOpenInCodex(open, task.openUrl);
-      actions.append(open);
-    }
+    const separator = document.createElement('span');
+    separator.className = 'card-action-separator';
+    separator.setAttribute('role', 'separator');
+    separator.setAttribute('aria-orientation', 'vertical');
+    actions.append(separator);
     if (!isDone(task)) {
       const later = document.createElement('button');
       const label = task.later ? 'Move to Open' : 'Move to On Hold';
@@ -365,6 +406,13 @@ function renderTasks(force = false) {
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
   $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').querySelectorAll('.list-entry').forEach((row, index) => {
+    const actions = document.createElement('div');
+    actions.className = 'list-task-row';
+    const taskRow = row.querySelector('.list-row');
+    taskRow.before(actions);
+    actions.append(taskRow, terminalButton(visible[index]));
+  });
   applyTaskHighlights();
   updateCountdowns();
   animateCardPositions(positions);
@@ -536,6 +584,7 @@ function renderDetail() {
   projectProperty.querySelector('strong').innerHTML = projectLinksMarkup([selected], projectLabel(task));
   bindProjectLinks($('detail-body'));
   actions.replaceChildren();
+  actions.append(terminalButton(selected, true));
   if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
     const rename = document.createElement('button');
     rename.className = 'btn quiet'; rename.id = 'detail-rename'; rename.textContent = 'Rename task';
@@ -573,7 +622,7 @@ function renderDetail() {
   if (task.openUrl) {
     const open = document.createElement('a');
     open.className = 'btn primary'; open.id = 'detail-open-codex'; open.target = '_blank'; open.rel = 'noopener noreferrer';
-    open.innerHTML = `Open in Codex${icon('open')}`; bindOpenInCodex(open, task.openUrl); actions.append(open);
+    open.innerHTML = `Open in Codex${icon('chatgpt')}`; bindOpenInCodex(open, task.openUrl); actions.append(open);
   }
   renderDetailContent();
   updateCountdowns();
@@ -675,6 +724,10 @@ dialog.addEventListener('close', () => { if (editing?.trigger.isConnected) editi
 $('search').addEventListener('input', () => renderTasks());
 $('instance-filter').addEventListener('change', () => renderTasks());
 todayFilter.addEventListener('change', () => renderTasks());
+sortSelect.addEventListener('change', () => {
+  try { localStorage.setItem('ai-board-sort', sortSelect.value); } catch {}
+  renderTasks();
+});
 $('load-more').addEventListener('click', async () => {
   const button = $('load-more'); button.disabled = true; button.textContent = 'Loading…';
   try { await request('/api/history/more', { method: 'POST' }); todayFilter.checked = false; await load(); renderTasks(); showError('action-error'); }

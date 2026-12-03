@@ -84,17 +84,20 @@ test('Later tasks remain visible across days while keeping project and search fi
   assert.equal(filterEntries(entries, { search: 'unrelated' }, now).length, 0);
 });
 
-
-test('chats sort by latest activity with creation time as a fallback; Todos keep their order', () => {
+test('sorts chats by latest status change, falls back to creation, and preserves Todo ordering', () => {
   const entries = boardEntries({ tasks: [
-    { id: 'newer-chat', createdAt: 200, updatedAt: 210 },
-    { id: 'recently-active', createdAt: 100, updatedAt: 300 },
-    { id: 'creation-only', createdAt: 250 },
-    { id: 'no-timestamp' },
+    { id: 'newer-chat', createdAt: 200, updatedAt: 900 },
+    { id: 'changed', createdAt: 100, statusChangedAt: 300 },
+    { id: 'same-change-newer', createdAt: 150, statusChangedAt: 300 },
+    { id: 'legacy', createdAt: 250 },
+    { id: 'missing-date' },
   ], todos: [{ id: 'first-todo' }, { id: 'second-todo' }] });
   const sorted = filterEntries(entries, { today: false });
   assert.deepEqual(sorted.filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
-    ['recently-active', 'creation-only', 'newer-chat', 'no-timestamp']);
+    ['same-change-newer', 'changed', 'legacy', 'newer-chat', 'missing-date']);
   assert.deepEqual(sorted.filter(entry => entry.kind === 'todo').map(entry => entry.task.id),
     ['second-todo', 'first-todo']);
+  assert.deepEqual(filterEntries(entries, { today: false, sort: 'created' })
+    .filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
+  ['legacy', 'newer-chat', 'same-change-newer', 'changed', 'missing-date']);
 });

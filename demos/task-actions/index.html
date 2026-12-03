@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en" data-theme="system" data-mode="proposed">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Task actions · AI Task Board demo</title>
+  <style>
+    :root{font-family:"Avenir Next","Segoe UI",sans-serif;color-scheme:light;--bg:#f5f7fa;--rail:#fcfcfe;--surface:#fff;--hover:#f1f3f8;--ink:#242b39;--muted:#6b7486;--line:#e4e7ef;--accent:#545bd6;--accent-ink:#fff;--tint:#ededfc;--blue:#3575bd;--amber:#96590f;--amber-bg:#fff3dc;--green:#23785c;--purple:#7952b1;--shadow:0 12px 40px #29324a20;--backdrop:#17203955;font-size:16px}
+    html[data-theme=dark]{color-scheme:dark;--bg:#121720;--rail:#151b26;--surface:#1b2230;--hover:#252d3c;--ink:#e7ebf4;--muted:#a0aabe;--line:#30394a;--accent:#a4a8ff;--accent-ink:#171b39;--tint:#303155;--blue:#8ebdf5;--amber:#efbe72;--amber-bg:#3d3222;--green:#88d5b0;--purple:#c3a2f1;--shadow:0 12px 40px #0005;--backdrop:#05091188}
+    @media(prefers-color-scheme:dark){html[data-theme=system]{color-scheme:dark;--bg:#121720;--rail:#151b26;--surface:#1b2230;--hover:#252d3c;--ink:#e7ebf4;--muted:#a0aabe;--line:#30394a;--accent:#a4a8ff;--accent-ink:#171b39;--tint:#303155;--blue:#8ebdf5;--amber:#efbe72;--amber-bg:#3d3222;--green:#88d5b0;--purple:#c3a2f1;--shadow:0 12px 40px #0005;--backdrop:#05091188}}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);min-width:280px}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}a{color:var(--accent);text-decoration:none}button,a,input,select{-webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.55;cursor:default}[hidden]{display:none!important}h1,h2,h3,p{margin:0}.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}.symbols{width:0;height:0;position:absolute;overflow:hidden}.muted{color:var(--muted)}
+    .demo-bar{min-height:60px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 24px}.demo-title{font-size:14px;font-weight:650;display:flex;align-items:center;gap:10px}.demo-title span{font-size:12px;color:var(--muted);font-weight:400;border-left:1px solid var(--line);padding-left:10px}.demo-controls{display:flex;align-items:center;gap:16px}.comparison{display:flex;gap:2px;background:var(--hover);padding:3px;border-radius:7px}.comparison button{min-height:31px;padding:5px 13px;font-size:13px;border-radius:5px;color:var(--muted)}.comparison button[aria-pressed=true]{background:var(--surface);box-shadow:0 1px 3px #20264013;color:var(--ink);font-weight:600}.theme-label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}.theme-label select{background:var(--surface);border:1px solid var(--line);border-radius:6px;min-height:33px;padding:4px 6px;font-size:12px}.reset{font-size:12px;color:var(--muted);padding:8px 0}
+    .app{display:grid;grid-template-columns:68px minmax(0,1fr);min-height:calc(100dvh - 60px)}.rail{padding:22px 14px;display:flex;flex-direction:column;align-items:center;gap:24px;background:var(--rail);border-right:1px solid var(--line)}.brand{width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center}.brand .icon{width:20px;stroke-width:2.4}.nav-symbol{width:37px;height:37px;display:grid;place-items:center;color:var(--muted);border-radius:8px}.nav-symbol.active{background:var(--tint);color:var(--accent)}.nav-divider{width:24px;border-top:1px solid var(--line);margin-top:0}.project-dot{width:10px;height:10px;border-radius:3px;background:var(--accent)}.rail-bottom{margin-top:auto;display:grid;place-items:center;width:34px;height:34px;color:var(--muted);border:1px solid var(--line);border-radius:50%;font-size:12px}.content{min-width:0}.topbar{height:61px;padding:0 28px;border-bottom:1px solid var(--line);background:var(--rail);display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:13px;color:var(--muted)}.crumb{display:flex;align-items:center;gap:12px}.crumb strong{font-weight:500;color:var(--ink)}.sync{display:flex;align-items:center;gap:7px;font-size:12px}.sync i{width:6px;height:6px;border-radius:50%;background:var(--green)}main{padding:29px 28px;max-width:1800px;margin:auto}.heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:23px}h1{font-size:29px;font-weight:650;letter-spacing:-1px;line-height:1.3}.heading p{font-size:14px;color:var(--muted);margin-top:6px}.demo-note{font-size:13px;color:var(--muted);padding:11px 14px;border:1px solid var(--line);border-radius:7px;margin-bottom:26px;background:var(--rail);display:flex;gap:10px;align-items:center;line-height:1.6}.demo-note>.icon{color:var(--accent);width:16px}.demo-note strong{color:var(--ink);font-weight:600}.demo-note .try{margin-left:auto;white-space:nowrap;font-size:12px}
+    .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;align-items:start}.lane{min-width:0}.lane-head{height:42px;border-bottom:2px solid var(--line);display:flex;align-items:center;gap:8px;margin-bottom:18px}.lane-head h2{font-size:14px;font-weight:600}.lane-count{font-size:12px;color:var(--muted);background:var(--hover);padding:1px 5px;border-radius:4px}.lane-symbol{height:10px;width:10px;border:1.5px solid var(--muted);border-radius:50%;display:inline-block;flex-shrink:0}.lane-symbol.open{border-color:var(--blue);background:linear-gradient(90deg,var(--blue) 50%,transparent 50%)}.lane-symbol.hold{background:var(--purple);border-color:var(--purple)}.lane-symbol.resolved{background:var(--green);border-color:var(--green)}.group-name{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:10px;padding-left:2px}.group-name .icon{width:13px;height:13px}.cards{list-style:none;padding:0;margin:0}.task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;margin-bottom:13px;overflow:hidden}.task-card:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}.card-meta{display:flex;align-items:center;gap:6px;padding:10px 9px 0 14px;font-size:11px;color:var(--muted);min-height:39px}.instance{display:flex;align-items:center;gap:5px;min-width:0}.instance-letter{border:1px solid var(--line);border-radius:4px;width:15px;height:15px;display:grid;place-items:center;font-size:9px;font-weight:600}.card-meta time{margin-left:auto;white-space:nowrap}.icon-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--muted);border-radius:6px}.icon-btn:hover{color:var(--ink);background:var(--hover)}.icon-btn .icon{width:16px;height:16px}.card-meta .more{margin-left:0}.more[aria-expanded=true]{background:var(--tint);color:var(--accent)}.card-title{display:block;width:100%;text-align:left;padding:7px 14px 0;line-height:1.55}.card-title h3{font-size:15px;font-weight:600;letter-spacing:-.2px;overflow-wrap:anywhere}.card-title:hover h3{color:var(--accent)}.card-info{padding:14px 14px 15px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:47px}.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);line-height:1.5;min-width:0}.status .icon{width:13px;height:13px}.status.running{color:var(--blue)}.status.complete,.status.merged{color:var(--green)}.status.waiting{color:var(--amber)}.status.pr{color:var(--purple)}.pr-link{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-size:12px;padding:3px 0;white-space:nowrap}.pr-link:hover{color:var(--accent);text-decoration:underline}.pr-link .icon{width:13px;height:13px}.card-actions{padding:9px 10px;display:flex;align-items:center;justify-content:space-between;gap:4px;border-top:1px solid var(--line);min-height:54px}.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:7px 11px;font-size:13px;font-weight:500;line-height:1.4;white-space:nowrap}.btn:hover{background:var(--hover)}.btn .icon{width:14px;height:14px}.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}.btn.primary:hover{filter:brightness(.96)}.btn.codex{background:var(--tint);border-color:transparent;color:var(--accent);padding-inline:9px;font-size:12px;font-weight:600}.btn.codex:hover{background:color-mix(in srgb,var(--accent) 17%,var(--surface))}.btn.secondary{border-color:transparent;background:none;font-size:12px;padding-inline:7px;color:var(--muted)}.btn.secondary:hover{background:var(--hover);color:var(--green)}.card-actions .send{width:100%;background:var(--tint);color:var(--accent);border-color:transparent}.card-attention{border-top:1px solid var(--line);padding:8px 14px;background:var(--amber-bg);font-size:12px;color:var(--amber);line-height:1.6}.lane-empty{border:1px dashed var(--line);border-radius:9px;padding:22px 14px;color:var(--muted);font-size:13px;line-height:1.7;text-align:center}.board-footer{display:flex;align-items:center;justify-content:space-between;margin-top:27px;border-top:1px solid var(--line);padding-top:15px;gap:14px;color:var(--muted);font-size:12px}.mobile-lanes{display:none}.legacy-icons{display:flex;gap:2px;margin-left:auto}.legacy-icons .icon-btn{width:26px;height:28px}.legacy-info{padding-right:10px;gap:3px;flex-wrap:wrap}.legacy-info .status{font-size:11px}.legacy-send{border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;font-size:11px;color:var(--muted)}.legacy-send button{font-size:12px;color:var(--accent);font-weight:600;display:flex;align-items:center;gap:5px}.legacy-send .icon{width:13px;height:13px}
+    #action-menu{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid var(--line);border-radius:9px;width:238px;max-height:calc(100dvh - 24px);overflow-y:auto;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}.menu-item{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:9px 10px;min-height:38px;border-radius:5px;font-size:13px}.menu-item:hover,.menu-item:focus{background:var(--hover);outline:none}.menu-item:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.menu-item .icon{width:16px;height:16px;color:var(--muted)}.menu-divider{border-top:1px solid var(--line);margin:5px}.menu-caption{font-size:11px;color:var(--muted);padding:4px 10px 9px;line-height:1.6}.menu-item.danger,.menu-item.danger .icon{color:var(--amber)}
+    dialog{border:1px solid var(--line);border-radius:12px;padding:0;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 32px)}dialog::backdrop{background:var(--backdrop)}.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:17px 22px;border-bottom:1px solid var(--line)}.dialog-head h2{font-size:17px;font-weight:600}.dialog-body{padding:22px}.field-label{font-size:13px;font-weight:600;display:block;margin-bottom:8px}input{display:block;width:100%;padding:11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:14px;min-height:42px}.form-hint{color:var(--muted);font-size:12px;line-height:1.7;margin-top:9px}.dialog-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:15px 22px;border-top:1px solid var(--line)}.dialog-footer .danger{color:var(--amber);border-color:var(--amber)}.confirm-copy{font-size:14px;line-height:1.8;color:var(--muted)}
+    .drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(540px,100%);height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);border-radius:0;overflow:hidden}.drawer[open]{display:flex;flex-direction:column}.drawer .dialog-head{flex-shrink:0;padding:15px 24px;min-height:64px}.drawer .dialog-head>span{font-size:12px;color:var(--muted)}.drawer-head-actions{display:flex;gap:5px}.drawer-body{overflow-y:auto;padding:27px 26px;flex:1;min-height:0}.drawer-meta{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:16px}.drawer-meta>.icon{width:12px;height:12px}.drawer h2{font-size:25px;line-height:1.4;font-weight:600;letter-spacing:-.7px;overflow-wrap:anywhere;margin-bottom:16px}.detail-state{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:26px}.detail-state time{font-size:12px;color:var(--muted)}.detail-state .status{background:var(--hover);border-radius:5px;padding:5px 8px}.detail-state .status.waiting{background:var(--amber-bg)}.detail-tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);margin-bottom:20px}.detail-tabs button{font-size:14px;color:var(--muted);border-bottom:2px solid transparent;padding:0 0 11px}.detail-tabs button[aria-selected=true]{border-color:var(--accent);color:var(--ink)}.content-label{font-size:12px;font-weight:600;margin-bottom:10px}.prompt{font-size:14px;line-height:1.9;color:var(--muted);max-width:65ch;white-space:pre-wrap}.detail-section{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}.detail-section h3{font-size:13px;font-weight:600;margin-bottom:17px}.property{display:grid;grid-template-columns:105px minmax(0,1fr);gap:10px;align-items:center;font-size:13px;margin:17px 0;color:var(--muted)}.property-value{display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;color:var(--ink);text-align:right}.property-value span{overflow-wrap:anywhere}.property-value.path span{font-size:11px}.property .link-control{font-size:13px;display:inline-flex;align-items:center;gap:5px;color:var(--accent);padding:4px 0}.property .link-control .icon{width:13px;height:13px}.property .link-control:hover{text-decoration:underline}.property .terminal{border:1px solid var(--line);width:30px;height:30px}.activity{display:flex;gap:10px;align-items:flex-start;color:var(--muted);font-size:13px;line-height:1.7}.activity .icon{color:var(--green);width:15px;height:15px;margin-top:3px}.activity strong{display:block;font-weight:500;color:var(--ink)}.activity small{font-size:12px}.drawer-footer{flex-shrink:0;display:flex;gap:9px;align-items:center;border-top:1px solid var(--line);padding:18px 24px;background:var(--surface)}.drawer-footer .primary{flex:1}.drawer-footer.legacy-footer{flex-wrap:wrap}.drawer-footer.legacy-footer .quiet{border-color:transparent;color:var(--muted)}.drawer-footer.legacy-footer .primary{min-width:180px}.drawer .card-attention{border:0;border-radius:6px;margin-bottom:22px;padding:12px}.chat-message{margin-bottom:23px}.chat-message strong{display:block;font-size:13px;font-weight:600;margin-bottom:7px}.chat-message p{font-size:14px;color:var(--muted);line-height:1.8}.chat-note{font-size:12px;color:var(--muted);padding-top:10px}
+    .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:20px;background:var(--ink);color:var(--surface);padding:13px 18px;border-radius:8px;box-shadow:var(--shadow);font-size:13px;max-width:calc(100% - 32px);width:max-content}.toast button{color:inherit;text-decoration:underline;font-size:13px;font-weight:600}.toast[popover]{margin:0;border:0;inset:auto auto 22px 50%;max-height:none}.toast-message{display:flex;align-items:center;gap:7px;line-height:1.6}.toast-message .icon{width:15px;height:15px}
+    .drawer{max-width:100%}
+    .toast:not(:popover-open){display:none}
+    .drawer .toast[popover]{left:calc(100% - min(270px,50vw));bottom:90px;max-width:min(460px,calc(100vw - 32px))}
+    @media(min-width:1700px){.card-actions .btn{font-size:13px}.board{gap:22px}}
+    @media(max-width:1230px) and (min-width:761px){.board{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 20px}.lane-head{margin-bottom:14px}.card-title h3{font-size:16px}.card-actions .btn{font-size:13px}}
+    @media(max-width:760px){.demo-bar{padding:12px 16px;flex-wrap:wrap;gap:11px}.demo-title{font-size:13px}.demo-title span{font-size:11px}.demo-controls{width:100%;justify-content:space-between;gap:8px}.comparison button{min-height:34px;padding-inline:11px;font-size:12px}.theme-label{gap:4px}.theme-label>.icon{display:none}.theme-label select{font-size:12px;max-width:96px}.reset{padding:9px 0;font-size:12px}.app{display:block}.rail{display:none}.topbar{height:52px;padding-inline:17px}.crumb{gap:8px;font-size:12px}.crumb .workspace,.crumb .slash{display:none}.sync{font-size:11px}main{padding:23px 16px}.heading{margin-bottom:19px}.heading h1{font-size:27px}.heading p{font-size:13px;line-height:1.7}.demo-note{font-size:12px;align-items:flex-start;padding:11px 12px;margin-bottom:20px}.demo-note>.icon{margin-top:2px}.demo-note .try{display:none}.mobile-lanes{display:flex;gap:3px;background:var(--hover);border-radius:7px;padding:4px;margin-bottom:20px}.mobile-lanes button{flex:1;min-width:0;font-size:12px;color:var(--muted);min-height:38px;display:flex;align-items:center;justify-content:center;gap:5px;border-radius:4px;padding:5px}.mobile-lanes button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #20264012}.mobile-lanes .lane-count{font-size:10px;padding:0 3px}.board{display:block}.lane:not(.mobile-active){display:none}.lane-head{display:none}.card-meta{padding-top:10px;font-size:12px;padding-left:16px;padding-right:10px}.card-meta .icon-btn{width:36px;height:36px}.card-title{padding:7px 16px 0}.card-title h3{font-size:16px}.card-info{padding:15px 16px}.card-actions{padding:10px 12px;min-height:62px;gap:8px}.card-actions .btn{font-size:13px;min-height:40px;padding-inline:10px}.card-actions .secondary{min-height:40px}.card-attention{padding:10px 16px}.group-name{font-size:12px;margin-bottom:13px}.board-footer{font-size:11px;margin-top:24px;line-height:1.7}.board-footer span:last-child{max-width:155px;text-align:right}.legacy-info .status{font-size:12px}.legacy-icons .icon-btn{width:29px;height:34px}.legacy-send{padding:12px 16px}.drawer .dialog-head{padding-inline:20px}.drawer-body{padding:24px 20px}.drawer h2{font-size:23px}.drawer-footer{padding:15px 16px;gap:7px}.drawer-footer .btn{font-size:12px;padding-inline:9px;min-height:42px}.property{grid-template-columns:82px minmax(0,1fr);font-size:12px}.property .link-control{font-size:12px}.property-value.path span{font-size:10px}.toast{font-size:12px;gap:13px;padding:11px 14px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 5v14m7-14v10m7-10v5"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m6-16v16"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11H3Z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m-1-9H4v15h15v-5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+  <symbol id="i-rename" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7 18-3-8-8-3Zm-10 10L21 3"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10m12 0v-5a5 5 0 0 0-5-5h-2m3-3-3 3 3 3"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-6 9-2 2a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0m2 2a4 4 0 0 0 5 0l4-4a4 4 0 0 0-5-5l-2 2"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/></symbol>
+  <symbol id="i-attention" viewBox="0 0 24 24"><path d="m12 3 10 18H2Zm0 6v5m0 3h.01"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+</defs></svg>
+
+<header class="demo-bar">
+  <div class="demo-title">Task actions <span>Interactive proposal</span></div>
+  <div class="demo-controls">
+    <div class="comparison" role="group" aria-label="Compare action layouts"><button data-mode="proposed" aria-pressed="true">Proposed</button><button data-mode="current" aria-pressed="false">Current</button></div>
+    <label class="theme-label"><svg class="icon" aria-hidden="true"><use href="#i-theme"/></svg><select id="theme" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <button class="reset" id="reset">Reset demo</button>
+  </div>
+</header>
+<div class="app">
+  <aside class="rail" aria-label="Workspace"><span class="brand" title="AI Task Board"><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg></span><span class="nav-symbol active" title="All tasks"><svg class="icon" aria-hidden="true"><use href="#i-board"/></svg></span><span class="nav-symbol" title="Needs attention"><svg class="icon" aria-hidden="true"><use href="#i-attention"/></svg></span><span class="nav-divider"></span><span class="project-dot" title="AI Task Board"></span><span class="rail-bottom" title="My workspace">W</span></aside>
+  <div class="content">
+    <header class="topbar"><div class="crumb"><svg class="icon" aria-hidden="true"><use href="#i-board"/></svg><span class="workspace">Workspace</span><span class="slash">/</span><strong>All tasks</strong></div><div class="sync"><i></i>Sample workspace</div></header>
+    <main>
+      <div class="heading"><div><h1>Task board</h1><p>Follow your Codex chats through to merge.</p></div></div>
+      <div class="demo-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="layout-note"><strong>Two actions at a glance.</strong> Open in Codex and resolve; task management lives in More.</span><span class="try">Try a card or its ··· menu</span></div>
+      <div class="mobile-lanes" id="mobile-lanes" role="tablist" aria-label="Task lanes"></div>
+      <div class="board" id="board"></div>
+      <footer class="board-footer"><span id="task-total">6 tasks in AI Task Board</span><span>Prototype only. All actions are simulated.</span></footer>
+    </main>
+  </div>
+</div>
+
+<div id="action-menu" popover="manual" role="menu" aria-label="Task actions"></div>
+<dialog class="drawer" id="detail-dialog" aria-labelledby="detail-title">
+  <header class="dialog-head"><span>Task details</span><div class="drawer-head-actions" id="drawer-head-actions"></div></header>
+  <div class="drawer-body" id="detail-body"></div>
+  <footer class="drawer-footer" id="detail-actions"></footer>
+</dialog>
+<dialog id="edit-dialog" aria-labelledby="edit-title"><form id="edit-form">
+  <header class="dialog-head"><h2 id="edit-title">Rename task</h2><button class="icon-btn" type="button" data-close="edit-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+  <div class="dialog-body"><label class="field-label" for="edit-input" id="edit-label">Task title</label><input id="edit-input" required maxlength="240" autocomplete="off"><p class="form-hint" id="edit-hint">This name is saved on the board.</p></div>
+  <footer class="dialog-footer"><button class="btn" type="button" data-close="edit-dialog">Cancel</button><button class="btn primary" type="submit" id="edit-submit">Save name</button></footer>
+</form></dialog>
+<dialog id="remove-dialog" aria-labelledby="remove-title"><form id="remove-form">
+  <header class="dialog-head"><h2 id="remove-title">Remove task?</h2></header><div class="dialog-body"><p class="confirm-copy" id="remove-copy"></p></div><footer class="dialog-footer"><button class="btn" type="button" data-close="remove-dialog" autofocus>Cancel</button><button class="btn danger" type="submit">Remove task</button></footer>
+</form></dialog>
+<div class="toast" id="toast" popover="manual" role="status"><span class="toast-message"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span><button id="undo" hidden>Undo</button></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const lanes = { todo: 'Todo', open: 'Open', hold: 'On Hold', resolved: 'Resolved' };
+  const initialTasks = [
+    { id: 'shortcuts', title: 'Add keyboard shortcuts to the board', lane: 'todo', activity: 'Ready when you are', kind: '', time: 'Saved task', prompt: 'Add keyboard shortcuts for moving between lanes and opening the selected task. Keep the existing shortcuts for search and new tasks.' },
+    { id: 'instances', title: 'Support multiple Codex instances', lane: 'open', activity: 'PR open', kind: 'pr', time: '2m ago', pull: '24', branch: 'codex/multiple-instances', prompt: 'Let me switch between my personal and business Codex instances. Keep tasks grouped by project and show which instance each chat belongs to.' },
+    { id: 'resume', title: 'Keep task status in sync after a resume', lane: 'open', activity: 'Codex running', kind: 'running', time: 'Just now', branch: 'codex/status-sync', prompt: 'When I resume a Codex chat, update the board without a page refresh. Keep the latest activity visible on the task card.' },
+    { id: 'connector', title: 'Handle connector reconnects', lane: 'open', activity: 'Waiting for approval', kind: 'waiting', time: '4m ago', branch: 'codex/reconnect', prompt: 'Reconnect the desktop connector after a network interruption and preserve the current chat selection.' },
+    { id: 'compact', title: 'Explore a compact list view', lane: 'hold', activity: 'Turn completed', kind: 'complete', time: '1h ago', branch: 'codex/compact-view', prompt: 'Explore a compact list layout for larger projects. Keep the title, activity, and Codex instance visible in each row.' },
+    { id: 'profiles', title: 'Open chats in the correct Codex profile', lane: 'resolved', activity: 'PR merged', kind: 'merged', time: '2h ago', pull: '22', branch: 'codex/profile-links', prompt: 'Open a chat in the Codex profile where it was created. Support both personal and business instances.' }
+  ];
+  let tasks = structuredClone(initialTasks);
+  let mode = 'proposed';
+  let mobileLane = 'open';
+  let selectedId = null;
+  let detailTab = 'details';
+  let menuTrigger = null;
+  let editState = null;
+  let removeId = null;
+  let undoAction = null;
+  let toastTimer;
+  const menu = $('action-menu');
+  const drawer = $('detail-dialog');
+  const taskById = id => tasks.find(task => task.id === id);
+  const activityIcon = task => ({running: 'clock', waiting: 'attention', complete: 'check', merged: 'check', pr: 'pr'}[task.kind] || 'clock');
+  const statusMarkup = task => `<span class="status ${task.kind}">${icon(activityIcon(task))}${html(task.activity)}</span>`;
+  const action = (task, operation, label, symbol, classes = 'btn', accessible = label) => `<button class="${classes}" data-action="${operation}" data-id="${task.id}" data-focus="${task.id}:${operation}" aria-label="${html(accessible)}: ${html(task.title)}" title="${html(accessible)}">${symbol ? icon(symbol) : ''}${classes.includes('icon-btn') ? '' : html(label)}</button>`;
+  const more = task => `<button class="icon-btn more" data-action="more" data-id="${task.id}" data-focus="${task.id}:more" aria-haspopup="menu" aria-controls="action-menu" aria-expanded="false" aria-label="More actions: ${html(task.title)}" title="More actions">${icon('more')}</button>`;
+  const closeButton = `<button class="icon-btn" data-close="detail-dialog" aria-label="Close task details" title="Close task details">${icon('close')}</button>`;
+
+  function primaryAction(task, detail = false) {
+    return action(task, task.lane === 'todo' ? 'send' : 'codex', task.lane === 'todo' ? 'Send to Codex' : 'Open in Codex', task.lane === 'todo' ? 'send' : 'open', detail ? 'btn primary' : `btn codex${task.lane === 'todo' ? ' send' : ''}`);
+  }
+  function transitionAction(task, detail = false) {
+    if (task.lane === 'todo') return '';
+    const reopen = ['hold', 'resolved'].includes(task.lane);
+    return action(task, reopen ? 'reopen' : 'resolve', reopen ? 'Move to Open' : detail ? 'Mark as resolved' : 'Resolve', reopen ? 'undo' : 'check', detail ? 'btn' : 'btn secondary', reopen ? 'Move to Open' : 'Mark as resolved');
+  }
+  function legacyActions(task) {
+    let markup = action(task, 'terminal', 'Open Terminal', 'terminal', 'icon-btn') + action(task, 'rename', 'Rename task', 'rename', 'icon-btn');
+    if (task.lane !== 'todo') {
+      markup += action(task, 'codex', 'Open in Codex', 'open', 'icon-btn');
+      if (task.lane !== 'resolved') markup += action(task, task.lane === 'hold' ? 'reopen' : 'hold', task.lane === 'hold' ? 'Move to Open' : 'Move to On Hold', task.lane === 'hold' ? 'undo' : 'clock', 'icon-btn');
+      markup += action(task, task.lane === 'resolved' ? 'reopen' : 'resolve', task.lane === 'resolved' ? 'Move to Open' : 'Mark as resolved', task.lane === 'resolved' ? 'undo' : 'check', 'icon-btn');
+    }
+    return markup;
+  }
+  function cardMarkup(task) {
+    const pull = task.pull ? action(task, 'pr', `#${task.pull}`, 'pr', 'pr-link', `Open PR #${task.pull}`) : '';
+    return `<li class="task-card" data-task="${task.id}">
+      <div class="card-meta"><span class="instance"><span class="instance-letter">B</span>Business</span><time>${task.time}</time>${mode === 'proposed' ? more(task) : ''}</div>
+      <button class="card-title" data-action="details" data-id="${task.id}" data-focus="${task.id}:details" aria-label="View task: ${html(task.title)}"><h3>${html(task.title)}</h3></button>
+      <div class="card-info ${mode === 'current' ? 'legacy-info' : ''}">${statusMarkup(task)}${pull}${mode === 'current' ? `<div class="legacy-icons">${legacyActions(task)}</div>` : ''}</div>
+      ${task.kind === 'waiting' ? '<div class="card-attention">Codex needs your approval to continue.</div>' : ''}
+      ${mode === 'proposed' ? `<div class="card-actions">${primaryAction(task)}${transitionAction(task)}</div>` : task.lane === 'todo' ? `<div class="legacy-send"><span>Saved to Todo</span>${action(task, 'send', 'Send to Codex', 'send', '')}</div>` : ''}
+    </li>`;
+  }
+  function preserveFocus(container, render) {
+    const active = container.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    render();
+    if (active) [...container.querySelectorAll('[data-focus]')].find(el => el.dataset.focus === active)?.focus({ preventScroll: true });
+  }
+  function renderBoard() {
+    preserveFocus($('board'), () => {
+      $('board').innerHTML = Object.entries(lanes).map(([lane, name]) => {
+        const laneTasks = tasks.filter(task => task.lane === lane);
+        return `<section class="lane ${mobileLane === lane ? 'mobile-active' : ''}" id="lane-${lane}" aria-labelledby="heading-${lane}"><header class="lane-head"><span class="lane-symbol ${lane}"></span><h2 id="heading-${lane}">${name}</h2><span class="lane-count">${laneTasks.length}</span></header><p class="group-name">${icon('folder')}AI Task Board</p><ul class="cards" aria-label="${name} tasks">${laneTasks.map(cardMarkup).join('') || `<li class="lane-empty">${lane === 'todo' ? 'Saved tasks will appear here.' : lane === 'hold' ? 'Tasks you want to revisit will appear here.' : 'No tasks here right now.'}</li>`}</ul></section>`;
+      }).join('');
+    });
+    $('mobile-lanes').innerHTML = Object.entries(lanes).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${tasks.filter(task => task.lane === lane).length}</span></button>`).join('');
+    $('task-total').textContent = `${tasks.length} tasks in AI Task Board`;
+  }
+  function renderDetail() {
+    const task = taskById(selectedId);
+    if (!task) return;
+    preserveFocus($('drawer-head-actions'), () => { $('drawer-head-actions').innerHTML = `${mode === 'proposed' ? more(task) : ''}${closeButton}`; });
+    $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-dot"></span>AI Task Board${icon('chevron')}${lanes[task.lane]}</div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(task)}<time>${task.time}</time></div>${task.kind === 'waiting' ? '<div class="card-attention"><strong>Approval requested</strong><br>Open in Codex to review the request and continue.</div>' : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="details-tab" data-tab="details" aria-selected="${detailTab === 'details'}" tabindex="${detailTab === 'details' ? 0 : -1}" aria-controls="detail-content">Details</button>${task.lane !== 'todo' ? `<button role="tab" id="chat-tab" data-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab">${detailTab === 'details' ? `<h3 class="content-label">${task.lane === 'todo' ? 'Prompt' : 'Latest saved request'}</h3><p class="prompt">${html(task.prompt)}</p>` : `<div class="chat-message"><strong>You</strong><p>${html(task.prompt)}</p></div><div class="chat-message"><strong>Codex</strong><p>${task.kind === 'running' ? 'I’m checking the reconnect flow and the task status updates.' : task.kind === 'waiting' ? 'The next step needs your approval. Please review it in Codex.' : 'The changes are ready for review. The board keeps each task’s instance and current activity visible.'}</p></div><p class="chat-note">Sample transcript for this prototype.</p>`}</div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><span class="property-value">Business</span></div><div class="property"><span>Project</span><span class="property-value">AI Task Board</span></div><div class="property"><span>Folder</span><span class="property-value path"><span>~/Projects/ai-task-board</span>${mode === 'proposed' ? action(task, 'terminal', 'Open Terminal', 'terminal', 'icon-btn terminal') : ''}</span></div>${task.branch ? `<div class="property"><span>Branch</span><span class="property-value"><span>${html(task.branch)}</span></span></div>` : ''}${task.lane !== 'todo' ? `<div class="property"><span>Pull request</span><span class="property-value">${task.pull ? action(task, 'pr', `#${task.pull}`, 'pr', 'link-control', `Open PR #${task.pull}`) : ''}${action(task, 'link', task.pull ? 'Change PR' : 'Link a pull request', task.pull ? '' : 'link', 'link-control')}</span></div>` : ''}</section><section class="detail-section"><h3>Latest activity</h3><div class="activity">${icon(activityIcon(task))}<div><strong>${html(task.activity)}</strong><small>${task.time}</small></div></div></section>`;
+    preserveFocus($('detail-actions'), () => {
+      $('detail-actions').classList.toggle('legacy-footer', mode === 'current');
+      if (mode === 'proposed') $('detail-actions').innerHTML = `${transitionAction(task, true)}${primaryAction(task, true)}`;
+      else $('detail-actions').innerHTML = `${action(task, 'terminal', 'Open Terminal', 'terminal', 'btn quiet')}${action(task, 'rename', 'Rename task', '', 'btn quiet')}${task.lane === 'todo' ? action(task, 'remove', 'Remove task', '', 'btn quiet') : task.lane !== 'resolved' ? action(task, task.lane === 'hold' ? 'reopen' : 'hold', task.lane === 'hold' ? 'Move to Open' : 'Move to On Hold', 'clock', 'btn quiet') : ''}${transitionAction(task, true)}${primaryAction(task, true)}`;
+    });
+  }
+  function toast(message, undo = null) {
+    clearTimeout(toastTimer);
+    const parent = drawer.open ? drawer : document.body;
+    if ($('toast').parentElement !== parent) { $('toast').hidePopover(); parent.append($('toast')); }
+    $('toast-text').textContent = message;
+    undoAction = undo;
+    $('undo').hidden = !undo;
+    if (!$('toast').matches(':popover-open')) $('toast').showPopover();
+    toastTimer = setTimeout(() => $('toast').hidePopover(), undo ? 14000 : 5500);
+  }
+  function changeTask(task, patch, message) {
+    const previous = structuredClone(tasks);
+    Object.assign(task, patch);
+    renderBoard();
+    if (drawer.open) renderDetail();
+    toast(message, () => { tasks = previous; renderBoard(); if (drawer.open) renderDetail(); toast('Change undone.'); });
+  }
+  function closeMenu(restore = true) {
+    if (!menu.matches(':popover-open')) return;
+    menu.hidePopover();
+    menuTrigger?.setAttribute('aria-expanded', 'false');
+    if (restore && menuTrigger?.isConnected) menuTrigger.focus();
+    menuTrigger = null;
+  }
+  function openMenu(task, trigger) {
+    const same = menu.matches(':popover-open') && menuTrigger === trigger;
+    closeMenu();
+    if (same) return;
+    menuTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const item = (operation, label, symbol, danger = false) => `<button role="menuitem" tabindex="-1" class="menu-item${danger ? ' danger' : ''}" data-action="${operation}" data-id="${task.id}">${icon(symbol)}${label}</button>`;
+    const inDetails = Boolean(trigger.closest('.drawer'));
+    const parent = inDetails ? drawer : document.body;
+    if (menu.parentElement !== parent) parent.append(menu);
+    const maintenance = `${!inDetails ? item('terminal', 'Open Terminal', 'terminal') : ''}${item('rename', 'Rename task', 'rename')}${!inDetails && task.lane !== 'todo' ? item('link', task.pull ? 'Change PR link' : 'Link a pull request', 'link') : ''}`;
+    const transition = task.lane === 'todo' ? item('remove', 'Remove task…', 'trash', true) : task.lane === 'open' ? item('hold', 'Move to On Hold', 'clock') : task.lane === 'hold' ? item('resolve', 'Mark as resolved', 'check') : '';
+    menu.innerHTML = `${maintenance}${transition ? `<div class="menu-divider" role="separator"></div>${transition}` : ''}${task.kind === 'running' && task.lane === 'open' ? '<p class="menu-caption">Moving a task does not stop Codex.</p>' : ''}`;
+    menu.showPopover();
+    const rect = trigger.getBoundingClientRect();
+    const bounds = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(12, Math.min(rect.right - bounds.width, innerWidth - bounds.width - 12))}px`;
+    menu.style.top = `${Math.max(12, rect.bottom + bounds.height + 8 < innerHeight ? rect.bottom + 5 : rect.top - bounds.height - 5)}px`;
+    menu.querySelector('[role=menuitem]')?.focus();
+  }
+  function openEditor(task, operation) {
+    editState = { id: task.id, operation };
+    const rename = operation === 'rename';
+    $('edit-title').textContent = rename ? 'Rename task' : 'Link a pull request';
+    $('edit-label').textContent = rename ? 'Task title' : 'Pull request URL';
+    $('edit-input').type = rename ? 'text' : 'url';
+    $('edit-input').maxLength = rename ? 240 : 2000;
+    $('edit-input').value = rename ? task.title : task.pull ? `https://github.com/example/ai-task-board/pull/${task.pull}` : '';
+    $('edit-input').placeholder = rename ? '' : 'https://github.com/owner/repo/pull/42';
+    $('edit-input').pattern = rename ? '.*\\S.*' : 'https://github\\.com/[^/]+/[^/]+/pull/[0-9]+/?';
+    $('edit-hint').textContent = rename ? 'This name is saved on the board.' : 'Use a GitHub pull request URL. This demo only updates the sample task.';
+    $('edit-submit').textContent = rename ? 'Save name' : 'Save PR link';
+    $('edit-dialog').showModal();
+    $('edit-input').focus();
+    $('edit-input').select();
+  }
+  function handleAction(operation, id, trigger) {
+    const task = taskById(id);
+    if (!task) return;
+    if (operation === 'more') { openMenu(task, trigger); return; }
+    closeMenu();
+    switch (operation) {
+      case 'details': $('toast').hidePopover(); selectedId = task.id; detailTab = 'details'; renderDetail(); drawer.showModal(); $('drawer-head-actions').querySelector('[data-close]').focus(); break;
+      case 'terminal': toast('Demo: Open Terminal in ~/Projects/ai-task-board.'); break;
+      case 'codex': toast('Demo: Open this chat in Codex · Business.'); break;
+      case 'pr': toast(`Demo: Open pull request #${task.pull} on GitHub.`); break;
+      case 'rename': case 'link': openEditor(task, operation); break;
+      case 'hold': changeTask(task, {lane: 'hold'}, 'Moved to On Hold.'); break;
+      case 'resolve': changeTask(task, {lane: 'resolved', previousActivity: task.activity, previousKind: task.kind, activity: 'Marked resolved', kind: 'complete'}, 'Marked as resolved.'); break;
+      case 'reopen': changeTask(task, {lane: 'open', activity: task.previousActivity || task.activity, kind: task.previousKind || task.kind}, 'Moved to Open.'); break;
+      case 'send': changeTask(task, {lane: 'open', activity: 'Codex running', kind: 'running', time: 'Just now', branch: 'codex/keyboard-shortcuts'}, 'Demo: Sent to Codex.'); break;
+      case 'remove': removeId = task.id; $('remove-copy').textContent = `Remove “${task.title}” from Todo? You can undo this action.`; $('remove-dialog').showModal(); break;
+    }
+  }
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-action]');
+    if (trigger) handleAction(trigger.dataset.action, trigger.dataset.id, trigger);
+    const close = event.target.closest('[data-close]');
+    if (close) { closeMenu(false); $(close.dataset.close).close(); }
+    if (!trigger?.classList.contains('more') && !menu.contains(event.target)) closeMenu(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.matches(':popover-open')) { event.preventDefault(); event.stopPropagation(); closeMenu(); }
+  }, true);
+  menu.addEventListener('keydown', event => {
+    const items = [...menu.querySelectorAll('[role=menuitem]')];
+    const index = items.indexOf(document.activeElement);
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    } else if (event.key === 'Tab') closeMenu();
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      const match = [...items.slice(index + 1), ...items.slice(0, index + 1)].find(item => item.textContent.trim().toLowerCase().startsWith(event.key.toLowerCase()));
+      match?.focus();
+    }
+  });
+  addEventListener('resize', () => closeMenu(false));
+  document.addEventListener('scroll', () => closeMenu(false), true);
+  drawer.addEventListener('close', () => {
+    closeMenu(false);
+    if ($('toast').parentElement === drawer) {
+      const visible = $('toast').matches(':popover-open');
+      $('toast').hidePopover(); document.body.append($('toast'));
+      if (visible) $('toast').showPopover();
+    }
+  });
+  drawer.addEventListener('click', event => {
+    const rect = drawer.getBoundingClientRect();
+    if (event.target === drawer && (event.clientX < rect.left || event.clientX > rect.right)) drawer.close();
+  });
+  $('edit-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const task = taskById(editState.id);
+    const value = $('edit-input').value.trim();
+    if (!task || !value) return;
+    $('edit-dialog').close();
+    if (editState.operation === 'rename') changeTask(task, {title: value}, 'Task renamed.');
+    else changeTask(task, {pull: value.match(/\/pull\/(\d+)/)?.[1], activity: 'PR open', kind: 'pr'}, 'PR link saved.');
+  });
+  $('remove-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const previous = structuredClone(tasks);
+    tasks = tasks.filter(task => task.id !== removeId);
+    $('remove-dialog').close();
+    if (selectedId === removeId) drawer.close();
+    renderBoard();
+    toast('Task removed.', () => { tasks = previous; renderBoard(); toast('Task restored.'); });
+  });
+  $('undo').addEventListener('click', () => { const undo = undoAction; undoAction = null; undo?.(); });
+  $('theme').addEventListener('change', event => { document.documentElement.dataset.theme = event.target.value; });
+  document.querySelectorAll('.comparison [data-mode]').forEach(button => button.addEventListener('click', () => {
+    closeMenu(false); mode = button.dataset.mode; document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('.comparison [data-mode]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.mode === mode)));
+    $('layout-note').innerHTML = mode === 'proposed' ? '<strong>Two actions at a glance.</strong> Open in Codex and resolve; task management lives in More.' : '<strong>Current placement.</strong> Task actions share a single icon row; details collect them in the footer.';
+    renderBoard(); if (drawer.open) renderDetail();
+  }));
+  function switchLane(lane, focus = false) {
+    closeMenu(false); mobileLane = lane; renderBoard();
+    if (focus) document.querySelector(`[data-lane="${lane}"]`).focus();
+  }
+  $('mobile-lanes').addEventListener('click', event => { const button = event.target.closest('[data-lane]'); if (button) switchLane(button.dataset.lane, true); });
+  $('mobile-lanes').addEventListener('keydown', event => {
+    const keys = Object.keys(lanes); const index = keys.indexOf(mobileLane);
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); switchLane(keys[event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length], true); }
+  });
+  $('detail-body').addEventListener('click', event => {
+    const tab = event.target.closest('[data-tab]');
+    if (tab) { detailTab = tab.dataset.tab; renderDetail(); $(`${detailTab}-tab`).focus(); }
+  });
+  $('detail-body').addEventListener('keydown', event => {
+    if (event.target.matches('[data-tab]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); detailTab = event.key === 'Home' ? 'details' : event.key === 'End' ? 'chat' : detailTab === 'details' ? 'chat' : 'details'; if (taskById(selectedId)?.lane === 'todo') detailTab = 'details'; renderDetail(); $(`${detailTab}-tab`).focus(); }
+  });
+  $('reset').addEventListener('click', () => {
+    closeMenu(false); drawer.close(); tasks = structuredClone(initialTasks); mobileLane = 'open'; selectedId = null; renderBoard(); toast('Demo reset.');
+  });
+  renderBoard();
+</script>
+</body>
+</html>

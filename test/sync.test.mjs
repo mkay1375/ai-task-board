@@ -294,3 +294,76 @@ test('saved Later tasks remain in the snapshot beyond the loaded history range',
   const restored = await createBoard(file, 14, instances, undefined, { todayFirst: true });
   assert.deepEqual(restored.snapshot().tasks.map(task => task.id), ['test-later']);
 });
+
+test('status-change times ignore metadata, persist across restart, and track lane changes', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let current = row('Original', 'Codex running', false);
+  const host = async () => [current];
+  const { board, directory } = await fixture(t, host);
+  const task = () => board.snapshot().tasks[0];
+  await board.refreshLocal();
+  assert.equal(task().statusChangedAt, undefined, 'Discovery retains the creation-time fallback');
+  now += 1000;
+  current.activity = { status: 'Waiting for input' };
+  await board.refreshLocal();
+  const waitingAt = now / 1000;
+  assert.equal(task().statusChangedAt, waitingAt);
+  now += 1000;
+  current.thread = { ...current.thread, name: 'Updated title', updatedAt: now / 1000 };
+  await board.refreshLocal();
+  await board.rename('test-chat', 'Custom title');
+  assert.equal(task().statusChangedAt, waitingAt);
+
+  const instances = { all: () => [{ id: 'test', enabled: true, viaHost: true }],
+    publicList: () => [], get: () => ({ enabled: true }), link: () => null };
+  const restored = await createBoard(join(directory, 'tasks.json'), 14, instances, host);
+  await restored.refreshLocal();
+  assert.equal(restored.snapshot().tasks[0].statusChangedAt, waitingAt);
+  for (const action of [() => board.markLater('test-chat', true),
+    () => board.markLater('test-chat', false), () => board.markDone('test-chat', true),
+    () => board.markDone('test-chat', false)]) {
+    now += 1000;
+    await action();
+    assert.equal(task().statusChangedAt, now / 1000);
+  }
+  const reopenedAt = task().statusChangedAt;
+  now += 1000;
+  await board.markDone('test-chat', false);
+  await board.refreshLocal();
+  assert.equal(task().statusChangedAt, reopenedAt, 'Repeated actions and unchanged syncs keep their timestamp');
+});
+
+test('PR transitions and automatic resolution update the status-change time', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let current = row('Original', 'Codex running');
+  const { board, directory } = await fixture(t, async () => [current]);
+  let pull = { state: 'open', title: 'The PR' };
+  await mockGithub(t, directory, async () => new Response(JSON.stringify(pull)));
+  const task = () => board.snapshot().tasks[0];
+  await board.refreshLocal();
+  now += 1000;
+  await board.refreshGithub();
+  assert.equal(task().statusChangedAt, now / 1000);
+  const openAt = task().statusChangedAt;
+  now += 1000;
+  pull.title = 'Renamed PR';
+  await board.refreshGithub();
+  assert.equal(task().statusChangedAt, openAt);
+
+  current.activity = { status: 'Last turn completed', turn: { id: 'short',
+    startedAt: now - 10000, completedAt: now, durationMs: 10000 } };
+  await board.refreshLocal();
+  assert.equal(task().statusChangedAt, now / 1000);
+  assert.equal(task().autoResolve.state, 'pending');
+  now += 31000;
+  await board.refreshLocal();
+  assert.equal(task().autoResolve.state, 'resolved');
+  assert.equal(task().statusChangedAt, now / 1000);
+  now += 1000;
+  pull = { ...pull, state: 'closed', merged_at: new Date(now).toISOString() };
+  await board.refreshGithub();
+  assert.equal(task().pullState, 'merged');
+  assert.equal(task().statusChangedAt, now / 1000);
+});
