@@ -2,6 +2,8 @@
 
 A local board for Codex chats and GitHub pull requests. Track ongoing work, defer tasks in On Hold, and resolve completed work. Open a chat in Codex or its project folder in Terminal.
 
+![AI Task Board showing synthetic example tasks in Open, On Hold, and Resolved lanes](docs/images/task-board.png)
+
 ## Quick start
 
 Requires macOS, ChatGPT with Codex, Docker Compose, Git, the GitHub CLI (`gh`), Node.js 24 LTS, and Xcode command line tools. Open Codex once to initialize `~/.codex`.
