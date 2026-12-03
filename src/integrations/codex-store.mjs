@@ -77,6 +77,9 @@ function currentRolloutStatus(path) {
     let turnId;
     let hasFinalAnswer = false;
     let foundStart = false;
+    let hasQuestion = false;
+    let hasUserReply = false;
+    const answeredCalls = new Set();
     while (end > 0 && !foundStart) {
       const start = Math.max(0, end - 65536);
       const buffer = Buffer.alloc(end - start);
@@ -86,9 +89,23 @@ function currentRolloutStatus(path) {
       for (let index = lines.length - 1; index >= 0; index--) {
         let event;
         try { event = JSON.parse(lines[index]); } catch { continue; }
+        const item = event.payload;
+        if (event.type === 'response_item') {
+          if (item?.type === 'message' && item.role === 'user') hasUserReply = true;
+          if (item?.type === 'function_call_output') {
+            // Async questions return an acknowledgement immediately; it is not an answer.
+            let accepted = false;
+            try { accepted = JSON.parse(item.output)?.accepted === true; } catch { /* Plain tool output. */ }
+            if (!accepted) answeredCalls.add(item.call_id);
+          }
+          if (item?.type === 'function_call' &&
+              /^(?:functions\.)?request_user_input(?:_async)?$/.test(item.name) &&
+              !hasUserReply && !answeredCalls.has(item.call_id)) hasQuestion = true;
+        }
         if (event.type === 'response_item' && event.payload?.role === 'assistant' && event.payload.phase === 'final_answer') hasFinalAnswer = true;
         if (event.type !== 'event_msg') continue;
         const type = event.payload?.type;
+        if (type === 'user_message') hasUserReply = true;
         if (!status) {
           status = { task_started: 'inProgress', task_complete: 'completed', turn_aborted: 'interrupted' }[type];
           if (status && status !== 'completed') break;
@@ -108,7 +125,8 @@ function currentRolloutStatus(path) {
       end = start;
       if (status && status !== 'completed') break;
     }
-    const activity = { status, ...(Number.isFinite(startedAt) && Number.isFinite(completedAt) && hasFinalAnswer
+    if (hasQuestion && (status === 'inProgress' || status === 'completed')) status = 'waitingForInput';
+    const activity = { status, ...(status === 'completed' && Number.isFinite(startedAt) && Number.isFinite(completedAt) && hasFinalAnswer
       ? { turn: { id: turnId || String(startedAt), startedAt, completedAt } } : {}) };
     rolloutActivity.set(path, { size: info.size, mtime: info.mtimeMs, activity });
     return activity;
@@ -189,7 +207,8 @@ export function openCodexStore(directory, { live = false } = {}) {
         const turn = latest?.get(thread.id);
         const rollout = live && currentRolloutStatus(thread.rolloutPath);
         const message = turn?.item_json && JSON.parse(turn.item_json);
-        const activity = turnActivity(rollout?.status || turn?.status, message);
+        const activity = turnActivity(rollout?.status || turn?.status,
+          rollout?.status && rollout.status !== 'completed' ? null : message);
         // Lifecycle events override stale history rows, including their timing.
         if (rollout?.status) return { ...activity, ...(rollout.turn ? { turn: rollout.turn } : {}) };
         if (turn?.status === 'completed' && message?.text?.trim() &&

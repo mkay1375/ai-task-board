@@ -72,6 +72,7 @@ console.log(JSON.stringify(result));
     const card = (id, current = board) => current.snapshot().tasks.find(task => task.id === `local-${id}`);
     assert.deepEqual(board.snapshot().sources, { codex: null, github: null });
     assert.equal(card('attachment').pullState, 'open');
+    assert.equal(card('attachment').repositoryUrl, repo);
     assert.equal(card('branch').pullState, 'closed');
     assert.equal(card('branch').linkSource, 'branch');
     assert.equal(card('chat').linkSource, 'chat');

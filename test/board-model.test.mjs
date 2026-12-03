@@ -23,12 +23,14 @@ test('waiting and failed tasks stay visible for attention even when a PR is open
 
 test('new chats and Todos share the existing project while Git metadata is still syncing', () => {
   const board = { tasks: [
-    { id: 'existing', projectFolder: '/a/ai-task-board', repository: 'owner/ai-task-board' },
+    { id: 'existing', projectFolder: '/a/ai-task-board', repository: 'owner/ai-task-board', repositoryUrl: 'https://github.example.com/owner/ai-task-board' },
     { id: 'new', projectFolder: '/a/ai-task-board', repository: null },
   ], todos: [{ id: 'todo', cwd: '/a/ai-task-board', status: 'draft' }] };
   assert.equal(groupProjects(boardEntries(board)).length, 1);
   assert.equal(groupProjects(boardEntries(board))[0].key, 'owner/ai-task-board');
   assert.equal(board.tasks[1].repository, null);
+  assert.ok(boardEntries(board).every(({ task }) => task.repositoryUrl === 'https://github.example.com/owner/ai-task-board'));
+  assert.equal(board.tasks[1].repositoryUrl, undefined);
 });
 
 test('open status groups prioritize attention, completed turns, and running within each project', () => {

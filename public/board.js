@@ -1,6 +1,7 @@
 import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
+import { reconcileTaskList } from './reconcile-task-list.js';
 import { initializeTheme } from './task-actions.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
@@ -73,8 +74,12 @@ function bindOpenInCodex(link, url) {
 function projectLinksMarkup(projectEntries, name) {
   const targets = [...new Map(projectEntries.filter(({ task }) => task.projectOpenUrl)
     .map(({ task }) => [task.projectOpenUrl, task])).values()];
-  if (!targets.length) return `<span>${html(name)}</span>`;
-  return targets.map(task => `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.projectFolder || task.cwd}`)}">${html(name)}${targets.length > 1 ? ` (${html(instanceName(task))})` : ''}</a>`).join(' · ');
+  const names = targets.length ? targets.map(task => `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.projectFolder || task.cwd}`)}">${html(name)}${targets.length > 1 ? ` (${html(instanceName(task))})` : ''}</a>`).join(' · ') : `<span>${html(name)}</span>`;
+  return `${names}${projectRepositoryMarkup(projectEntries, name)}`;
+}
+function projectRepositoryMarkup(projectEntries, name) {
+  const urls = [...new Set(projectEntries.map(({ task }) => task.repositoryUrl).filter(Boolean))];
+  return urls.map(url => `<a class="project-repo-link" href="${html(url)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} on GitHub · ${url}`)}" aria-label="${html(`Open ${name} repository on GitHub`)}">${icon('github')}</a>`).join('');
 }
 function bindProjectLinks(root) {
   root.querySelectorAll('[data-project-open]').forEach(link => bindOpenInCodex(link, link.dataset.projectOpen));
@@ -108,14 +113,16 @@ function autoResolveMarkup(task) {
   if (isDone(task) || task.later) return '';
   const auto = task.autoResolve;
   if (auto?.state !== 'pending') return '';
-  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in 30s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>Quick answer · moves to Resolved when the bar fills</p></div>`;
+  const delayMs = auto.delayMs || 30000; // Preserve countdowns saved before configurable delays.
+  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>Quick answer · moves to Resolved when the bar fills</p></div>`;
 }
 function updateCountdowns() {
   document.querySelectorAll('[data-auto-deadline]').forEach(panel => {
-    const remaining = Math.max(0, Math.min(30000, Number(panel.dataset.autoDeadline) - (Date.now() + serverOffset)));
+    const delayMs = Number(panel.dataset.autoDelay);
+    const remaining = Math.max(0, Math.min(delayMs, Number(panel.dataset.autoDeadline) - (Date.now() + serverOffset)));
     panel.querySelector('[data-auto-label]').textContent = remaining ? `Resolving in ${Math.ceil(remaining / 1000)}s` : 'Resolving…';
-    panel.querySelector('.auto-resolve-fill').style.width = `${(1 - remaining / 30000) * 100}%`;
-    panel.querySelector('[role=progressbar]').setAttribute('aria-valuenow', ((30000 - remaining) / 1000).toFixed(1));
+    panel.querySelector('.auto-resolve-fill').style.width = `${(1 - remaining / delayMs) * 100}%`;
+    panel.querySelector('[role=progressbar]').setAttribute('aria-valuenow', ((delayMs - remaining) / 1000).toFixed(1));
   });
 }
 async function cancelAutoResolve(task) {
@@ -266,6 +273,8 @@ function renderLane(lane, visible) {
   const groups = groupProjects(laneEntries).map(project => {
     const group = document.createElement('li');
     group.className = 'group';
+    group.dataset.renderKey = project.key;
+    group.dataset.renderChildren = '';
     const heading = document.createElement('h3');
     heading.className = 'group-header';
     heading.title = project.key;
@@ -273,14 +282,18 @@ function renderLane(lane, visible) {
     bindProjectLinks(heading);
     const cards = document.createElement('ul');
     cards.className = 'project-tasks';
+    cards.dataset.renderChildren = '';
     if (lane === 'open') {
       cards.append(...groupOpenStatuses(project.entries).map(status => {
         const section = document.createElement('li');
         section.className = 'status-group';
+        section.dataset.renderKey = status.key;
+        section.dataset.renderChildren = '';
         const title = document.createElement('h4');
         title.className = 'status-group-header';
         title.textContent = `${status.name} · ${status.entries.length}`;
         const tasks = document.createElement('ul');
+        tasks.dataset.renderChildren = '';
         tasks.setAttribute('aria-label', `${project.name}: ${status.name}`);
         tasks.append(...status.entries.map(card));
         section.append(title, tasks);
@@ -298,7 +311,7 @@ function renderLane(lane, visible) {
       : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Chats awaiting a merge will appear here.' : 'Completed chats will appear here.';
     groups.push(empty);
   }
-  list.replaceChildren(...groups);
+  reconcileTaskList(list, groups);
   $(`${lane}-count`).textContent = laneEntries.length;
 }
 // Keep motion separate from status highlights and from the interactive destination card.
@@ -383,7 +396,7 @@ function renderTasks(force = false) {
     $(id).classList.toggle('active', current);
     if (current) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
-  $('project-nav').innerHTML = groupProjects(all).map(project => `<button class="nav-item ${selectedProject === project.key ? 'active' : ''}" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span><span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></button>`).join('');
+  $('project-nav').innerHTML = groupProjects(all).map(project => `<div class="nav-item ${selectedProject === project.key ? 'active' : ''}"><button class="project-select" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span></button>${projectRepositoryMarkup(project.entries, project.name)}<span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></div>`).join('');
   const currentProject = groupProjects(all).find(p => p.key === selectedProject);
   $('page-title').innerHTML = currentProject ? projectLinksMarkup(currentProject.entries, currentProject.name) : 'Task board';
   bindProjectLinks($('page-title'));
@@ -405,11 +418,15 @@ function renderTasks(force = false) {
   $('list-view').hidden = view !== 'list';
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
-  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><button class="list-task" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></button><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  bindProjectLinks($('list-view'));
   $('list-view').querySelectorAll('.list-entry').forEach((row, index) => {
     const actions = document.createElement('div');
     actions.className = 'list-task-row';
     const taskRow = row.querySelector('.list-row');
+    taskRow.addEventListener('click', event => {
+      if (!event.target.closest('a, button')) openDetail(entryKey(visible[index]));
+    });
     taskRow.before(actions);
     actions.append(taskRow, terminalButton(visible[index]));
   });
@@ -825,6 +842,9 @@ function instanceRow(instance) {
 $('settings').addEventListener('click', () => {
   if (!board) return;
   $('settings-error').hidden = true;
+  $('auto-resolve-enabled').checked = board.autoResolve.enabled;
+  $('auto-resolve-delay').value = board.autoResolve.delaySeconds;
+  $('auto-resolve-delay').disabled = !board.autoResolve.enabled;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
   closeNavigation();
   settings.showModal();
@@ -833,6 +853,9 @@ $('add-instance').addEventListener('click', () => {
   const row = instanceRow({ custom: true, enabled: true });
   $('instances').append(row);
   row.querySelector('input').focus();
+});
+$('auto-resolve-enabled').addEventListener('change', () => {
+  $('auto-resolve-delay').disabled = !$('auto-resolve-enabled').checked;
 });
 $('close-settings').addEventListener('click', () => settings.close());
 $('settings-form').addEventListener('submit', async event => {
@@ -851,6 +874,10 @@ $('settings-form').addEventListener('submit', async event => {
     await request('/api/instances', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     });
+    await request('/api/settings', post({ autoResolve: {
+      enabled: $('auto-resolve-enabled').checked,
+      delaySeconds: Number($('auto-resolve-delay').value),
+    } }));
     settings.close();
     await load();
   } catch (error) {

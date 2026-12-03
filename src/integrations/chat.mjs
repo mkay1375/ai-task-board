@@ -26,9 +26,10 @@ export function turnActivity(status, message) {
   const labels = {
     completed: 'Last turn completed', failed: 'Last turn failed', interrupted: 'Last turn interrupted',
     inProgress: 'Last recorded turn is in progress',
+    waitingForInput: 'Waiting for input',
   };
   return {
     status: labels[status] || 'Activity unavailable',
-    reply: replyStatus(message),
+    reply: status === 'waitingForInput' ? 'question' : replyStatus(message),
   };
 }

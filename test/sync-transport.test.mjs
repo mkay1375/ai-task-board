@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -171,9 +171,31 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
           }
         }
         t.diagnostic(`Local write → SSE delivery (ms): ${latencies.join(', ')}; max ${Math.max(...latencies)}`);
-        for (const asset of ['/', '/board-feed.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
+        appendFileSync(fixture.rollout, [
+          { type: 'response_item', payload: { type: 'function_call', name: 'request_user_input_async', call_id: 'question' } },
+          { type: 'response_item', payload: { type: 'function_call_output', call_id: 'question', output: '{"accepted":true}' } },
+        ].map(event => JSON.stringify(event) + '\n').join(''));
+        const waiting = await next(board => board.tasks[0]?.codexStatus === 'Waiting for input');
+        assert.equal(boardEntries(waiting)[0].status.attention, true);
+        appendFileSync(fixture.rollout, fixture.event('user_message'));
+        await next(board => board.tasks[0]?.codexStatus === 'Last recorded turn is in progress');
+        for (const asset of ['/', '/board-feed.js', '/reconcile-task-list.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
           assert.equal((await fetch(`http://127.0.0.1:${port}${asset}`)).status, 200, asset);
         }
+        const settingsUrl = `http://127.0.0.1:${port}/api/settings`;
+        const settingsRequest = value => ({ method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` },
+          body: JSON.stringify({ autoResolve: value }) });
+        const unauthorized = settingsRequest({ enabled: false, delaySeconds: 45 });
+        delete unauthorized.headers.Origin;
+        assert.equal((await fetch(settingsUrl, unauthorized)).status, 403);
+        assert.equal((await fetch(settingsUrl, settingsRequest({ enabled: true, delaySeconds: 0 }))).status, 400);
+        const settings = { enabled: false, delaySeconds: 45 };
+        const saved = await fetch(settingsUrl, settingsRequest(settings));
+        assert.equal(saved.status, 200);
+        assert.deepEqual((await saved.json()).autoResolve, settings);
+        await next(board => board.autoResolve?.enabled === false && board.autoResolve.delaySeconds === 45);
+        assert.deepEqual(JSON.parse(readFileSync(join(stateDir, 'settings.json'), 'utf8')).autoResolve, settings);
         // A reconnect starts with the latest snapshot rather than replaying stale data.
         await reader.cancel();
         const reconnected = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: AbortSignal.timeout(3000) });

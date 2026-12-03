@@ -122,3 +122,56 @@ test('reads completed-turn timing and replaces stale history timing with the lat
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('tracks unanswered questions in active rollouts without treating async acknowledgement as an answer', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'task-board-questions-'));
+  const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
+  let store;
+  try {
+    state.exec(`CREATE TABLE threads (id, cwd, name, preview, first_user_message, title, created_at INTEGER,
+      updated_at INTEGER, git_branch, git_origin_url, archived, source, thread_source, rollout_path);
+      CREATE TABLE thread_attachments (thread_id, attachment_type, identity_key, payload);`);
+    const rollout = join(directory, 'chat.jsonl');
+    const thread = { id: 'chat', rolloutPath: rollout };
+    const event = (type, payload) => JSON.stringify({ type, payload }) + '\n';
+    const append = (type, payload) => appendFileSync(rollout, event(type, payload));
+    const running = { status: 'Last recorded turn is in progress', reply: null };
+    const waiting = { status: 'Waiting for input', reply: 'question' };
+    writeFileSync(rollout, event('event_msg', { type: 'task_started' }));
+    store = openCodexStore(directory, { live: true });
+    assert.deepEqual(store.activity(thread), running);
+
+    append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'async-1',
+      arguments: JSON.stringify({ questions: [{ title: 'Which branch?' }] }) });
+    append('response_item', { type: 'function_call_output', call_id: 'async-1', output: '{"accepted":true}' });
+    // Keep detecting the question while Codex continues working, even across read chunks.
+    append('response_item', { type: 'function_call', name: 'exec', call_id: 'work', arguments: '{}' });
+    append('response_item', { type: 'function_call_output', call_id: 'work', output: 'x'.repeat(70000) });
+    assert.deepEqual(store.activity(thread), waiting);
+    assert.deepEqual(store.activity(thread), waiting, 'cached status includes the unanswered question');
+    append('event_msg', { type: 'task_complete', last_agent_message: 'Please choose a branch.' });
+    assert.deepEqual(store.activity(thread), waiting, 'a pending async question still needs attention after completion');
+    append('event_msg', { type: 'task_started' });
+    assert.deepEqual(store.activity(thread), running, 'old questions do not leak into a new turn');
+
+    append('response_item', { type: 'function_call', name: 'request_user_input', call_id: 'sync-1' });
+    assert.deepEqual(store.activity(thread), waiting);
+    append('response_item', { type: 'function_call_output', call_id: 'sync-1', output: '{"answers":{}}' });
+    assert.deepEqual(store.activity(thread), running);
+    append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'async-2' });
+    assert.deepEqual(store.activity(thread), waiting);
+    append('event_msg', { type: 'user_message', message: 'Use the default branch.' });
+    assert.deepEqual(store.activity(thread), running);
+    append('response_item', { type: 'function_call', name: 'functions.request_user_input_async', call_id: 'async-3' });
+    assert.deepEqual(store.activity(thread), waiting, 'a follow-up question after a reply needs attention again');
+    append('response_item', { type: 'message', role: 'user', content: [] });
+    assert.deepEqual(store.activity(thread), running);
+    append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'async-4' });
+    append('event_msg', { type: 'turn_aborted' });
+    assert.deepEqual(store.activity(thread), { status: 'Last turn interrupted', reply: null });
+  } finally {
+    store?.close();
+    state.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

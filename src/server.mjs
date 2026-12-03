@@ -67,6 +67,7 @@ const files = {
   '/board.js': ['board.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/board-feed.js': ['board-feed.js', 'text/javascript'],
+  '/reconcile-task-list.js': ['reconcile-task-list.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
   '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
   '/open-codex': ['open-codex.html', 'text/html'],
@@ -119,6 +120,13 @@ const server = createServer(async (req, res) => {
       return events.connect(req, res);
     }
     if (method === 'GET' && path === '/api/board') {
+      return json(res, 200, snapshot());
+    }
+    if (method === 'POST' && path === '/api/settings') {
+      const value = await readJson(req, 4096);
+      if (!await board.saveAutoResolve(value?.autoResolve)) {
+        return json(res, 400, { error: 'Choose an auto-resolve delay between 1 and 3600 seconds and an enabled or disabled state.' });
+      }
       return json(res, 200, snapshot());
     }
     if (method === 'POST' && path === '/api/instances') {

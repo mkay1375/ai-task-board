@@ -50,10 +50,14 @@ export function taskHighlight(previous, current) {
 
 export function boardEntries(board) {
   const repositories = new Map((board.tasks || []).filter(task => task.repository && task.projectFolder)
-    .map(task => [task.projectFolder, task.repository]));
+    .map(task => [task.projectFolder, task]));
   // Newly dispatched chats may sync before their Git metadata. Keep their project
   // alongside existing chats and Todos from that same folder during discovery.
-  const withProject = task => ({ ...task, repository: task.repository || repositories.get(task.projectFolder || task.cwd) });
+  const withProject = task => {
+    const project = repositories.get(task.projectFolder || task.cwd);
+    return { ...task, repository: task.repository || project?.repository,
+      repositoryUrl: task.repositoryUrl || (!task.repository || task.repository === project?.repository ? project?.repositoryUrl : undefined) };
+  };
   return [...(board.todos || []).map((task, index) => ({ task: withProject(task), kind: 'todo', lane: 'todo', status: todoStatus(task), order: index })),
     ...(board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) }))];
 }

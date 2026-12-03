@@ -19,6 +19,7 @@
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11H3Z"/></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .75a11.25 11.25 0 0 0-3.558 21.923c.563.104.768-.244.768-.542 0-.267-.01-.975-.015-1.913-3.13.68-3.791-1.508-3.791-1.508-.512-1.3-1.25-1.646-1.25-1.646-1.022-.7.078-.686.078-.686 1.13.08 1.725 1.16 1.725 1.16 1.005 1.723 2.637 1.225 3.28.937.102-.728.393-1.225.715-1.507-2.498-.284-5.124-1.25-5.124-5.562 0-1.229.44-2.232 1.16-3.02-.117-.284-.503-1.428.11-2.977 0 0 .945-.303 3.094 1.153A10.79 10.79 0 0 1 12 6.184c.956.004 1.918.13 2.817.378 2.148-1.456 3.09-1.153 3.09-1.153.616 1.55.23 2.693.113 2.977.722.788 1.158 1.791 1.158 3.02 0 4.322-2.63 5.275-5.136 5.553.404.35.764 1.042.764 2.1 0 1.516-.014 2.739-.014 3.11 0 .3.202.65.774.54A11.252 11.252 0 0 0 12 .75Z"/></symbol>
 <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l1 3 3 1 3 3v4l-3 1-1 3-3 3h-4l-1-3-3-1-3-3v-4l3-1 1-3Z"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
@@ -49,7 +50,7 @@
   <nav class="project-nav" id="project-nav" aria-label="Projects"></nav>
   <div class="rail-bottom">
    <div class="instances-mini"><p class="section-label">Codex instances</p><div id="instance-summary"></div></div>
-   <button class="nav-item" id="settings" aria-label="Codex settings" title="Codex settings"><svg class="icon"><use href="#i-settings"/></svg>Codex settings</button>
+   <button class="nav-item" id="settings" aria-label="Board settings" title="Board settings"><svg class="icon"><use href="#i-settings"/></svg>Board settings</button>
    <button class="icon-btn appearance-shortcut" id="appearance-shortcut" aria-label="Appearance" title="Appearance"><svg class="icon"><use href="#i-theme"/></svg></button><label class="appearance"><svg class="icon"><use href="#i-theme"/></svg><select id="theme" aria-label="Appearance"><option value="system">System theme</option><option value="light">Light theme</option><option value="dark">Dark theme</option></select></label>
   </div>
  </aside>
@@ -75,7 +76,15 @@
 </div>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
-      <h2 id="settings-title">Codex instances</h2>
+      <h2 id="settings-title">Board settings</h2>
+      <fieldset class="auto-resolve-settings">
+        <legend>Auto-resolve quick answers</legend>
+        <label class="instance-toggle"><input id="auto-resolve-enabled" type="checkbox"> Enable auto-resolve</label>
+        <label for="auto-resolve-delay">Countdown (seconds)</label>
+        <input id="auto-resolve-delay" type="number" min="1" max="3600" step="1" required value="10" aria-describedby="auto-resolve-help">
+        <p id="auto-resolve-help">Answers completed in under two minutes move to Resolved after this countdown. Delay changes apply to new countdowns. Turning this off cancels pending countdowns.</p>
+      </fieldset>
+      <h3>Codex instances</h3>
       <p>Choose which instances to sync.</p>
       <div id="instances"></div>
       <button id="add-instance" type="button">Add instance</button>

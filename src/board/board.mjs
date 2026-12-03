@@ -1,6 +1,6 @@
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { reconcileAutoResolve } from './auto-resolve.mjs';
+import { autoResolveDelayMs, reconcileAutoResolve } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
 import { isDone, taskStatus } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
@@ -19,6 +19,17 @@ async function inBatches(items, action) {
 }
 
 export async function createBoard(stateFile, historyDays, instances, host, { todayFirst = false } = {}) {
+  const settingsFile = join(dirname(stateFile), 'settings.json');
+  let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 };
+  const validAutoResolve = value => typeof value?.enabled === 'boolean' &&
+    Number.isInteger(value.delaySeconds) && value.delaySeconds >= 1 && value.delaySeconds <= 3600;
+  try {
+    const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
+    if (!validAutoResolve(saved.autoResolve)) throw new Error('Invalid auto-resolve settings.');
+    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   let tasks = new Map();
   try {
     const saved = JSON.parse(await readFile(stateFile, 'utf8'));
@@ -59,7 +70,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   function commit(change) {
     const operation = writes.then(async () => {
       const updated = new Map(tasks);
-      change(updated);
+      await change(updated);
       // Compare the final merged state so concurrent readers and manual actions
       // share one persistent clock. Discovery alone is not a status transition.
       const now = Date.now() / 1000;
@@ -152,7 +163,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           if (task.instanceId !== instance.id) continue;
           const previous = before.get(id);
           const latest = current.get(id);
-          if (!latest) { reconcileAutoResolve(task); current.set(id, task); continue; }
+          if (!latest) { reconcileAutoResolve(task, undefined, Date.now(), autoResolve); current.set(id, task); continue; }
           const merged = { ...latest };
           for (const key of localFields) merged[key] = task[key];
           const active = /in progress|Codex running|Waiting for (approval|input)/;
@@ -173,7 +184,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
               if (!equal(task[key], previous?.[key])) merged[key] = task[key];
             }
           }
-          if ((latest.revision || 0) === (previous?.revision || 0)) reconcileAutoResolve(merged, previous);
+          if ((latest.revision || 0) === (previous?.revision || 0)) reconcileAutoResolve(merged, previous, Date.now(), autoResolve);
           current.set(id, merged);
         }
       });
@@ -340,15 +351,36 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       loadedDays = Math.min(365, loadedDays + 7);
       await refresh();
     },
+    async saveAutoResolve(value) {
+      if (!validAutoResolve(value)) return false;
+      const next = { enabled: value.enabled, delaySeconds: value.delaySeconds };
+      await commit(async current => {
+        await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
+        const tmp = `${settingsFile}.${process.pid}.tmp`;
+        await writeFile(tmp, JSON.stringify({ autoResolve: next }), { mode: 0o600 });
+        await rename(tmp, settingsFile);
+        autoResolve = next;
+        if (!next.enabled) {
+          for (const [id, task] of current) {
+            if (task.autoResolve?.state === 'pending') {
+              current.set(id, { ...task, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
+            }
+          }
+        }
+      });
+      emit();
+      return true;
+    },
     snapshot() {
       return {
         serverNow: Date.now(), historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
-        instances: instances.publicList(),
+        instances: instances.publicList(), autoResolve: { ...autoResolve },
         tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && (task.later || task.updatedAt >= historySince()))
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
           ...task, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
+          repositoryUrl: repo ? `https://${repo.host}/${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
         })),
       };
