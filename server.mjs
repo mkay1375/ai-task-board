@@ -145,6 +145,15 @@ const server = createServer(async (req, res) => {
         return json(res, 502, { error: 'Could not load projects for this Codex instance.' });
       }
     }
+    if (method === 'GET' && path === '/api/models') {
+      const instanceId = new URLSearchParams(req.url.split('?')[1]).get('instanceId');
+      if (!instances.get(instanceId)?.enabled) return json(res, 400, { error: 'Choose an enabled Codex instance.' });
+      try {
+        return json(res, 200, await host('models', { instanceId }));
+      } catch {
+        return json(res, 502, { error: 'Could not load models. Codex defaults are still available.' });
+      }
+    }
     if (method === 'POST' && path === '/api/skills') {
       const { instanceId, cwd } = await readJson(req, 8192) || {};
       if (!instances.get(instanceId)?.enabled || typeof cwd !== 'string' || !isAbsolute(cwd) || cwd.length > 4096) {
@@ -157,8 +166,23 @@ const server = createServer(async (req, res) => {
       }
     }
     if (method === 'POST' && path === '/api/todos') {
-      const id = await todos.create(await readJson(req, 262144));
+      const value = await readJson(req, 262144);
+      if (value?.send != null && typeof value.send !== 'boolean') return json(res, 400, { error: 'Invalid send option.' });
+      const id = await todos.create(value);
+      if (id && value.send) await todos.send(id);
       return id ? json(res, 201, { id }) : json(res, 400, { error: 'Enter a task title, prompt, project folder, and enabled Codex instance.' });
+    }
+    const renaming = method === 'POST' && path?.match(/^\/api\/(tasks|todos)\/([\w-]+)\/rename$/);
+    if (renaming) {
+      const { title } = await readJson(req, 4096) || {};
+      if (typeof title !== 'string' || !title.trim() || title.length > 240) {
+        return json(res, 400, { error: 'Enter a task title between 1 and 240 characters.' });
+      }
+      const store = renaming[1] === 'todos' ? todos : board;
+      if (!await store.rename(renaming[2], title)) {
+        return json(res, 409, { error: 'This task cannot be renamed right now. Refresh the board and try again.' });
+      }
+      return json(res, 200, snapshot());
     }
     const todoDetail = method === 'GET' && path?.match(/^\/api\/todos\/([a-f0-9-]+)$/);
     if (todoDetail) {
@@ -169,6 +193,13 @@ const server = createServer(async (req, res) => {
     if (todo) {
       const action = todo[2] === 'send' ? todos.send : todos.remove;
       if (!await action(todo[1])) return json(res, 409, { error: 'This action is unavailable. Check the Todo status and Codex settings.' });
+      return json(res, 200, snapshot());
+    }
+    const cancellation = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/cancel-auto-resolve$/);
+    if (cancellation) {
+      const { turnId } = await readJson(req, 4096) || {};
+      if (typeof turnId !== 'string' || !turnId || turnId.length > 2048) return json(res, 400, { error: 'Choose an answer countdown to cancel.' });
+      if (!await board.cancelAutoResolve(cancellation[1], turnId)) return json(res, 409, { error: 'This countdown is no longer available. Refresh the board.' });
       return json(res, 200, snapshot());
     }
     const completion = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/done$/);

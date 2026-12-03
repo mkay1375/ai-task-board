@@ -77,3 +77,48 @@ test('reads new Codex chats and PR links written to the live SQLite WAL', () => 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('reads completed-turn timing and replaces stale history timing with the latest rollout lifecycle', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'task-board-timing-'));
+  const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
+  const history = new DatabaseSync(join(directory, 'thread_history_1.sqlite'));
+  let store;
+  try {
+    state.exec(`CREATE TABLE threads (id, cwd, name, preview, first_user_message, title, created_at INTEGER,
+      updated_at INTEGER, git_branch, git_origin_url, archived, source, thread_source, rollout_path);
+      CREATE TABLE thread_attachments (thread_id, attachment_type, identity_key, payload);`);
+    history.exec(`CREATE TABLE thread_turns (thread_id, turn_id, status, rollout_ordinal, final_agent_item_id,
+      started_at, completed_at, duration_ms);
+      CREATE TABLE thread_items (thread_id, item_id, item_json, rollout_ordinal, item_type);
+      INSERT INTO thread_turns VALUES ('chat', 'old', 'completed', 1, 'reply', 100, 148, 48000);`);
+    history.prepare('INSERT INTO thread_items VALUES (?, ?, ?, ?, ?)').run('chat', 'reply',
+      JSON.stringify({ type: 'agentMessage', phase: 'final_answer', text: 'All done.' }), 2, 'agentMessage');
+    const rollout = join(directory, 'chat.jsonl');
+    store = openCodexStore(directory);
+    assert.deepEqual(store.activity({ id: 'chat' }).turn,
+      { id: 'old', startedAt: 100000, completedAt: 148000, durationMs: 48000 });
+    store.close();
+    const event = (type, ms, payload = {}) => JSON.stringify({ type: 'event_msg', timestamp: new Date(ms).toISOString(), payload: { type, ...payload } }) + '\n';
+    writeFileSync(rollout, event('task_started', 200000, { turn_id: 'new' }));
+    store = openCodexStore(directory, { live: true });
+    const thread = { id: 'chat', rolloutPath: rollout };
+    assert.equal(store.activity(thread).status, 'Last recorded turn is in progress');
+    assert.equal(store.activity(thread).turn, undefined);
+    // Force the start event into a different backwards-read chunk.
+    appendFileSync(rollout, JSON.stringify({ type: 'other', text: 'x'.repeat(70000) }) + '\n');
+    appendFileSync(rollout, event('task_complete', 248123, { turn_id: 'new', last_agent_message: 'Done.' }));
+    assert.deepEqual(store.activity(thread).turn, { id: 'new', startedAt: 200000, completedAt: 248123 });
+    assert.deepEqual(store.activity(thread).turn, { id: 'new', startedAt: 200000, completedAt: 248123 });
+    appendFileSync(rollout, event('task_started', 300000, { turn_id: 'next' }));
+    appendFileSync(rollout, event('turn_aborted', 301000));
+    assert.equal(store.activity(thread).status, 'Last turn interrupted');
+    assert.equal(store.activity(thread).turn, undefined);
+    appendFileSync(rollout, event('task_started', 400000, { turn_id: 'empty' }));
+    appendFileSync(rollout, event('task_complete', 410000, { turn_id: 'empty' }));
+    assert.equal(store.activity(thread).turn, undefined, 'Completion without a final answer cannot qualify');
+  } finally {
+    store?.close();
+    history.close(); state.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

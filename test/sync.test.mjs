@@ -131,6 +131,8 @@ test('resumed manually completed chats return to Open and stay there after the t
 
 test('merged tasks can be reopened manually or by activity missed between syncs', async t => {
   let current = row('Original', 'Last turn completed');
+  const completedAt = Date.now() - 180000;
+  current.activity.turn = { id: 'first', startedAt: completedAt - 180000, completedAt };
   const host = async () => [current];
   const { board, directory } = await fixture(t, host);
   await mockGithub(t, directory, async () => new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
@@ -142,6 +144,10 @@ test('merged tasks can be reopened manually or by activity missed between syncs'
   await board.markDone('test-chat', true);
   current = { ...current, thread: { ...current.thread, updatedAt: current.thread.updatedAt + 1 } };
   await board.refresh();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+  current = { ...current, activity: { status: 'Last turn completed',
+    turn: { id: 'second', startedAt: completedAt + 1, completedAt: completedAt + 180001 } } };
+  await board.refresh();
   assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
   assert.equal(board.snapshot().tasks[0].pullState, 'merged');
   const instances = { all: () => [{ id: 'test', enabled: true, viaHost: true }],
@@ -152,6 +158,40 @@ test('merged tasks can be reopened manually or by activity missed between syncs'
   await restored.markDone('test-chat', true);
   await restored.refresh();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+});
+
+test('metadata updates preserve manual resolution across syncs and restart', async t => {
+  let current = row('Original', 'Last turn completed', false);
+  const host = async () => [current];
+  const { board, directory } = await fixture(t, host);
+  await board.refreshLocal();
+  await board.markDone('test-chat', true);
+  current = { ...current, thread: { ...current.thread, name: 'Updated title',
+    updatedAt: current.thread.updatedAt + 3600, gitInfo: { branch: 'new-branch' } } };
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+  assert.equal(board.snapshot().tasks[0].title, 'Updated title');
+  const instances = { all: () => [{ id: 'test', enabled: true, viaHost: true }],
+    publicList: () => [], get: () => ({ enabled: true }), link: () => null };
+  const restored = await createBoard(join(directory, 'tasks.json'), 14, instances, host);
+  current.thread.updatedAt += 3600;
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+});
+
+test('marking an active turn resolved survives status changes within that turn', async t => {
+  let current = row('Original', 'Codex running', false);
+  const { board } = await fixture(t, async () => [current]);
+  await board.refreshLocal();
+  await board.markDone('test-chat', true);
+  for (const status of ['Waiting for approval', 'Waiting for input', 'Codex running', 'Last turn completed']) {
+    current = { ...current, activity: { status } };
+    await board.refreshLocal();
+    assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+  }
+  current = { ...current, activity: { status: 'Codex running' } };
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
 });
 
 test('a manual completion during a local read wins over automatic reopening', async t => {
@@ -207,4 +247,35 @@ test('a stalled profile does not block subsequent updates from a healthy profile
     release.resolve();
     await Promise.all([first, second]);
   }
+});
+
+test('renamed chats keep their board title across concurrent sync and restart', async t => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let block = false;
+  const host = async () => {
+    if (block) { entered.resolve(); await release.promise; }
+    return [row('Codex title', undefined, false)];
+  };
+  const { board, directory } = await fixture(t, host);
+  await board.refreshLocal();
+  block = true;
+  const syncing = board.refreshLocal();
+  await entered.promise;
+  try {
+    assert.equal(await board.rename('test-chat', '  New board title  '), true);
+  } finally { release.resolve(); await syncing; }
+  assert.equal(board.snapshot().tasks[0].title, 'New board title');
+  for (const title of ['', '   ', null, 'x'.repeat(241)]) {
+    assert.equal(await board.rename('test-chat', title), false);
+  }
+  assert.equal(await board.rename('missing', 'Title'), false);
+  const entries = [{ id: 'test', enabled: true, viaHost: true }];
+  const instances = { all: () => entries, publicList: () => entries,
+    get: id => entries.find(entry => entry.id === id), link: () => null };
+  const restarted = await createBoard(join(directory, 'tasks.json'), 14, instances, host);
+  await restarted.refreshLocal();
+  assert.equal(restarted.snapshot().tasks[0].title, 'New board title');
+  entries[0].enabled = false;
+  assert.equal(await restarted.rename('test-chat', 'Paused'), false);
 });

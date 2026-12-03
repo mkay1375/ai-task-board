@@ -4,7 +4,14 @@ set -eu
 cd "$(dirname "$0")"
 project=$(pwd -P)
 node=$(command -v node)
-codex=$(command -v codex)
+desktop_codex=/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+if [ -n "${AI_BOARD_CODEX_BIN:-}" ]; then
+  codex=$AI_BOARD_CODEX_BIN
+elif [ -x "$desktop_codex" ]; then
+  codex=$desktop_codex
+else
+  codex=$(command -v codex)
+fi
 node=$("$node" -p 'require("node:fs").realpathSync(process.execPath)')
 label=local.ai-task-board.connector
 agent="$HOME/Library/LaunchAgents/$label.plist"
@@ -30,4 +37,9 @@ writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
 `, { mode: 0o600 });
 JS
 launchctl bootout "$scope/$label" 2>/dev/null || true
-launchctl bootstrap "$scope" "$agent"
+# launchd can briefly retain the old service after bootout returns.
+for attempt in 1 2 3 4 5; do
+  if launchctl bootstrap "$scope" "$agent"; then exit 0; fi
+  sleep 1
+done
+exit 1

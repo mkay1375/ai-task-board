@@ -1,4 +1,5 @@
 import { initializeTheme } from './task-actions.js';
+import { requestOpenInCodex } from './open-codex.js';
 initializeTheme();
 const status = document.getElementById('launch-status');
 const retry = document.getElementById('launch-retry');
@@ -12,13 +13,8 @@ async function launch() {
   }
   status.textContent = 'Opening the chat in the desktop app…';
   try {
-    const response = await fetch('/api/open-codex', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    });
-    if (!response.ok) throw new Error((await response.json()).error);
-    status.textContent = 'The chat link was sent to Codex. You can close this tab.';
+    await requestOpenInCodex(url);
+    status.textContent = 'The chat link was sent to Codex. You can close this window.';
     window.close();
   } catch (error) {
     status.textContent = error.message || 'Could not open Codex.';

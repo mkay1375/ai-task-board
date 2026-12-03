@@ -1,15 +1,14 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { watch } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { writeJson } from './bridge.mjs';
-import { connectCodex } from './codex.mjs';
+import { connectCodex, codexControlSocket } from './codex.mjs';
 import { openCodexStore } from './codex-store.mjs';
 import { loadInstances } from './instances.mjs';
 import { randomUUID } from 'node:crypto';
 import { watchCodexHomes } from './local-changes.mjs';
 import { watchFile } from './watch-file.mjs';
+import { openChat } from './desktop-link.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
@@ -76,7 +75,20 @@ async function listProjects(client, home) {
   return projects.length ? projects : savedProjects(home);
 }
 
-const dispatched = new Map();
+async function listModels(client) {
+  const models = [];
+  let cursor;
+  do {
+    const page = await client.call('model/list', { cursor, limit: 100 });
+    models.push(...page.data.filter(model => !model.hidden).map(model => ({
+      model: model.model, displayName: model.displayName,
+      supportedReasoningEfforts: model.supportedReasoningEfforts,
+      defaultReasoningEffort: model.defaultReasoningEffort,
+    })));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return models;
+}
 
 async function desktopRequest(method, args, client, keepOpen) {
   if (!isAbsolute(args.cwd || '') || !(await stat(args.cwd)).isDirectory()) {
@@ -89,24 +101,18 @@ async function desktopRequest(method, args, client, keepOpen) {
     if (!skill) throw new Error('One of the selected skills is no longer available.');
     return { type: 'skill', name: skill.name, path: skill.path };
   });
-  const { thread } = await client.call('thread/start', { cwd: args.cwd });
+  const { thread } = await client.call('thread/start', { cwd: args.cwd, ...(args.model && { model: args.model }) });
   await client.call('thread/name/set', { threadId: thread.id, name: args.title }).catch(() => {});
   // Register before turn/start since a short turn can finish before its RPC reply.
   let started = false;
   let completed = false;
-  const key = `${args.instanceId}/${thread.id}`;
-  let turnId;
   let releasing;
-  function release(interrupt = false) {
+  function release() {
     if (releasing) return releasing;
     releasing = (async () => {
       try {
-        if (interrupt && turnId && !completed) {
-          await client.call('turn/interrupt', { threadId: thread.id, turnId });
-        }
         await client.call('thread/unsubscribe', { threadId: thread.id });
       } finally {
-        dispatched.delete(key);
         unsubscribe();
         await client.close();
       }
@@ -120,15 +126,15 @@ async function desktopRequest(method, args, client, keepOpen) {
     }
   });
   try {
-    const result = await client.call('turn/start', {
+    await client.call('turn/start', {
       threadId: thread.id, clientUserMessageId: args.taskId,
+      ...(args.model && { model: args.model }),
+      ...(args.reasoningEffort && { effort: args.reasoningEffort }),
       input: [{ type: 'text', text: args.prompt, text_elements: [] }, ...selected],
     });
-    turnId = result.turn?.id;
     started = true;
     if (completed) await release();
     else {
-      dispatched.set(key, release);
       keepOpen();
     }
     return { threadId: thread.id };
@@ -137,25 +143,6 @@ async function desktopRequest(method, args, client, keepOpen) {
     // A missing response does not prove that the turn was rejected.
     if (/timed out|disconnected/i.test(error.message)) return { threadId: thread.id, uncertain: true };
     throw new Error(error.message);
-  }
-}
-
-const launch = promisify(execFile);
-
-async function openChat(instances, url) {
-  const match = typeof url === 'string' && url.match(
-    /^(?:ai-task-board:\/\/([a-z0-9-]+)\/|codex:\/\/)threads\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i,
-  );
-  const id = match && (match[1] || 'local');
-  if (!id || !instances.get(id)?.enabled || instances.link(id, match[2]) !== url) {
-    throw new Error('This chat has no available Codex desktop link.');
-  }
-  try {
-    await dispatched.get(`${id}/${match[2]}`)?.(true);
-    await launch('/usr/bin/open', [url], { timeout: 5000 });
-    return { requested: true };
-  } catch {
-    throw new Error('macOS could not open the Codex desktop link.');
   }
 }
 
@@ -198,7 +185,7 @@ async function generateTitle(client, prompt) {
 }
 
 async function handle(method, args) {
-  if (!['threads', 'conversation', 'projects', 'skills', 'title', 'send', 'open'].includes(method)) throw new Error('Unknown connector request.');
+  if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open'].includes(method)) throw new Error('Unknown connector request.');
   const instances = await loadInstances(configuration);
   if (method === 'open') return openChat(instances, args.url);
   const instance = instances.get(args.instanceId);
@@ -220,12 +207,17 @@ async function handle(method, args) {
   if (method === 'title' && (typeof args.prompt !== 'string' || !args.prompt.trim() || args.prompt.length > 32000)) {
     throw new Error('Enter a prompt to generate a title.');
   }
-  const client = await connectCodex(instance.home, instance.socket ?? null, method === 'projects');
+  const socket = codexControlSocket(instance.home, instance.socket ?? null);
+  if (method === 'send' && !socket) {
+    throw new Error('This Codex instance has no shared App Server connection. Start its desktop app with the shared daemon enabled before sending tasks. See README: Shared desktop dispatch.');
+  }
+  const client = await connectCodex(instance.home, socket, method === 'projects');
   let retained = false;
   try {
     if (method === 'title') return await generateTitle(client, args.prompt);
     if (method === 'projects') return await listProjects(client, instance.home);
-    return await desktopRequest(method, args, client, () => { retained = !instance.socket; });
+    if (method === 'models') return await listModels(client);
+    return await desktopRequest(method, args, client, () => { retained = true; });
   } finally {
     if (!retained) client.close();
   }

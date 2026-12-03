@@ -7,11 +7,12 @@ export function projectName(value = '') {
       : word[0].toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(' ');
 }
 
-export const isDone = task => Boolean(task.manualDone || (task.pullState === 'merged' && !task.reopened));
+export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && !task.reopened));
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 
 export function taskStatus(task) {
+  if (task.autoResolve?.state === 'resolved') return { kind: 'complete', label: 'Auto-resolved', icon: 'check' };
   if (task.manualDone) return { kind: 'complete', label: 'Marked resolved', icon: 'check' };
   if (task.pullState === 'merged' && !task.reopened) return { kind: 'complete', label: 'PR merged', icon: 'check' };
   if (/in progress|Codex running/.test(task.codexStatus || '')) return { kind: 'progress', label: 'Codex running', icon: 'clock' };
@@ -27,10 +28,24 @@ export function taskStatus(task) {
 
 export function todoStatus(todo) {
   return { kind: todo.error || todo.status === 'uncertain' ? 'warning' : todo.status === 'sending' ? 'progress' : 'unknown',
-    label: todo.error || ({ draft: 'Ready when you are', sending: 'Sending…', sent: 'Sent to Codex',
-      uncertain: 'Check the chat before retrying.' })[todo.status] || todo.status,
+    label: todo.status === 'uncertain' ? 'Dispatch unconfirmed' : todo.error ? 'Send failed'
+      : ({ draft: 'Ready when you are', sending: 'Sending…', sent: 'Sent to Codex' })[todo.status] || todo.status,
     icon: todo.error || todo.status === 'uncertain' ? 'attention' : 'clock',
     attention: Boolean(todo.error || todo.status === 'uncertain') };
+}
+
+// Compare feed snapshots, not rendered/filter results, so routine redraws stay quiet.
+export function taskHighlight(previous, current) {
+  if (!previous) return null;
+  if (current.status.attention) {
+    return !previous.status.attention || previous.status.label !== current.status.label ? 'attention' : null;
+  }
+  if (current.kind === 'chat' && current.task.codexStatus === 'Last turn completed' &&
+      (previous.task.codexStatus !== 'Last turn completed' ||
+       (current.task.turn?.id && previous.task.turn?.id && current.task.turn.id !== previous.task.turn.id))) {
+    return 'complete';
+  }
+  return null;
 }
 
 export function boardEntries(board) {
@@ -52,7 +67,7 @@ export function filterEntries(entries, { project = '', instance = '', today = tr
     // Saved Todos have no activity timestamp and remain available on every day.
     && (!today || kind === 'todo' || (Number.isFinite(task.updatedAt ?? task.createdAt)
       && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
-    && (!query || [task.title, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, status.label]
+    && (!query || [task.title, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query)))
     .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order
       : (b.task.createdAt ?? b.task.updatedAt ?? 0) - (a.task.createdAt ?? a.task.updatedAt ?? 0));
@@ -66,4 +81,20 @@ export function groupProjects(entries) {
     groups.get(key).entries.push(entry);
   }
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) || a.key.localeCompare(b.key));
+}
+
+export function groupOpenStatuses(entries) {
+  const groups = [
+    { key: 'attention', name: 'Needs attention', entries: [] },
+    { key: 'complete', name: 'Turn completed', entries: [] },
+    { key: 'running', name: 'Running', entries: [] },
+    { key: 'other', name: 'Other activity', entries: [] },
+  ];
+  for (const entry of entries) {
+    const index = entry.status.attention ? 0
+      : entry.task.codexStatus === 'Last turn completed' ? 1
+      : entry.status.kind === 'progress' ? 2 : 3;
+    groups[index].entries.push(entry);
+  }
+  return groups.filter(group => group.entries.length);
 }

@@ -67,12 +67,17 @@ function currentRolloutStatus(path) {
   try {
     const info = statSync(path);
     const cached = rolloutActivity.get(path);
-    if (cached?.size === info.size && cached.mtime === info.mtimeMs) return cached.status;
+    if (cached?.size === info.size && cached.mtime === info.mtimeMs) return cached.activity;
     fd = openSync(path, 'r');
     let end = info.size;
     let suffix = '';
     let status = null;
-    while (end > 0 && !status) {
+    let completedAt;
+    let startedAt;
+    let turnId;
+    let hasFinalAnswer = false;
+    let foundStart = false;
+    while (end > 0 && !foundStart) {
       const start = Math.max(0, end - 65536);
       const buffer = Buffer.alloc(end - start);
       readSync(fd, buffer, 0, buffer.length, start);
@@ -81,14 +86,32 @@ function currentRolloutStatus(path) {
       for (let index = lines.length - 1; index >= 0; index--) {
         let event;
         try { event = JSON.parse(lines[index]); } catch { continue; }
+        if (event.type === 'response_item' && event.payload?.role === 'assistant' && event.payload.phase === 'final_answer') hasFinalAnswer = true;
         if (event.type !== 'event_msg') continue;
-        status = { task_started: 'inProgress', task_complete: 'completed', turn_aborted: 'interrupted' }[event.payload?.type];
-        if (status) break;
+        const type = event.payload?.type;
+        if (!status) {
+          status = { task_started: 'inProgress', task_complete: 'completed', turn_aborted: 'interrupted' }[type];
+          if (status && status !== 'completed') break;
+          if (status === 'completed') {
+            completedAt = Date.parse(event.timestamp);
+            turnId = event.payload.turn_id;
+            hasFinalAnswer ||= Boolean(event.payload.last_agent_message?.trim());
+          }
+        }
+        if (status === 'completed' && type === 'task_started') {
+          foundStart = true;
+          startedAt = Date.parse(event.timestamp);
+          turnId ||= event.payload.turn_id;
+          break;
+        }
       }
       end = start;
+      if (status && status !== 'completed') break;
     }
-    rolloutActivity.set(path, { size: info.size, mtime: info.mtimeMs, status });
-    return status;
+    const activity = { status, ...(Number.isFinite(startedAt) && Number.isFinite(completedAt) && hasFinalAnswer
+      ? { turn: { id: turnId || String(startedAt), startedAt, completedAt } } : {}) };
+    rolloutActivity.set(path, { size: info.size, mtime: info.mtimeMs, activity });
+    return activity;
   } catch {
     return null;
   } finally {
@@ -131,7 +154,7 @@ export function openCodexStore(directory, { live = false } = {}) {
       WHERE thread_id = ? AND attachment_type = 'pull_request'
     `);
     const latest = history?.prepare(`
-      SELECT t.status, i.item_json FROM thread_turns AS t
+      SELECT t.*, i.item_json FROM thread_turns AS t
       LEFT JOIN thread_items AS i ON i.thread_id = t.thread_id AND i.item_id = t.final_agent_item_id
       WHERE t.thread_id = ? ORDER BY t.rollout_ordinal DESC LIMIT 1
     `);
@@ -164,7 +187,18 @@ export function openCodexStore(directory, { live = false } = {}) {
       },
       activity(thread) {
         const turn = latest?.get(thread.id);
-        return turnActivity((live && currentRolloutStatus(thread.rolloutPath)) || turn?.status, turn?.item_json && JSON.parse(turn.item_json));
+        const rollout = live && currentRolloutStatus(thread.rolloutPath);
+        const message = turn?.item_json && JSON.parse(turn.item_json);
+        const activity = turnActivity(rollout?.status || turn?.status, message);
+        // Lifecycle events override stale history rows, including their timing.
+        if (rollout?.status) return { ...activity, ...(rollout.turn ? { turn: rollout.turn } : {}) };
+        if (turn?.status === 'completed' && message?.text?.trim() &&
+            Number.isFinite(turn.started_at) && Number.isFinite(turn.completed_at)) {
+          activity.turn = { id: turn.turn_id || String(turn.rollout_ordinal),
+            startedAt: turn.started_at * 1000, completedAt: turn.completed_at * 1000,
+            ...(Number.isFinite(turn.duration_ms) ? { durationMs: turn.duration_ms } : {}) };
+        }
+        return activity;
       },
       conversation(threadId, cursor) {
         const before = cursor === null ? Number.MAX_SAFE_INTEGER : Number(cursor);

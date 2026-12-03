@@ -161,6 +161,9 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
             });
             assert.equal(resolved.status, 200);
             assert.equal(boardEntries(await resolved.json())[0].lane, 'resolved');
+            // Finish any read that overlapped the manual action before starting
+            // the next turn. Such a read deliberately preserves manual choices.
+            await next(snapshot => !snapshot.refreshing && snapshot.tasks[0]?.manualDone === true);
           } else {
             assert.equal(boardEntries(board)[0].lane, 'open');
             assert.equal(board.tasks[0].manualDone, false);

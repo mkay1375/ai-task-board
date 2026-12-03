@@ -1,6 +1,6 @@
 # AI Task Board
 
-A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. It moves to **Resolved** when GitHub reports that its linked PR was merged. A PR that closes without merging stays in **Open**.
+A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. It moves to **Resolved** when GitHub reports that its linked PR was merged. A PR that closes without merging stays in **Open**. Completed answers that take less than two minutes get a 30-second progress bar before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**.
 
 ## Start with Docker Compose
 
@@ -12,13 +12,30 @@ Install Docker with Compose and sign in to GitHub with `gh auth login --hostname
 
 Open [the board](http://127.0.0.1:4177). Docker keeps it running in the background. Use `docker compose ps` to check the service and `docker compose down` to stop it. Restart any time by rerunning the start script.
 
-Compose reads the Business (`~/.chatgpt-business/codex`) and Personal (`~/.codex`) stores through the Mac connector, with read-only mounts and local SQLite snapshots as a fallback. Both are enabled by default. In **Codex settings**, you can change their display names, pause syncing, or add additional instances using their absolute Codex home paths. An optional desktop profile folder enables targeted links for an added instance. An optional App Server control socket sends tasks through that running App Server. Settings and task state stay in the ignored `.board/` directory across container restarts. The GitHub CLI token is passed as a Compose secret. You can also set `AI_BOARD_GITHUB_TOKEN` to a token with read access to the repositories you want to track.
+Compose enables only the standard Codex store (`~/.codex`) by default. It reads through the Mac connector, with a read-only mount and local SQLite snapshots as a fallback. The Codex home directory must already exist. Set `AI_BOARD_CODEX_HOME` to use another location; `AI_BOARD_CODEX_PERSONAL_HOME`, when set, takes precedence. In **Codex settings**, you can change the display name, pause syncing, or add additional instances using their absolute Codex home paths. Additional instances, including Business profiles, sync through the Mac connector without extra Docker mounts. An optional desktop profile folder enables targeted links for an added instance. An optional App Server control socket sends tasks through that running App Server. Settings and task state stay in the ignored `.board/` directory across container restarts. The GitHub CLI token is passed as a Compose secret. You can also set `AI_BOARD_GITHUB_TOKEN` to a token with read access to the repositories you want to track.
 
-On the Mac running ChatGPT, install the profile-specific URL handler once using `./install-mac-links.sh` (requires the Xcode command line tools). **Open in Codex** opens a separate launcher tab that sends the chat link to the matching ChatGPT instance and closes after the handoff. The handler exits after dispatching the link. **Read chat** opens the Markdown transcript in a new browser tab.
+On the Mac running ChatGPT, install the profile-specific URL handler once using `./install-mac-links.sh` (requires the Xcode command line tools). **Open in Codex** sends the chat link directly from the board to the Mac connector, which opens it in the matching ChatGPT instance. Normal clicks need no browser window or tab. Modified clicks and opening the link from its context menu still use a separate launcher page, which closes after the handoff. The handler exits after dispatching the link. **Read chat** opens the Markdown transcript in a new browser tab.
 
-Run `./install-mac-connector.sh` once on the Codex Mac to enable Todo dispatch, project and skill discovery, and sync for additional Codex homes. The connector uses the installed Codex CLI and reads a private queue in `.board/connector/`. It does not expose a network listener. To stop it, run `launchctl bootout gui/$(id -u)/local.ai-task-board.connector`.
+Run `./install-mac-connector.sh` once on the Codex Mac to enable Todo dispatch, project and skill discovery, and sync for additional Codex homes. The connector prefers the desktop app's bundled Codex CLI, with the CLI on PATH as a fallback; set `AI_BOARD_CODEX_BIN` during installation to override it. It reads a private queue in `.board/connector/` and does not expose a network listener. To stop it, run `launchctl bootout gui/$(id -u)/local.ai-task-board.connector`.
 
-Use **Add task** to save a Todo for a project from the selected Codex instance. Leave the title blank to generate it with AI using that instance, or enter your own title. Type `$` in the prompt to see enabled skills for that project. Select a suggestion with the arrow keys and Enter, or click it to insert and attach it. **Send to Codex** starts a new chat, which moves to Open when it syncs. The connector uses the selected profile’s Codex permissions. For interactive requests such as approvals, open the chat in Codex. Opening a task that is still running through the connector interrupts its turn and releases the chat for the desktop app. Completed turns release their connection automatically.
+Use **Add task** to choose a project from the selected Codex instance, then **Save task** to keep a Todo or **Send to Codex** to save and dispatch it immediately. Choose a model to see its supported reasoning levels, or leave **Codex default** and **Model default** to use the instance’s settings. Model choices load from the selected instance. Saved Todos retain these choices for later dispatch. Leave the title blank to generate it with AI using that instance, or enter your own title. Type `$` in the prompt to see enabled skills for that project. Select a suggestion with the arrow keys and Enter, or click it to insert and attach it. Sending starts a new chat, which moves to Open when it syncs. The connector uses the selected profile’s Codex permissions. For interactive requests such as approvals, open the chat in Codex. Opening a task never interrupts its turn. Dispatch uses a shared App Server connection so the desktop and board can access the same running chat. Completed turns release the connector subscription automatically.
+
+## Shared desktop dispatch
+
+Sending requires the same App Server used by the target desktop instance. The connector automatically discovers `<Codex home>/app-server-control/app-server-control.sock` and connects to its `/rpc` WebSocket endpoint over the local Unix socket; custom instances can specify another control socket in settings. The CLI's `app-server proxy` only forwards bytes and does not convert JSON lines into WebSocket messages. If no shared socket is available, sending reports an error and keeps the task available for retry. It never silently starts work in a separate process.
+
+For desktop versions that support `CODEX_APP_SERVER_USE_LOCAL_DAEMON`, close the target desktop instance after its running tasks finish, then start its daemon and launch the app with that environment variable. For the standard Codex profile:
+
+```sh
+CODEX_HOME="$HOME/.codex" \
+  /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex \
+  app-server daemon start
+open -na ChatGPT \
+  --env "CODEX_HOME=$HOME/.codex" \
+  --env CODEX_APP_SERVER_USE_LOCAL_DAEMON=1
+```
+
+The app and CLI must support compatible daemon versions. A socket belonging to another daemon does not establish a connection to a desktop app that still uses its own private server. Keep daemon startup and `CODEX_APP_SERVER_USE_LOCAL_DAEMON=1` in your profile's normal launcher so later launches also share the server. The board's installed desktop link handler starts the bundled daemon and enables this setting when it launches a closed profile. After changing connector code, rerun `./install-mac-connector.sh` once existing connector tasks have finished. Rerun `./install-mac-links.sh` after changing the desktop link handler.
 
 ## Start directly
 
@@ -38,6 +55,12 @@ The sidebar starts collapsed on desktop; use the menu button to expand it. Its s
 
 Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by chat creation time, newest first. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
+Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
+
+Short-task timing uses the latest turn’s recorded start and final answer, including resumed chats. The countdown appears on cards, in List, and in task details. Its deadline and cancellation are saved on the server, so refreshing or closing the board does not reset them. Cancel applies to that answer; a later short answer can qualify again. New activity stops a pending countdown and reopens an automatically resolved task. Manual resolution and reopening stop the countdown too. **Undo** brings an automatically resolved task back to Open.
+
+Tasks taking exactly two minutes or longer, unfinished/failed/interrupted turns, and tasks without reliable timing stay in Open. Older completed tasks discovered during a sync are left alone. Local updates normally apply automatic resolution within one second after the countdown; unavailable or paused Codex sources wait until lifecycle state can be checked again. After updating, restart the board and rerun `./install-mac-connector.sh` if you use the Mac connector, so it supplies turn timing.
+
 ## Settings
 
 | Environment variable | Default |
@@ -45,8 +68,8 @@ Each lane groups chats by project and sorts projects alphabetically. Within each
 | `AI_BOARD_PORT` | `4177` for direct runs. Compose publishes localhost port `4177`. |
 | `AI_BOARD_POLL_SECONDS` | `60` between background GitHub checks; local sync uses notifications and a separate one-second fallback. |
 | `AI_BOARD_HISTORY_DAYS` | `14` |
-| `AI_BOARD_CODEX_HOME` | Business store path for Compose. Selects a single local store in direct mode. |
-| `AI_BOARD_CODEX_PERSONAL_HOME` | Personal store path for Compose, defaults to `~/.codex`. |
+| `AI_BOARD_CODEX_HOME` | Codex store path for Compose, defaults to `~/.codex`. Selects a single local store in direct mode. |
+| `AI_BOARD_CODEX_PERSONAL_HOME` | Optional Compose store path overriding `AI_BOARD_CODEX_HOME`. |
 | `AI_BOARD_CODEX_SOCKET` | Optional path to an existing Codex App Server control socket |
 | `AI_BOARD_GITHUB_HOSTS` | Optional comma-separated hosts for GitHub Enterprise in direct runs |
 | `AI_BOARD_STATE` | `.board/tasks.json` in the project |
@@ -54,3 +77,7 @@ Each lane groups chats by project and sorts projects alphabetically. Within each
 The server listens on localhost. It reads stored Codex chat data and makes authenticated, read-only GitHub requests. It only writes task associations and metadata to its local board state. Run one instance for each state file.
 
 Run the automated workflow check with `npm test`.
+
+## License
+
+This project is available under the [MIT License](LICENSE).

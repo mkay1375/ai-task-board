@@ -56,12 +56,14 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
       return [...records.values()].map(({ prompt, skills, ...todo }) => todo);
     },
     async create(value) {
-      const { title, prompt, cwd, instanceId, skills } = value || {};
+      const { title, prompt, cwd, instanceId, skills, model, reasoningEffort } = value || {};
       if ((title != null && (typeof title !== 'string' || title.length > 240)) ||
           typeof prompt !== 'string' || !prompt.trim() || prompt.length > 32000 ||
           typeof cwd !== 'string' || cwd.length > 4096 || !isAbsolute(cwd) ||
           !instances.get(instanceId)?.enabled || !Array.isArray(skills) || skills.length > 50 ||
-          skills.some(path => typeof path !== 'string' || path.length > 4096 || !isAbsolute(path))) return null;
+          skills.some(path => typeof path !== 'string' || path.length > 4096 || !isAbsolute(path)) ||
+          (model != null && (typeof model !== 'string' || !model.trim() || model.length > 200)) ||
+          (reasoningEffort != null && (!model || typeof reasoningEffort !== 'string' || !reasoningEffort.trim() || reasoningEffort.length > 100))) return null;
       let generatedTitle = title?.trim();
       if (!generatedTitle) {
         try {
@@ -74,8 +76,19 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
         }
       }
       const todo = { id: randomUUID(), title: generatedTitle.trim().slice(0, 240), prompt, cwd, instanceId, skills: [...new Set(skills)], status: 'draft' };
+      if (model) todo.model = model;
+      if (reasoningEffort) todo.reasoningEffort = reasoningEffort;
       await update(next => next.set(todo.id, todo));
       return todo.id;
+    },
+    async rename(id, title) {
+      if (typeof title !== 'string' || !title.trim() || title.length > 240) return false;
+      return update(next => {
+        const todo = next.get(id);
+        if (!todo || !['draft', 'uncertain'].includes(todo.status)) return false;
+        next.set(id, { ...todo, title: title.trim() });
+        return true;
+      });
     },
     async send(id) {
       const todo = await update(next => {

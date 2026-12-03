@@ -1,8 +1,8 @@
-import { bindOpenInCodex } from './open-codex.js';
+import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
 import { initializeTheme } from './task-actions.js';
-import { boardEntries, filterEntries, groupProjects, projectKey, projectLabel, isDone } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 
 const $ = id => document.getElementById(id);
@@ -19,6 +19,10 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   return renderer.renderToken(tokens, index, options);
 };
 let board;
+let serverOffset = 0;
+const pendingAutoCancel = new Set();
+const taskHighlights = new Map();
+const highlightDuration = 1800;
 let selectedProject = '';
 let attentionOnly = false;
 let view = 'board';
@@ -26,6 +30,9 @@ let mobileLane = 'open';
 let selected;
 let detailTab = 'prompt';
 let editing;
+let renaming;
+let renamePending = false;
+const renameDialog = $('rename-dialog');
 let renderedKey;
 let toastTimer;
 let undo;
@@ -49,6 +56,9 @@ const instanceName = task => board?.instances.find(i => i.id === task.instanceId
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
   today: todayFilter.checked, search: $('search').value, attention: attentionOnly, ...overrides });
 function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
+function bindOpenInCodex(link, url) {
+  bindCodexLink(link, url, message => toast(message));
+}
 function toast(message, action) {
   clearTimeout(toastTimer);
   $('toast-text').textContent = message;
@@ -60,16 +70,58 @@ function toast(message, action) {
 function statusMarkup(status) {
   return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span></span>`;
 }
+function attentionMarkup(task, kind, status) {
+  if (!status.attention) return '';
+  const message = kind === 'todo'
+    ? html(task.error || 'The dispatch could not be confirmed. Check Codex before retrying.')
+    : `<strong>${html(status.label)}</strong>${/Waiting/.test(status.label)
+      ? 'Open the chat in Codex to respond and continue this task.'
+      : html(task.githubError || task.match || 'Review this task before continuing.')}`;
+  return `<div class="attention-callout">${message}</div>`;
+}
 function timeMarkup(task) {
   const date = new Date((task.createdAt ?? task.updatedAt) * 1000);
   return Number.isNaN(date.getTime()) ? '<span>Saved task</span>'
     : `<time datetime="${date.toISOString()}" title="Created ${html(date.toLocaleString())}">${dates.format(date)}</time>`;
+}
+function autoResolveMarkup(task) {
+  if (isDone(task)) return '';
+  const auto = task.autoResolve;
+  if (auto?.state !== 'pending') return '';
+  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in 30s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>Quick answer · moves to Resolved when the bar fills</p></div>`;
+}
+function updateCountdowns() {
+  document.querySelectorAll('[data-auto-deadline]').forEach(panel => {
+    const remaining = Math.max(0, Math.min(30000, Number(panel.dataset.autoDeadline) - (Date.now() + serverOffset)));
+    panel.querySelector('[data-auto-label]').textContent = remaining ? `Resolving in ${Math.ceil(remaining / 1000)}s` : 'Resolving…';
+    panel.querySelector('.auto-resolve-fill').style.width = `${(1 - remaining / 30000) * 100}%`;
+    panel.querySelector('[role=progressbar]').setAttribute('aria-valuenow', ((30000 - remaining) / 1000).toFixed(1));
+  });
+}
+async function cancelAutoResolve(task) {
+  if (pendingAutoCancel.has(task.id)) return;
+  pendingAutoCancel.add(task.id);
+  renderTasks(true);
+  if (detailDialog.open) renderDetail();
+  try {
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/cancel-auto-resolve`, post({ turnId: task.autoResolve.turnId }));
+    await load();
+    showError('action-error');
+    toast('Auto-resolve cancelled. Task kept in Open.');
+  } catch (error) { showError('action-error', error.message); await load(); }
+  finally {
+    pendingAutoCancel.delete(task.id);
+    renderTasks(true);
+    if (detailDialog.open) renderDetail();
+    else [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
+  }
 }
 function card(entry) {
   const { task, kind, status } = entry;
   const key = entryKey(entry);
   const item = document.createElement('li');
   item.className = 'task-card';
+  item.dataset.highlightKey = key;
   const name = instanceName(task);
   item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div><h3>${html(task.title)}</h3></button><div class="card-footer">${statusMarkup(status)}</div>`;
   const footer = item.querySelector('.card-footer');
@@ -127,6 +179,7 @@ function card(entry) {
     }
     if (actions.childElementCount) footer.append(actions);
   }
+  if (kind === 'chat') item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
   return item;
 }
 function renderLane(lane, visible) {
@@ -141,7 +194,20 @@ function renderLane(lane, visible) {
     heading.innerHTML = `${icon('folder')}<span>${html(project.name)}</span><small>${project.entries.length}</small>`;
     const cards = document.createElement('ul');
     cards.className = 'project-tasks';
-    cards.append(...project.entries.map(card));
+    if (lane === 'open') {
+      cards.append(...groupOpenStatuses(project.entries).map(status => {
+        const section = document.createElement('li');
+        section.className = 'status-group';
+        const title = document.createElement('h4');
+        title.className = 'status-group-header';
+        title.textContent = `${status.name} · ${status.entries.length}`;
+        const tasks = document.createElement('ul');
+        tasks.setAttribute('aria-label', `${project.name}: ${status.name}`);
+        tasks.append(...status.entries.map(card));
+        section.append(title, tasks);
+        return section;
+      }));
+    } else cards.append(...project.entries.map(card));
     group.append(heading, cards);
     return group;
   });
@@ -194,13 +260,56 @@ function renderTasks(force = false) {
   $('list-view').hidden = view !== 'list';
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
-  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  applyTaskHighlights();
+  updateCountdowns();
   const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
   $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
   if (focusKey) [...document.querySelectorAll('[data-detail]')].find(el => el.dataset.detail === focusKey && el.getClientRects().length)?.focus({ preventScroll: true });
 }
+function applyTaskHighlights() {
+  for (const element of document.querySelectorAll('.task-card, .list-row')) {
+    const key = element.dataset.highlightKey || element.dataset.detail;
+    const state = taskHighlights.get(key);
+    const elapsed = state ? performance.now() - state.startedAt : highlightDuration;
+    const active = elapsed < highlightDuration;
+    if (active && element.dataset.highlightStartedAt === String(state.startedAt)) continue;
+    element.classList.remove('task-highlight-complete', 'task-highlight-attention');
+    if (active) void element.offsetWidth;
+    element.dataset.highlightStartedAt = active ? String(state.startedAt) : '';
+    element.classList.toggle('task-highlight-complete', active && state.kind === 'complete');
+    element.classList.toggle('task-highlight-attention', active && state.kind === 'attention');
+    if (active) element.style.animationDelay = `-${elapsed}ms`;
+    else element.style.removeProperty('animation-delay');
+  }
+}
 function applyBoard(data) {
+  const previousEntries = new Map(entries().map(entry => [entryKey(entry), entry]));
+  for (const entry of boardEntries(data)) {
+    const key = entryKey(entry);
+    const previous = previousEntries.get(key);
+    const highlight = taskHighlight(previous, entry);
+    if (highlight) {
+      clearTimeout(taskHighlights.get(key)?.timer);
+      const state = { kind: highlight, startedAt: performance.now() };
+      state.timer = setTimeout(() => {
+        taskHighlights.delete(key);
+        applyTaskHighlights();
+      }, highlightDuration);
+      taskHighlights.set(key, state);
+    } else if (previous && (previous.status.attention !== entry.status.attention ||
+        previous.task.codexStatus !== entry.task.codexStatus)) {
+      clearTimeout(taskHighlights.get(key)?.timer);
+      taskHighlights.delete(key);
+    }
+  }
+  const newlyResolved = data.tasks.filter(task => task.autoResolve?.state === 'resolved' &&
+    board?.tasks.some(previous => previous.id === task.id && previous.autoResolve?.state === 'pending' &&
+      previous.autoResolve.turnId === task.autoResolve.turnId));
   board = data;
+  serverOffset = Number.isFinite(data.serverNow) ? data.serverNow - Date.now() : 0;
+  if (newlyResolved.length === 1) toast('Quick task automatically moved to Resolved.', () => void markDone(newlyResolved[0], false));
+  else if (newlyResolved.length > 1) toast(`${newlyResolved.length} quick tasks automatically moved to Resolved.`);
   if (selectedProject && !entries().some(entry => projectKey(entry.task) === selectedProject)) selectedProject = '';
   const instance = $('instance-filter').value;
   $('instance-filter').replaceChildren(new Option('All instances', ''), ...board.instances.map(i => new Option(i.name, i.id)));
@@ -289,9 +398,22 @@ function renderDetail() {
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${status.attention ? `<div class="attention-callout"><strong>${html(status.label)}</strong>${kind === 'todo' ? 'Check the dispatch status before retrying.' : /Waiting/.test(status.label) ? 'Open the chat in Codex to respond and continue this task.' : html(task.githubError || task.match || 'Review this task before continuing.')}</div>` : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   const actions = $('detail-actions');
   actions.replaceChildren();
+  if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
+    const rename = document.createElement('button');
+    rename.className = 'btn quiet'; rename.id = 'detail-rename'; rename.textContent = 'Rename task';
+    rename.addEventListener('click', () => {
+      renaming = { task, kind };
+      $('rename-title').value = task.title;
+      $('rename-hint').textContent = kind === 'chat' ? 'This name is saved on the board.' : 'This title will be used when sending the task to Codex.';
+      showError('rename-error');
+      renameDialog.showModal();
+      $('rename-title').focus(); $('rename-title').select();
+    });
+    actions.append(rename);
+  }
   if (kind === 'todo') {
     if (task.status !== 'sending') {
       const remove = document.createElement('button');
@@ -318,6 +440,7 @@ function renderDetail() {
     open.innerHTML = `Open in Codex${icon('open')}`; bindOpenInCodex(open, task.openUrl); actions.append(open);
   }
   renderDetailContent();
+  updateCountdowns();
   if (focusId) $(focusId)?.focus({ preventScroll: true });
 }
 function renderDetailContent() {
@@ -382,6 +505,26 @@ function setupNavigation() {
   };
   matchMedia('(max-width:760px)').addEventListener('change', reset); reset();
 }
+$('rename-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (renamePending || !renaming) return;
+  const title = $('rename-title').value.trim();
+  if (!title) { showError('rename-error', 'Enter a task title.'); $('rename-title').focus(); return; }
+  renamePending = true;
+  const buttons = [...$('rename-form').querySelectorAll('button')];
+  buttons.forEach(button => button.disabled = true);
+  showError('rename-error');
+  try {
+    const data = await request(`/api/${renaming.kind === 'todo' ? 'todos' : 'tasks'}/${encodeURIComponent(renaming.task.id)}/rename`, post({ title }));
+    applyBoard(data);
+    renameDialog.close();
+    toast('Task renamed.');
+  } catch (error) { showError('rename-error', error.message); }
+  finally { renamePending = false; buttons.forEach(button => button.disabled = false); }
+});
+$('rename-cancel').addEventListener('click', () => renameDialog.close());
+renameDialog.addEventListener('cancel', event => { if (renamePending) event.preventDefault(); });
+renameDialog.addEventListener('close', () => { renaming = null; if (detailDialog.open) $('detail-rename')?.focus(); });
 $('link-form').addEventListener('submit', event => { event.preventDefault(); void saveLink($('pull-url').value.trim()); });
 $('auto-link').addEventListener('click', () => void saveLink(null));
 $('cancel').addEventListener('click', () => dialog.close());
@@ -403,6 +546,7 @@ $('refresh').addEventListener('click', async () => {
 document.addEventListener('click', event => {
   const target = event.target.closest('button'); if (!target) return;
   if (target.dataset.close) { $(target.dataset.close).close(); return; }
+  if (target.dataset.cancelAuto) { const task = board.tasks.find(t => t.id === target.dataset.cancelAuto); if (task) void cancelAutoResolve(task); return; }
   if (target.dataset.detail) { openDetail(target.dataset.detail); return; }
   if (target.dataset.project) { chooseProject(target.dataset.project); return; }
   if (target.hasAttribute('data-new')) { todoUI.open(); return; }
@@ -520,8 +664,8 @@ $('settings-form').addEventListener('submit', async event => {
     submit.disabled = false;
   }
 });
-const todoUI = setupTodos(request, load, () => {
-  selectedProject = ''; attentionOnly = false; mobileLane = 'todo'; $('search').value = ''; $('instance-filter').value = ''; toast('Task saved to Todo.');
+const todoUI = setupTodos(request, load, (sent) => {
+  selectedProject = ''; attentionOnly = false; mobileLane = sent ? 'open' : 'todo'; $('search').value = ''; $('instance-filter').value = ''; toast(sent ? 'Task queued for Codex.' : 'Task saved to Todo.');
 });
 const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard: applyBoard,
   onError: () => { $('sync-status').textContent = 'Board disconnected'; $('refresh').disabled = false; } });
@@ -530,5 +674,6 @@ setupNavigation();
 $('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 $('board-date').dateTime = new Date().toISOString().slice(0, 10);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
+setInterval(updateCountdowns, 100);
 renderTasks();
 void load();

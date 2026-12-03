@@ -1,10 +1,11 @@
 import { basename, dirname } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { reconcileAutoResolve } from './auto-resolve.mjs';
 import { openThreadStore } from './codex.mjs';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from './github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
-const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus'];
+const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -92,6 +93,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           repo, branch: thread.gitInfo?.branch || null, createdAt: thread.createdAt,
           updatedAt: thread.updatedAt,
           codexStatus: activity.status,
+          turn: activity.turn || null,
         };
         updated.set(task.id, task);
         if (task.pull || Date.now() < (nextDiscovery.get(task.id) || 0)) return;
@@ -138,23 +140,28 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           if (task.instanceId !== instance.id) continue;
           const previous = before.get(id);
           const latest = current.get(id);
-          if (!latest) { current.set(id, task); continue; }
+          if (!latest) { reconcileAutoResolve(task); current.set(id, task); continue; }
           const merged = { ...latest };
           for (const key of localFields) merged[key] = task[key];
           const active = /in progress|Codex running|Waiting for (approval|input)/;
-          const resumed = task.updatedAt > previous?.updatedAt ||
-            (active.test(task.codexStatus || '') && task.codexStatus !== previous?.codexStatus);
+          // Thread timestamps also change for background metadata updates. Only
+          // a transition into activity or a different turn proves new work.
+          const resumed =
+            (active.test(task.codexStatus || '') && !active.test(previous?.codexStatus || '')) ||
+            (task.turn && previous?.turn && task.turn.id !== previous.turn.id);
           // A manual action made during this read takes precedence over auto-reopening.
-          if (previous && resumed && (latest.manualDone || latest.pullState === 'merged') &&
+          if (previous && resumed && (latest.manualDone || latest.autoResolve?.state === 'resolved' || latest.pullState === 'merged') &&
               (latest.revision || 0) === (previous.revision || 0)) {
             merged.manualDone = false;
             merged.reopened = true;
+            if (['pending', 'resolved'].includes(merged.autoResolve?.state)) merged.autoResolve = { ...merged.autoResolve, state: 'cancelled' };
           }
           if ((latest.revision || 0) === (previous?.revision || 0) && equal(latest.pull, previous?.pull)) {
             for (const key of ['pull', 'linkSource', 'match']) {
               if (!equal(task[key], previous?.[key])) merged[key] = task[key];
             }
           }
+          if ((latest.revision || 0) === (previous?.revision || 0)) reconcileAutoResolve(merged, previous);
           current.set(id, merged);
         }
       });
@@ -323,13 +330,13 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     },
     snapshot() {
       return {
-        historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
+        serverNow: Date.now(), historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
         instances: instances.publicList(),
         tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && task.updatedAt >= historySince())
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
-          ...task, repository: repo ? `${repo.owner}/${repo.name}` : null,
+          ...task, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
         })),
       };
@@ -341,19 +348,42 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       const store = await openThreadStore(instance, host);
       try {
         const conversation = await store.conversation(task.threadId, cursor);
-        return { title: task.title, project: task.project, instance: instance.name,
+        return { title: task.customTitle || task.title, project: task.project, instance: instance.name,
           openUrl: instances.link(instance.id, task.threadId), ...conversation };
       } finally {
         store.close();
       }
     },
+    async rename(id, title) {
+      if (typeof title !== 'string' || !title.trim() || title.length > 240) return false;
+      if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
+      await commit(current => {
+        const task = current.get(id);
+        current.set(id, { ...task, customTitle: title.trim() });
+      });
+      return true;
+    },
     async markDone(id, done) {
       if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
       await commit(current => {
         const task = current.get(id);
-        current.set(id, { ...task, manualDone: done, reopened: !done, revision: (task.revision || 0) + 1 });
+        current.set(id, { ...task, manualDone: done, reopened: !done,
+          autoResolve: ['pending', 'resolved'].includes(task.autoResolve?.state)
+            ? { ...task.autoResolve, state: 'cancelled' } : task.autoResolve, revision: (task.revision || 0) + 1 });
       });
       return true;
+    },
+    async cancelAutoResolve(id, turnId) {
+      if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
+      let cancelled = false;
+      await commit(current => {
+        const task = current.get(id);
+        if (task.autoResolve?.turnId !== turnId || !['pending', 'resolved'].includes(task.autoResolve.state)) return;
+        current.set(id, { ...task, autoResolve: { ...task.autoResolve, state: 'cancelled' },
+          reopened: true, revision: (task.revision || 0) + 1 });
+        cancelled = true;
+      });
+      return cancelled;
     },
     async link(id, pull) {
       // Validate before replacing a confirmed association.

@@ -109,6 +109,9 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .group-header{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;font-weight:500;margin:0 0 9px 3px}
 .group-header .icon{width:12px;height:12px}
 .group-header small{margin-left:auto;font-size:12px;font-weight:400;padding-right:3px;opacity:.8}
+.status-group+.status-group{margin-top:16px}
+.status-group>ul{list-style:none;padding:0;margin:0}
+.status-group-header{color:var(--muted);font-size:12px;font-weight:500;margin:0 3px 8px}
 .task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--card-shadow);margin-bottom:10px;overflow:hidden}
 .task-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .card-open{display:block;width:100%;text-align:left;padding:15px 15px 12px}
@@ -382,6 +385,11 @@ body { min-width:280px; }
 #todo-form>label,#link-form>label { display:block; font-size:14px; font-weight:500; margin:17px 0 7px; }
 #todo-form>:is(input,textarea,select),#link-form>input { width:100%; max-width:none; font-size:14px; }
 #todo-prompt { resize:vertical; line-height:1.8; }
+.task-model-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:17px; }
+.task-model-options label { min-width:0; font-size:14px; font-weight:500; }
+.task-model-options select { display:block; width:100%; max-width:none; margin-top:7px; font-size:14px; }
+#todo-model-status { font-size:13px; color:var(--muted); line-height:1.6; margin:8px 0; }
+@media(max-width:420px) { .task-model-options { grid-template-columns:1fr; } }
 #skill-hint,#todo-project-status { font-size:13px; color:var(--muted); margin:8px 0; line-height:1.6; }
 #skill-menu { border:1px solid var(--line); border-radius:7px; padding:5px; background:var(--hover); margin-top:5px; }
 #skill-options { list-style:none; margin:0; padding:0; max-height:175px; overflow-y:auto; }
@@ -475,4 +483,35 @@ body { min-width:280px; }
 @media (min-width:761px) {
   .sidebar-collapsed .appearance { display:none; }
   .sidebar-collapsed .appearance-shortcut { display:flex; margin:13px auto 0; }
+}
+
+/* Short answers get a cancellable grace period before automatic resolution. */
+.auto-resolve-panel{padding:13px 15px 15px;border-top:1px solid color-mix(in srgb,var(--green) 15%,var(--line));background:var(--green-bg);color:var(--green)}
+.auto-resolve-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.auto-resolve-row strong{font-weight:600}
+.auto-resolve-cancel{padding:5px 0 5px 9px;font-size:12px;font-weight:600;color:var(--green);text-decoration:underline;text-underline-offset:3px;min-height:30px}
+.auto-resolve-track{height:4px;border-radius:5px;margin:8px 0;background:color-mix(in srgb,var(--green) 17%,transparent);overflow:hidden}
+.auto-resolve-fill{height:100%;width:0;background:var(--green);border-radius:5px;transition:width .1s linear}
+.auto-resolve-panel p{font-size:11px;line-height:1.6;margin:0}
+.drawer .auto-resolve-panel{border:1px solid var(--line);border-radius:8px;margin:18px 0}
+@media(prefers-reduced-motion:reduce){.auto-resolve-fill{transition:none}}
+
+/* One brief cue per new turn completion or attention state. */
+.task-highlight-complete{--task-highlight:var(--green)}
+.task-highlight-attention{--task-highlight:var(--amber)}
+.task-card.task-highlight-complete,.task-card.task-highlight-attention,
+.list-row.task-highlight-complete,.list-row.task-highlight-attention{
+  animation:task-state-highlight 1800ms ease-out both;
+}
+@keyframes task-state-highlight{
+  0%,100%{background:var(--surface);border-color:var(--line)}
+  10%,38%{background:color-mix(in srgb,var(--task-highlight) 22%,var(--surface));border-color:color-mix(in srgb,var(--task-highlight) 65%,var(--line))}
+}
+@media(prefers-reduced-motion:reduce){
+  .task-card.task-highlight-complete,.task-card.task-highlight-attention,
+  .list-row.task-highlight-complete,.list-row.task-highlight-attention{
+    animation:none;
+    background:color-mix(in srgb,var(--task-highlight) 22%,var(--surface));
+    border-color:var(--task-highlight);
+  }
 }

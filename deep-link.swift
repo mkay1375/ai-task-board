@@ -64,12 +64,30 @@ final class LinkHandler: NSObject, NSApplicationDelegate {
 
     let config = NSWorkspace.OpenConfiguration()
     config.createsNewApplicationInstance = true
+    config.environment = ["CODEX_HOME": instance.home, "CODEX_APP_SERVER_USE_LOCAL_DAEMON": "1"]
     if let profile = instance.profile {
       config.arguments = ["--user-data-dir=\(profile)"]
-      config.environment = ["CODEX_HOME": instance.home, "CODEX_ELECTRON_USER_DATA_PATH": profile]
+      config.environment["CODEX_ELECTRON_USER_DATA_PATH"] = profile
     }
     guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
       fail("Install ChatGPT before opening a Codex chat.")
+      return
+    }
+    let daemon = Process()
+    daemon.executableURL = appURL.appendingPathComponent("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+    daemon.arguments = ["app-server", "daemon", "start"]
+    daemon.environment = ProcessInfo.processInfo.environment.merging(["CODEX_HOME": instance.home]) { _, value in value }
+    daemon.standardOutput = FileHandle.nullDevice
+    daemon.standardError = FileHandle.nullDevice
+    do {
+      try daemon.run()
+      daemon.waitUntilExit()
+    } catch {
+      fail("Could not start the shared Codex App Server.")
+      return
+    }
+    guard daemon.terminationStatus == 0 else {
+      fail("Could not start the shared Codex App Server.")
       return
     }
     NSWorkspace.shared.openApplication(at: appURL, configuration: config) { [self] app, _ in

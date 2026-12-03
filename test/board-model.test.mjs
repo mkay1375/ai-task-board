@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, boardEntries, filterEntries, groupProjects, taskStatus } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus } from '../public/board-model.js';
 
 test('project display names use spaces and familiar acronyms without changing identity', () => {
   assert.equal(projectName('ai-task-board'), 'AI Task Board');
@@ -29,6 +29,29 @@ test('new chats and Todos share the existing project while Git metadata is still
   assert.equal(groupProjects(boardEntries(board)).length, 1);
   assert.equal(groupProjects(boardEntries(board))[0].key, 'owner/ai-task-board');
   assert.equal(board.tasks[1].repository, null);
+});
+
+test('open status groups prioritize attention, completed turns, and running within each project', () => {
+  const entries = boardEntries({ tasks: [
+    { id: 'running', project: 'alpha', codexStatus: 'Codex running' },
+    { id: 'completed-pr', project: 'alpha', codexStatus: 'Last turn completed', pullState: 'open' },
+    { id: 'unknown', project: 'alpha' },
+    { id: 'waiting', project: 'alpha', codexStatus: 'Waiting for input' },
+    { id: 'completed', project: 'alpha', codexStatus: 'Last turn completed' },
+    { id: 'failed-check', project: 'alpha', codexStatus: 'Last turn completed', githubError: 'Unavailable' },
+    { id: 'other-project', project: 'beta', codexStatus: 'Codex running' },
+    { id: 'resolved', project: 'alpha', manualDone: true },
+  ] });
+  const projects = groupProjects(entries.filter(entry => entry.lane === 'open'));
+  assert.deepEqual(groupOpenStatuses(projects[0].entries).map(group => [group.name, group.entries.map(entry => entry.task.id)]), [
+    ['Needs attention', ['waiting', 'failed-check']],
+    ['Turn completed', ['completed-pr', 'completed']],
+    ['Running', ['running']],
+    ['Other activity', ['unknown']],
+  ]);
+  assert.deepEqual(groupOpenStatuses(projects[1].entries).map(group => group.name), ['Running']);
+  assert.deepEqual(groupOpenStatuses([]), []);
+  assert.equal(entries[0].task.id, 'running');
 });
 
 test('combined filters preserve all Todos, original project keys, and merged completion rules', () => {

@@ -4,33 +4,35 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { createConnection } from 'node:net';
+import WebSocket from 'ws';
 
 const desktopHome = join(homedir(), '.chatgpt-business', 'codex');
 const codexHome = process.env.AI_BOARD_CODEX_HOME || process.env.CODEX_HOME
   || (existsSync(join(desktopHome, 'sessions')) ? desktopHome : join(homedir(), '.codex'));
 
+export function codexControlSocket(home = codexHome, socket = process.env.AI_BOARD_CODEX_SOCKET) {
+  if (socket) return socket;
+  const path = join(home, 'app-server-control', 'app-server-control.sock');
+  return existsSync(path) ? path : null;
+}
+
 export async function connectCodex(home = codexHome, socket = process.env.AI_BOARD_CODEX_SOCKET, experimentalApi = false) {
-  const args = socket ? ['app-server', 'proxy', '--sock', socket] : ['app-server', '--stdio'];
-  const child = spawn(process.env.AI_BOARD_CODEX_BIN || 'codex', args, {
-    env: { ...process.env, CODEX_HOME: home },
-    stdio: ['pipe', 'pipe', 'ignore'],
-  });
-  const closed = new Promise(resolve => child.once('close', resolve));
+  socket = codexControlSocket(home, socket);
   const pending = new Map();
   const listeners = new Set();
   let nextId = 0;
   let disconnected = false;
+  let write;
+  let close;
   function disconnect() {
+    if (disconnected) return;
     disconnected = true;
     for (const { reject } of pending.values()) reject(new Error('Codex App Server disconnected.'));
     for (const listener of listeners) listener(null);
     listeners.clear();
   }
-  child.on('error', disconnect);
-  child.on('close', disconnect);
-  child.stdin.on('error', disconnect);
-  const lines = createInterface({ input: child.stdout });
-  lines.on('line', line => {
+  function receive(line) {
     let message;
     try { message = JSON.parse(line); } catch { return; }
     if (message.method) {
@@ -47,9 +49,9 @@ export async function connectCodex(home = codexHome, socket = process.env.AI_BOA
     } else {
       request.resolve(message.result);
     }
-  });
+  }
   function send(message) {
-    child.stdin.write(JSON.stringify(message) + '\n');
+    write(JSON.stringify(message));
   }
   async function call(method, params) {
     if (disconnected) throw new Error('Codex App Server disconnected.');
@@ -66,11 +68,54 @@ export async function connectCodex(home = codexHome, socket = process.env.AI_BOA
       pending.delete(id);
     }
   }
-  function close() {
-    lines.close();
-    child.stdin.end();
-    child.kill();
-    return closed;
+  if (socket) {
+    const websocket = new WebSocket('ws://localhost/rpc', {
+      createConnection: () => createConnection(socket),
+      handshakeTimeout: 8000,
+      perMessageDeflate: false,
+    });
+    const closed = new Promise(resolve => websocket.once('close', resolve));
+    websocket.on('message', data => receive(data.toString()));
+    websocket.on('error', disconnect);
+    websocket.on('close', disconnect);
+    write = data => websocket.send(data);
+    close = () => { websocket.terminate(); return closed; };
+    try {
+      await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          websocket.off('open', opened);
+          websocket.off('error', failed);
+          websocket.off('close', ended);
+        };
+        const opened = () => { cleanup(); resolve(); };
+        const failed = error => { cleanup(); reject(error); };
+        const ended = () => failed(new Error('Codex App Server disconnected.'));
+        websocket.once('open', opened);
+        websocket.once('error', failed);
+        websocket.once('close', ended);
+      });
+    } catch (error) {
+      await close();
+      throw new Error(`Could not connect to the shared Codex App Server: ${error.message}`, { cause: error });
+    }
+  } else {
+    const child = spawn(process.env.AI_BOARD_CODEX_BIN || 'codex', ['app-server', '--stdio'], {
+      env: { ...process.env, CODEX_HOME: home },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const closed = new Promise(resolve => child.once('close', resolve));
+    child.on('error', disconnect);
+    child.on('close', disconnect);
+    child.stdin.on('error', disconnect);
+    const lines = createInterface({ input: child.stdout });
+    lines.on('line', receive);
+    write = data => child.stdin.write(data + '\n');
+    close = () => {
+      lines.close();
+      child.stdin.end();
+      child.kill();
+      return closed;
+    };
   }
   try {
     await call('initialize', {
@@ -139,7 +184,13 @@ async function chatActivity(codex, thread) {
     });
     const turn = data[0]?.turn || data[0];
     const message = turn?.items?.findLast(item => item.type === 'agentMessage' && item.phase === 'final_answer');
-    return turnActivity(turn?.status, message);
+    const activity = turnActivity(turn?.status, message);
+    if (turn?.status === 'completed' && message?.text?.trim() && typeof turn.id === 'string' &&
+        Number.isFinite(turn.startedAt) && Number.isFinite(turn.completedAt)) {
+      activity.turn = { id: turn.id, startedAt: turn.startedAt * 1000, completedAt: turn.completedAt * 1000,
+            ...(Number.isFinite(turn.durationMs) ? { durationMs: turn.durationMs } : {}) };
+    }
+    return activity;
   } catch {
     return turnActivity();
   }

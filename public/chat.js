@@ -29,7 +29,7 @@ async function loadMessages() {
     document.title = `${chat.title} · AI Task Board`;
     context.textContent = ['Read-only chat', projectName(chat.project), chat.instance].filter(Boolean).join(' · ');
     const open = document.getElementById('open-codex');
-    bindOpenInCodex(open, chat.openUrl);
+    bindOpenInCodex(open, chat.openUrl, message => { state.textContent = message; });
     const anchor = list.firstElementChild;
     const items = chat.messages.map(message => {
       const item = document.createElement('li');
