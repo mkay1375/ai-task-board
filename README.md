@@ -4,6 +4,18 @@ A local board for Codex chats and GitHub pull requests. Track ongoing work, defe
 
 ![AI Task Board showing synthetic example tasks in Open, On Hold, and Resolved lanes](docs/images/task-board.png)
 
+## Features
+
+- 📋 **Task tracking** — View Codex chats by project in Open, On Hold, and Resolved lanes.
+- 🖥️ **Multiple Codex instances** — Track chats across instances and open each chat in its matching Codex instance directly from the board.
+- ⚡ **Live updates** — See running tasks, completed turns, failures, and requests for input as they change.
+- 🔗 **GitHub PRs** — Automatically match pull requests to chats or link them manually.
+- ✅ **Auto-resolution** — Resolve merged PRs and short completed tasks after a configurable, cancellable countdown.
+- 🔎 **Search and filters** — Filter by project, instance, date, or attention; switch between Board and List views.
+- 💬 **Chat details** — Read prompts and transcripts, rename tasks, and open chats in Codex.
+- 💻 **Terminal access** — Open Terminal in a task’s working directory, including its worktree.
+- 🏠 **Local storage** — Run on localhost and keep board settings and task state on your machine.
+
 ## Quick start
 
 Requires macOS, ChatGPT with Codex, Docker Compose, Git, the GitHub CLI (`gh`), Node.js 24 LTS, and Xcode command line tools. Open Codex once to initialize `~/.codex`.
