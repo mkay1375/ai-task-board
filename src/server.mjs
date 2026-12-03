@@ -68,6 +68,7 @@ const files = {
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/board-feed.js': ['board-feed.js', 'text/javascript'],
   '/reconcile-task-list.js': ['reconcile-task-list.js', 'text/javascript'],
+  '/project-collapse.js': ['project-collapse.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
   '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
   '/open-codex': ['open-codex.html', 'text/html'],

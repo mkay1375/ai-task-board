@@ -37,6 +37,28 @@ const group = (id, cards) => element('LI', { renderKey: id, renderChildren: '' }
   element('H3', { label: id }), element('UL', { renderChildren: '' }, cards),
 ]);
 
+test('animated project wrappers and cards stay connected across collapsed board updates', () => {
+  const project = (collapsed, title) => element('LI', {
+    renderKey: 'demo', renderChildren: '', class: collapsed ? 'group project-collapsed' : 'group',
+  }, [element('H3'), element('DIV', { renderChildren: '', class: 'project-content' }, [
+    element('UL', { renderChildren: '' }, [card('a', title)]),
+  ])]);
+  const original = project(true, 'Working');
+  const wrapper = original.children[1];
+  const tasks = wrapper.children[0];
+  const task = tasks.children[0];
+  const list = element('UL', {}, [original]);
+  for (const collapsed of [true, false, true]) {
+    reconcileTaskList(list, [project(collapsed, 'Updated')]);
+    assert.equal(list.children[0], original);
+    assert.equal(original.children[1], wrapper);
+    assert.equal(wrapper.children[0], tasks);
+    assert.equal(tasks.children[0], task);
+    assert.equal(original.dataset.class, collapsed ? 'group project-collapsed' : 'group');
+  }
+  assert.equal(wrapper.detachments + tasks.detachments + task.detachments, 0);
+});
+
 test('live updates retain hovered card shells, children, focus targets, and ancestor groups', () => {
   const hovered = card('waiting', 'Choose a layout');
   const titleButton = hovered.children[0];

@@ -2,6 +2,7 @@ import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
 import { reconcileTaskList } from './reconcile-task-list.js';
+import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
@@ -50,6 +51,7 @@ const detailDialog = $('detail-dialog');
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
+const projectCollapsed = setupProjectCollapse($('board'));
 try {
   const savedSort = localStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
@@ -271,17 +273,21 @@ function renderLane(lane, visible) {
   const list = $(lane === 'todo' ? 'todo-items' : lane);
   const laneEntries = visible.filter(e => e.lane === lane);
   const groups = groupProjects(laneEntries).map(project => {
+    const collapseKey = JSON.stringify([lane, project.key]);
+    const collapsed = projectCollapsed(collapseKey);
     const group = document.createElement('li');
-    group.className = 'group';
+    group.className = `group${collapsed ? ' project-collapsed' : ''}`;
     group.dataset.renderKey = project.key;
     group.dataset.renderChildren = '';
     const heading = document.createElement('h3');
     heading.className = 'group-header';
     heading.title = project.key;
-    heading.innerHTML = `${icon('folder')}${projectLinksMarkup(project.entries, project.name)}<small>${project.entries.length}</small>`;
+    const cardsId = `project-tasks-${encodeURIComponent(collapseKey)}`;
+    heading.innerHTML = `<button class="project-collapse" data-project-collapse="${html(collapseKey)}" data-project-name="${html(project.name)}" aria-expanded="${!collapsed}" aria-controls="${html(cardsId)}" aria-label="${html(`${collapsed ? 'Expand' : 'Collapse'} ${project.name}`)}">${icon('chevron')}</button>${icon('folder')}${projectLinksMarkup(project.entries, project.name)}<small>${project.entries.length}</small>`;
     bindProjectLinks(heading);
     const cards = document.createElement('ul');
     cards.className = 'project-tasks';
+    cards.id = cardsId;
     cards.dataset.renderChildren = '';
     if (lane === 'open') {
       cards.append(...groupOpenStatuses(project.entries).map(status => {
@@ -300,7 +306,11 @@ function renderLane(lane, visible) {
         return section;
       }));
     } else cards.append(...project.entries.map(card));
-    group.append(heading, cards);
+    const content = document.createElement('div');
+    content.className = 'project-content';
+    content.dataset.renderChildren = '';
+    content.append(cards);
+    group.append(heading, content);
     return group;
   });
   if (!groups.length) {
