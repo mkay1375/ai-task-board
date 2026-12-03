@@ -29,4 +29,4 @@ Search titles and prompts; filter by project, instance, date, and attention; swi
 
 Browser-checked the desktop in light and dark themes and the 390px mobile layout. Layout checks at 820px and 320px found no horizontal overflow. Exercised task creation, skill insertion, simulated dispatch, prompt/chat tabs, manual completion and restoring the original activity, PR linking, attention and instance filters, search and list view, instance pause/save, history loading, mobile navigation dismissal, and keyboard lane switching. The final browser session reported no console errors; embedded JavaScript also passed a syntax check.
 
-Screenshots are saved in `screenshots/`: `desktop-light.jpg`, `desktop-dark.jpg`, `mobile-light.jpg`, and `task-detail.jpg`. Tasks reset when the page reloads. The preview is left on System appearance.
+Privacy-safe application captures are maintained in the [shared synthetic screenshot set](../screenshots/README.md). Tasks in this prototype reset when the page reloads. The preview defaults to System appearance.

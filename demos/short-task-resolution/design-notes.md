@@ -11,6 +11,6 @@ Open `index.html` directly or use the local preview. The prototype is self-conta
 - The 30-second grace period is separate from task lifetime. The answer-time selector simulates lifetime; the countdown runs in real time.
 - Theme defaults to System. Light and Dark options and a Phone preview are included.
 
-Verified in the browser: cancellation; 119-second eligibility; 120-second exclusion; the real 30-second expiry and lane movement; Undo; desktop light/dark; 390-pixel mobile dark layout. Screenshots are in `screenshots/`.
+Verified in the browser: cancellation; 119-second eligibility; 120-second exclusion; the real 30-second expiry and lane movement; Undo; desktop light/dark; 390-pixel mobile dark layout. Privacy-safe application captures are in the [shared synthetic screenshot set](../screenshots/README.md).
 
 Implementation handoff: persist countdown deadlines and cancellation per answer, use lifecycle timestamps rather than an estimated running percentage, and re-check the latest answer before automatic resolution. This demo keeps all state in memory and resets on reload.
