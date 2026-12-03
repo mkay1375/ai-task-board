@@ -1,3 +1,5 @@
+import { projectName } from './board-model.js';
+import { initializeTheme } from './task-actions.js';
 import { bindOpenInCodex } from './open-codex.js';
 import markdownIt from '/markdown-it.js';
 
@@ -25,7 +27,7 @@ async function loadMessages() {
     if (!response.ok) throw new Error(chat.error);
     title.textContent = chat.title;
     document.title = `${chat.title} · AI Task Board`;
-    context.textContent = ['Read-only chat', chat.project, chat.instance].filter(Boolean).join(' · ');
+    context.textContent = ['Read-only chat', projectName(chat.project), chat.instance].filter(Boolean).join(' · ');
     const open = document.getElementById('open-codex');
     bindOpenInCodex(open, chat.openUrl);
     const anchor = list.firstElementChild;
@@ -54,4 +56,5 @@ async function loadMessages() {
 }
 
 older.addEventListener('click', loadMessages);
+initializeTheme();
 void loadMessages();

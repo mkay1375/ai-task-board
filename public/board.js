@@ -1,288 +1,447 @@
-import { setTaskAction } from './task-actions.js';
 import { bindOpenInCodex } from './open-codex.js';
 import { setupTodos } from './todos.js';
+import { createBoardFeed } from './board-feed.js';
+import { initializeTheme } from './task-actions.js';
+import { boardEntries, filterEntries, groupProjects, projectKey, projectLabel, isDone } from './board-model.js';
+import markdownIt from '/markdown-it.js';
 
 const $ = id => document.getElementById(id);
-const dialog = $('link-dialog');
-const template = $('task-template');
-const projectFilter = $('project');
-const todayFilter = $('today-only');
-let board;
-let editing;
-let loadSequence = 0;
-let renderedDay;
-let pollTimer;
-const activityDates = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric' });
-const isDone = task => task.manualDone || task.pullState === 'merged';
+const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const laneNames = { todo: 'Todo', open: 'Open', resolved: 'Resolved' };
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const times = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const markdown = markdownIt({ html: false, breaks: true, linkify: true });
+markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
+markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+  tokens[index].attrSet('target', '_blank');
+  tokens[index].attrSet('rel', 'noopener noreferrer');
+  return renderer.renderToken(tokens, index, options);
+};
+let board;
+let selectedProject = '';
+let attentionOnly = false;
+let view = 'board';
+let mobileLane = 'open';
+let selected;
+let detailTab = 'prompt';
+let editing;
+let renderedKey;
+let toastTimer;
+let undo;
+const detailData = new Map();
+const pendingTodos = new Set();
+const pendingDone = new Set();
+const detailDialog = $('detail-dialog');
+const dialog = $('link-dialog');
+const todayFilter = $('today-only');
 
 async function request(path, options) {
   const response = await fetch(path, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error);
+  if (!response.ok) throw new Error(body.error || 'The request could not be completed.');
   return body;
 }
-
-function projectKey(task) {
-  return task.repository || task.projectFolder || task.project || 'Codex';
+const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const entryKey = entry => `${entry.kind}:${entry.task.id}`;
+const entries = () => boardEntries(board || {});
+const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
+const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
+  today: todayFilter.checked, search: $('search').value, attention: attentionOnly, ...overrides });
+function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
+function toast(message, action) {
+  clearTimeout(toastTimer);
+  $('toast-text').textContent = message;
+  $('toast-action').hidden = !action;
+  undo = action;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; undo = null; }, action ? 10000 : 4500);
 }
-
-const codexStatuses = {
-  'Codex running': ['', 'progress'],
-  'Last recorded turn is in progress': ['', 'progress'],
-  'Waiting for approval': ['◇', 'warning'],
-  'Waiting for input': ['◇', 'warning'],
-  'Last turn completed': ['✓', 'complete'],
-  'Last turn failed': ['!', 'warning'],
-  'Last turn interrupted': ['Ⅱ', 'warning'],
-  'Codex reported an error': ['!', 'warning'],
-};
-
-function taskStatus(task) {
-  if (task.manualDone) return ['✓', 'complete', 'Marked done'];
-  if (task.pullState === 'merged') return ['✓', 'complete', 'PR merged'];
-  const activity = codexStatuses[task.codexStatus];
-  if (activity?.[1] === 'progress') return [...activity, task.codexStatus];
-  if (task.githubError) return ['!', 'warning', 'GitHub check failed'];
-  if (task.pullState === 'closed') return ['×', 'warning', 'PR closed without merging'];
-  if (task.pullState === 'open') return ['↗', 'running', 'PR open'];
-  if (task.match) return ['!', 'warning', task.match];
-  return [...(activity || ['–', 'unknown']), task.codexStatus || 'Activity unavailable'];
+function statusMarkup(status) {
+  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span></span>`;
 }
-
+function timeMarkup(task) {
+  const date = new Date((task.createdAt ?? task.updatedAt) * 1000);
+  return Number.isNaN(date.getTime()) ? '<span>Saved task</span>'
+    : `<time datetime="${date.toISOString()}" title="Created ${html(date.toLocaleString())}">${dates.format(date)}</time>`;
+}
+function card(entry) {
+  const { task, kind, status } = entry;
+  const key = entryKey(entry);
+  const item = document.createElement('li');
+  item.className = 'task-card';
+  const name = instanceName(task);
+  item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div><h3>${html(task.title)}</h3></button><div class="card-footer">${statusMarkup(status)}</div>`;
+  const footer = item.querySelector('.card-footer');
+  if (task.pull) {
+    const link = document.createElement('a');
+    link.className = 'pr-number';
+    link.href = task.pull.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `Open PR #${task.pull.number}: ${task.title}`);
+    link.title = task.pullTitle || `Open PR #${task.pull.number}`;
+    link.innerHTML = `${icon('pr')}#${html(task.pull.number)}`;
+    footer.append(link);
+  }
+  if (status.attention) {
+    const review = document.createElement('button');
+    review.className = 'attention-strip';
+    review.dataset.detail = key;
+    review.setAttribute('aria-label', `Review task: ${task.title}`);
+    review.innerHTML = `<span>${/approval/.test(status.label) ? 'Review request' : /input/.test(status.label) ? 'View question' : 'Review task'}</span>${icon('chevron')}`;
+    item.append(review);
+  }
+  if (kind === 'todo') {
+    const actions = document.createElement('div');
+    actions.className = 'quick-send';
+    actions.innerHTML = `<span>${task.status === 'draft' ? 'Saved to Todo' : html(task.status === 'sending' ? 'Dispatch in progress' : 'Chat dispatch')}</span><div class="todo-actions">${task.openUrl ? `<a class="todo-open icon-btn" target="_blank" rel="noopener noreferrer" aria-label="Open in ${html(name)}: ${html(task.title)}">${icon('open')}</a>` : ''}${['draft', 'uncertain'].includes(task.status) ? `<button class="send-btn" data-todo-action="send" data-id="${html(task.id)}" ${pendingTodos.has(task.id) ? 'disabled' : ''} aria-label="${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}: ${html(task.title)}">${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}</button>` : ''}</div>`;
+    if (task.openUrl) bindOpenInCodex(actions.querySelector('.todo-open'), task.openUrl);
+    item.append(actions);
+  }
+  if (kind === 'chat') {
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+    if (task.openUrl) {
+      const open = document.createElement('a');
+      open.className = 'icon-btn open-codex-link';
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      open.title = `Open in Codex (${name})`;
+      open.setAttribute('aria-label', `Open in Codex: ${task.title}`);
+      open.innerHTML = icon('open');
+      bindOpenInCodex(open, task.openUrl);
+      actions.append(open);
+    }
+    {
+      const done = document.createElement('button');
+      const label = isDone(task) ? 'Move to Open' : 'Mark as resolved';
+      done.className = 'icon-btn mark-done-button';
+      done.dataset.done = task.id;
+      done.title = label;
+      done.setAttribute('aria-label', `${label}: ${task.title}`);
+      done.disabled = pendingDone.has(task.id);
+      done.innerHTML = icon(isDone(task) ? 'undo' : 'check');
+      done.addEventListener('click', () => void markDone(task, !isDone(task), done));
+      actions.append(done);
+    }
+    if (actions.childElementCount) footer.append(actions);
+  }
+  return item;
+}
+function renderLane(lane, visible) {
+  const list = $(lane === 'todo' ? 'todo-items' : lane);
+  const laneEntries = visible.filter(e => e.lane === lane);
+  const groups = groupProjects(laneEntries).map(project => {
+    const group = document.createElement('li');
+    group.className = 'group';
+    const heading = document.createElement('h3');
+    heading.className = 'group-header';
+    heading.title = project.key;
+    heading.innerHTML = `${icon('folder')}<span>${html(project.name)}</span><small>${project.entries.length}</small>`;
+    const cards = document.createElement('ul');
+    cards.className = 'project-tasks';
+    cards.append(...project.entries.map(card));
+    group.append(heading, cards);
+    return group;
+  });
+  if (!groups.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = !board ? 'Connecting to Codex…' : attentionOnly ? 'No tasks need attention here.'
+      : $('search').value || selectedProject || $('instance-filter').value ? 'No matching tasks. Try changing your filters.'
+      : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Chats awaiting a merge will appear here.' : 'Completed chats will appear here.';
+    groups.push(empty);
+  }
+  list.replaceChildren(...groups);
+  $(`${lane}-count`).textContent = laneEntries.length;
+}
+function renderTasks(force = false) {
+  const all = entries();
+  const key = JSON.stringify([all, filters(), view, mobileLane, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
+  if (!force && key === renderedKey) return;
+  renderedKey = key;
+  const active = document.activeElement;
+  const focusKey = active?.dataset.detail;
+  const visible = filterEntries(all, filters());
+  const base = filterEntries(all, filters({ project: '', attention: false }));
+  const sidebarEntries = filterEntries(all, filters({ project: '' }));
+  const attentionCount = filterEntries(all, filters({ attention: true })).length;
+  $('all-count').textContent = base.length;
+  $('nav-attention-count').textContent = base.filter(e => e.status.attention).length;
+  $('attention-count').textContent = `${attentionCount} ${attentionCount === 1 ? 'task' : 'tasks'}`;
+  $('attention-count').nextSibling.textContent = attentionCount === 1 ? ' needs your attention' : ' need your attention';
+  $('attention-filter').setAttribute('aria-pressed', String(attentionOnly));
+  $('attention-filter').hidden = attentionCount === 0;
+  for (const [id, current] of [['all-projects', !selectedProject && !attentionOnly], ['nav-attention', !selectedProject && attentionOnly]]) {
+    $(id).classList.toggle('active', current);
+    if (current) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+  $('project-nav').innerHTML = groupProjects(all).map(project => `<button class="nav-item ${selectedProject === project.key ? 'active' : ''}" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span><span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></button>`).join('');
+  const currentProject = groupProjects(all).find(p => p.key === selectedProject);
+  $('page-title').textContent = currentProject?.name || 'Task board';
+  $('breadcrumb').textContent = currentProject?.name || (attentionOnly ? 'Needs attention' : 'All tasks');
+  const folders = [...new Set(all.filter(e => projectKey(e.task) === selectedProject).map(e => e.task.projectFolder || e.task.cwd).filter(Boolean))];
+  $('project-folder').hidden = !selectedProject || !folders.length;
+  $('project-folder').textContent = folders.length === 1 ? folders[0] : `${folders.length} project folders`;
+  $('project-folder').title = folders.join('\n');
+  $('board-description').hidden = !$('project-folder').hidden;
+  for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
+  $('mobile-lanes').innerHTML = Object.entries(laneNames).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
+  for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
+  $('board').hidden = view !== 'board';
+  $('mobile-lanes').hidden = view !== 'board';
+  $('list-view').hidden = view !== 'list';
+  $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
+  $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<button class="list-row" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="list-task"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></span><span class="list-project">${html(projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></button>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
+  $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
+  if (focusKey) [...document.querySelectorAll('[data-detail]')].find(el => el.dataset.detail === focusKey && el.getClientRects().length)?.focus({ preventScroll: true });
+}
+function applyBoard(data) {
+  board = data;
+  if (selectedProject && !entries().some(entry => projectKey(entry.task) === selectedProject)) selectedProject = '';
+  const instance = $('instance-filter').value;
+  $('instance-filter').replaceChildren(new Option('All instances', ''), ...board.instances.map(i => new Option(i.name, i.id)));
+  $('instance-filter').value = board.instances.some(i => i.id === instance) ? instance : '';
+  $('refresh').disabled = Boolean(board.refreshing);
+  $('refresh').querySelector('svg').classList.toggle('spin', Boolean(board.refreshing));
+  $('sync-status').textContent = board.refreshing ? 'Syncing…' : board.lastSync ? `Synced at ${times.format(new Date(board.lastSync))}` : 'Waiting for first sync';
+  $('load-more').hidden = !board.hasMore;
+  showError('issues', Object.values(board.sources || {}).filter(Boolean).join(' '));
+  $('instance-summary').innerHTML = board.instances.map(i => `<div class="row"><i class="online ${i.enabled ? '' : 'paused'}"></i><span>${html(i.name)}</span><span>${i.enabled ? 'Sync on' : 'Paused'}</span></div>`).join('');
+  todoUI.render(board);
+  document.querySelectorAll('[data-new]').forEach(button => button.disabled = $('new-todo').disabled);
+  renderTasks();
+  if (detailDialog.open && selected) {
+    const updated = entries().find(e => entryKey(e) === entryKey(selected))
+      || (selected.kind === 'todo' && selected.task.threadId && entries().find(e => e.kind === 'chat' && e.task.id === `${selected.task.instanceId}-${selected.task.threadId}`));
+    if (!updated) { detailDialog.close(); return; }
+    if (JSON.stringify(updated) !== JSON.stringify(selected)) { selected = updated; renderDetail(); }
+  }
+}
+const load = () => feed.load();
 function openEditor(task, trigger) {
   editing = { task, trigger };
   $('dialog-title').textContent = task.pull ? 'Change pull request' : 'Link a pull request';
   $('dialog-task').textContent = task.title;
   $('pull-url').value = task.pull?.url || '';
   $('auto-link').hidden = !task.pull;
-  $('link-error').hidden = true;
+  showError('link-error');
   dialog.showModal();
   $('pull-url').focus();
 }
-
-function taskCard(task) {
-  const card = template.content.cloneNode(true);
-  const date = new Date((task.createdAt ?? task.updatedAt) * 1000);
-  const folder = card.querySelector('.folder');
-  const instance = board.instances.find(instance => instance.id === task.instanceId)?.name;
-  folder.textContent = [task.project, instance].filter(Boolean).join(' · ');
-  const status = card.querySelector('.status-icon');
-  const [icon, kind, label] = taskStatus(task);
-  status.textContent = icon;
-  status.dataset.kind = kind;
-  status.title = label;
-  status.setAttribute('aria-label', label);
-  folder.title = task.projectFolder || folder.textContent;
-  if (!Number.isNaN(date.getTime())) {
-    const time = card.querySelector('time');
-    time.dateTime = date.toISOString();
-    time.title = `Created ${date.toLocaleString()}`;
-    time.textContent = dates.format(date);
-  }
-  card.querySelector('h4').textContent = task.title;
-  const chat = card.querySelector('.chat-link');
-  bindOpenInCodex(chat, task.openUrl);
-  setTaskAction(chat, 'open', `Open in ${instance || 'Codex'}`, task.title);
-  const transcript = card.querySelector('.transcript-link');
-  transcript.href = `/chats/${encodeURIComponent(task.id)}`;
-  setTaskAction(transcript, 'chat', 'Read chat in a new tab', task.title);
-  const pull = card.querySelector('.pr-link');
-  if (task.pull) {
-    pull.hidden = false;
-    pull.href = task.pull.url;
-    pull.target = '_blank';
-    pull.rel = 'noopener noreferrer';
-    setTaskAction(pull, 'pull', `Open PR #${task.pull.number}`, task.title);
-    if (task.pullTitle) pull.title += ` · ${task.pullTitle}`;
-  }
-  const link = card.querySelector('.link-button');
-  link.dataset.id = task.id;
-  setTaskAction(link, task.pull ? 'edit' : 'link', task.pull ? 'Change PR' : 'Link PR', task.title);
-  link.addEventListener('click', () => openEditor(task, link));
-  const done = card.querySelector('.done-button');
-  done.hidden = task.pullState === 'merged' && !task.manualDone;
-  const doneLabel = task.manualDone ? (task.pullState === 'merged' ? 'Clear manual Done' : 'Move to Doing') : 'Mark done';
-  setTaskAction(done, task.manualDone ? 'undo' : 'check', doneLabel, task.title);
-  done.addEventListener('click', async () => {
-    done.disabled = true;
-    try {
-      await request(`/api/tasks/${encodeURIComponent(task.id)}/done`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ done: !task.manualDone }),
-      });
-      $('action-error').hidden = true;
-      await load();
-    } catch (error) {
-      $('action-error').textContent = error.message;
-      $('action-error').hidden = false;
-    } finally {
-      done.disabled = false;
-    }
-  });
-  return card;
-}
-
-function renderLane(id, tasks, emptyText) {
-  const list = $(id);
-  if (!tasks.length) {
-    const empty = document.createElement('li');
-    empty.className = 'empty';
-    empty.textContent = emptyText;
-    list.replaceChildren(empty);
-  } else {
-    list.replaceChildren(...groupProjects(tasks).map(project => {
-      const group = document.createElement('li');
-      group.className = 'project-group';
-      group.dataset.activity = project.activity;
-      const title = document.createElement('h3');
-      title.textContent = project.name;
-      title.title = project.key;
-      const cards = document.createElement('ul');
-      cards.className = 'project-tasks';
-      cards.append(...project.tasks.map(taskCard));
-      group.append(title, cards);
-      return group;
-    }));
-  }
-  $(`${id}-count`).textContent = tasks.length;
-}
-
-function groupProjects(tasks) {
-  const groups = new Map();
-  for (const task of tasks) {
-    const key = projectKey(task);
-    if (!groups.has(key)) groups.set(key, { key, name: task.project || key, tasks: [], activity: 0 });
-    const project = groups.get(key);
-    project.tasks.push(task);
-    project.activity = Math.max(project.activity, task.updatedAt ?? task.createdAt ?? 0);
-  }
-  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) || a.key.localeCompare(b.key));
-}
-
-function render(previousTasks) {
-  const { lastSync, sources, refreshing, tasks } = board;
-  $('refresh').disabled = refreshing;
-  $('load-more').hidden = !board.hasMore;
-  $('sync-status').textContent = refreshing ? 'Syncing…'
-    : lastSync ? `Synced at ${times.format(new Date(lastSync))}` : 'Waiting for first sync';
-  $('issues').textContent = Object.values(sources).filter(Boolean).join(' ');
-  $('issues').hidden = !$('issues').textContent;
-  if (JSON.stringify(previousTasks) === JSON.stringify(tasks)) {
-    if (todayFilter.checked && activityDates.format() !== renderedDay) renderTasks();
-    return;
-  }
-
-  const projects = groupProjects(tasks);
-  const selected = projectFilter.value;
-  projectFilter.replaceChildren(new Option('All projects', ''),
-    ...projects.map(project => new Option(project.name, project.key)));
-  projectFilter.value = projects.some(project => project.key === selected) ? selected : '';
-  renderTasks();
-}
-
-function renderTasks() {
-  if (!board) return;
-  const focus = document.activeElement?.dataset.id;
-  renderedDay = activityDates.format();
-  const projectTasks = board.tasks.filter(task => !projectFilter.value || projectFilter.value === projectKey(task));
-  const folder = $('project-folder');
-  const folders = [...new Set(projectTasks.map(task => task.projectFolder).filter(Boolean))].sort();
-  folder.hidden = !projectFilter.value || folders.length === 0;
-  $('board-description').hidden = !folder.hidden;
-  folder.textContent = folders.length === 1 ? folders[0] : `${folders.length} project folders`;
-  folder.title = folders.join('\n');
-
-  const tasks = projectTasks.filter(task => {
-    const activityAt = task.updatedAt ?? task.createdAt;
-    return !todayFilter.checked || (Number.isFinite(activityAt) && activityDates.format(activityAt * 1000) === renderedDay);
-  }).sort((a, b) => (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt));
-  const doing = tasks.filter(task => !isDone(task));
-  const done = tasks.filter(isDone);
-  const doingEmpty = todayFilter.checked ? 'No chats active today awaiting a merge.' : 'No chats awaiting a merge.';
-  const doneEmpty = todayFilter.checked ? 'No completed chats active today.' : 'Completed chats will appear here.';
-  renderLane('doing', doing, board.lastSync ? doingEmpty : 'Waiting for Codex chats…');
-  renderLane('done', done, board.lastSync ? doneEmpty : 'Waiting for Codex chats…');
-  if (focus) document.querySelector(`.link-button[data-id="${CSS.escape(focus)}"]`)?.focus();
-}
-
-async function load() {
-  clearTimeout(pollTimer);
-  const sequence = ++loadSequence;
-  try {
-    const data = await request('/api/board');
-    if (sequence !== loadSequence) return;
-    const previousTasks = board?.lastSync && JSON.stringify(board.instances) === JSON.stringify(data.instances)
-      ? board.tasks : null;
-    board = data;
-    render(previousTasks);
-    todoUI.render(board);
-  } catch {
-    $('sync-status').textContent = 'Board disconnected';
-    $('refresh').disabled = false;
-  } finally {
-    if (sequence === loadSequence) pollTimer = setTimeout(load, board?.refreshing ? 250 : 3000);
-  }
-}
-
 async function saveLink(url) {
-  const { task } = editing;
+  const task = editing.task;
   const buttons = [...$('link-form').querySelectorAll('button')];
-  for (const button of buttons) button.disabled = true;
-  $('link-error').hidden = true;
+  buttons.forEach(button => button.disabled = true);
+  showError('link-error');
   try {
-    await request(`/api/tasks/${encodeURIComponent(task.id)}/pull`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
-    });
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/pull`, post({ url }));
     dialog.close();
     await load();
-  } catch (error) {
-    $('link-error').textContent = error.message || 'The PR link could not be saved.';
-    $('link-error').hidden = false;
-  } finally {
-    for (const button of buttons) button.disabled = false;
+    toast(url ? 'PR link saved.' : 'Automatic PR matching enabled.');
+  } catch (error) { showError('link-error', error.message); }
+  finally { buttons.forEach(button => button.disabled = false); }
+}
+async function markDone(task, done, trigger) {
+  if (pendingDone.has(task.id)) return;
+  pendingDone.add(task.id);
+  const button = trigger || $('detail-done');
+  if (button) button.disabled = true;
+  try {
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/done`, post({ done }));
+    showError('action-error');
+    await load();
+    if (detailDialog.open) $('detail-done')?.focus();
+    toast(done ? 'Marked resolved.' : 'Moved to Open.', () => void markDone(task, !done));
+  } catch (error) { showError('action-error', error.message); toast(error.message); }
+  finally {
+    pendingDone.delete(task.id);
+    renderTasks();
+    if (detailDialog.open) renderDetail();
+    if (trigger) [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
   }
 }
-
-$('link-form').addEventListener('submit', event => {
-  event.preventDefault();
-  void saveLink($('pull-url').value.trim());
-});
+async function actTodo(todo, operation) {
+  if (pendingTodos.has(todo.id)) return;
+  pendingTodos.add(todo.id);
+  renderTasks();
+  if (detailDialog.open) renderDetail();
+  try {
+    const success = await todoUI.act(todo, operation);
+    if (success) {
+      if (operation === 'remove' && selected?.task.id === todo.id) detailDialog.close();
+      toast(operation === 'remove' ? 'Task removed.' : 'Sending task to Codex…');
+    } else if (detailDialog.open) toast($('todo-error').textContent);
+  } finally { pendingTodos.delete(todo.id); renderTasks(); if (detailDialog.open) renderDetail(); }
+}
+function openDetail(key) {
+  selected = entries().find(entry => entryKey(entry) === key);
+  if (!selected) return;
+  detailTab = 'prompt';
+  renderDetail();
+  detailDialog.showModal();
+  void loadDetail();
+}
+function renderDetail() {
+  if (!selected) return;
+  const { task, kind, lane, status } = selected;
+  const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${status.attention ? `<div class="attention-callout"><strong>${html(status.label)}</strong>${kind === 'todo' ? 'Check the dispatch status before retrying.' : /Waiting/.test(status.label) ? 'Open the chat in Codex to respond and continue this task.' : html(task.githubError || task.match || 'Review this task before continuing.')}</div>` : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  const actions = $('detail-actions');
+  actions.replaceChildren();
+  if (kind === 'todo') {
+    if (task.status !== 'sending') {
+      const remove = document.createElement('button');
+      remove.className = 'btn quiet danger'; remove.textContent = 'Remove task'; remove.id = 'detail-remove';
+      remove.disabled = pendingTodos.has(task.id);
+      remove.addEventListener('click', () => void actTodo(task, 'remove')); actions.append(remove);
+    }
+    if (['draft', 'uncertain'].includes(task.status)) {
+      const send = document.createElement('button');
+      send.id = 'detail-send'; send.className = 'btn primary'; send.disabled = pendingTodos.has(task.id);
+      send.innerHTML = `${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}`;
+      send.addEventListener('click', () => void actTodo(task, 'send')); actions.append(send);
+    }
+  } else {
+    const done = document.createElement('button');
+    done.id = 'detail-done'; done.className = 'btn';
+    done.disabled = pendingDone.has(task.id);
+    done.innerHTML = `${icon(isDone(task) ? 'undo' : 'check')}${isDone(task) ? 'Move to Open' : 'Mark resolved'}`;
+    done.addEventListener('click', () => void markDone(task, !isDone(task))); actions.append(done);
+  }
+  if (task.openUrl) {
+    const open = document.createElement('a');
+    open.className = 'btn primary'; open.id = 'detail-open-codex'; open.target = '_blank'; open.rel = 'noopener noreferrer';
+    open.innerHTML = `Open in Codex${icon('open')}`; bindOpenInCodex(open, task.openUrl); actions.append(open);
+  }
+  renderDetailContent();
+  if (focusId) $(focusId)?.focus({ preventScroll: true });
+}
+function renderDetailContent() {
+  if (!selected || !$('detail-content')) return;
+  const state = detailData.get(entryKey(selected));
+  const content = $('detail-content');
+  const { task, kind } = selected;
+  if (state?.error) { content.innerHTML = `<p class="form-error" role="alert">${html(state.error)}</p><button class="btn" id="detail-retry">Try again</button>`; return; }
+  if (!state?.data) { content.innerHTML = '<p class="prompt-content" role="status">Loading task content…</p>'; return; }
+  if (detailTab === 'prompt') {
+    const text = kind === 'todo' ? state.data.prompt : [...state.data.messages].reverse().find(m => m.role === 'You')?.text;
+    content.innerHTML = `<h3 class="content-label">${kind === 'todo' ? 'Prompt' : 'Latest saved request'}</h3><p class="prompt-content">${html(text || 'No saved request was found.')}</p>`;
+  } else {
+    content.innerHTML = `<div class="chat-controls"><a class="link-control" href="/chats/${encodeURIComponent(task.id)}" target="_blank" rel="noopener noreferrer">Open full transcript ${icon('open')}</a><button class="btn quiet" id="detail-refresh" ${state.loading ? 'disabled' : ''}>Refresh chat</button></div>${state.data.nextCursor ? `<button class="btn" id="detail-older" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Loading…' : 'Load earlier messages'}</button>` : ''}<ol class="chat-messages">${state.data.messages.map(m => `<li class="chat-message" data-role="${html(m.role)}"><h3>${html(m.role)}</h3><div class="markdown">${markdown.render(m.text)}</div></li>`).join('')}</ol>${state.data.messages.length ? '' : '<p class="prompt-content">No saved messages were found.</p>'}`;
+  }
+}
+async function loadDetail(older = false, refresh = false) {
+  if (!selected) return;
+  const current = selected;
+  const key = entryKey(current);
+  let state = detailData.get(key);
+  if (state?.loading || (state?.data && !older && !refresh && !state.error)) return;
+  state ||= {};
+  state.loading = true; state.error = null; detailData.set(key, state);
+  if (detailDialog.open) renderDetailContent();
+  try {
+    const query = older && state.data?.nextCursor ? `?${new URLSearchParams({ before: state.data.nextCursor })}` : '';
+    const data = await request(current.kind === 'todo' ? `/api/todos/${encodeURIComponent(current.task.id)}` : `/api/chats/${encodeURIComponent(current.task.id)}${query}`);
+    state.data = older ? { ...data, messages: [...data.messages, ...state.data.messages] } : data;
+  } catch (error) { state.error = error.message; }
+  finally { state.loading = false; if (detailDialog.open && selected && entryKey(selected) === key) renderDetailContent(); }
+}
+function chooseProject(key = '') { selectedProject = key; attentionOnly = false; renderTasks(); closeNavigation(); }
+function setNavigation(open) {
+  const mobile = matchMedia('(max-width:760px)').matches;
+  if (!mobile) {
+    const collapsed = !open;
+    document.querySelector('.app').classList.toggle('sidebar-collapsed', collapsed);
+    try { localStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
+  }
+  $('rail').classList.toggle('open', mobile && open);
+  $('rail').inert = mobile && !open;
+  document.querySelector('.content').inert = mobile && open;
+  if (mobile && open) { $('rail').setAttribute('role', 'dialog'); $('rail').setAttribute('aria-modal', 'true'); }
+  else { $('rail').removeAttribute('role'); $('rail').removeAttribute('aria-modal'); }
+  updateNavigationButton();
+  if (mobile && open) $('all-projects').focus();
+}
+function closeNavigation() { if (matchMedia('(max-width:760px)').matches) setNavigation(false); }
+function updateNavigationButton() {
+  const mobile = matchMedia('(max-width:760px)').matches;
+  const open = mobile ? $('rail').classList.contains('open') : !document.querySelector('.app').classList.contains('sidebar-collapsed');
+  $('mobile-menu').setAttribute('aria-label', mobile ? 'Open navigation' : open ? 'Collapse sidebar' : 'Expand sidebar');
+  $('mobile-menu').setAttribute('aria-expanded', String(open));
+  $('mobile-menu').title = mobile ? 'Open navigation' : open ? 'Collapse sidebar' : 'Expand sidebar';
+}
+function setupNavigation() {
+  try { document.querySelector('.app').classList.toggle('sidebar-collapsed', localStorage.getItem('ai-board-sidebar') !== 'expanded'); } catch {}
+  const reset = () => {
+    $('rail').classList.remove('open'); $('rail').inert = matchMedia('(max-width:760px)').matches;
+    document.querySelector('.content').inert = false; $('rail').removeAttribute('role'); $('rail').removeAttribute('aria-modal'); updateNavigationButton();
+  };
+  matchMedia('(max-width:760px)').addEventListener('change', reset); reset();
+}
+$('link-form').addEventListener('submit', event => { event.preventDefault(); void saveLink($('pull-url').value.trim()); });
 $('auto-link').addEventListener('click', () => void saveLink(null));
 $('cancel').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => {
-  const { task, trigger } = editing;
-  (trigger.isConnected ? trigger : document.querySelector(`.link-button[data-id="${CSS.escape(task.id)}"]`))?.focus();
-});
-projectFilter.addEventListener('change', renderTasks);
-todayFilter.addEventListener('change', renderTasks);
+dialog.addEventListener('close', () => { if (editing?.trigger.isConnected) editing.trigger.focus(); else if (detailDialog.open) $('detail-link-pr')?.focus(); });
+$('search').addEventListener('input', () => renderTasks());
+$('instance-filter').addEventListener('change', () => renderTasks());
+todayFilter.addEventListener('change', () => renderTasks());
 $('load-more').addEventListener('click', async () => {
-  const button = $('load-more');
-  button.disabled = true;
-  button.textContent = 'Loading…';
-  try {
-    await request('/api/history/more', { method: 'POST' });
-    todayFilter.checked = false;
-    await load();
-    renderTasks();
-  } catch (error) {
-    $('action-error').textContent = error.message || 'Could not load older chats.';
-    $('action-error').hidden = false;
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Load more';
-  }
+  const button = $('load-more'); button.disabled = true; button.textContent = 'Loading…';
+  try { await request('/api/history/more', { method: 'POST' }); todayFilter.checked = false; await load(); renderTasks(); showError('action-error'); }
+  catch (error) { showError('action-error', error.message || 'Could not load older chats.'); }
+  finally { button.disabled = false; button.innerHTML = `${icon('clock')}Load more history`; }
 });
 $('refresh').addEventListener('click', async () => {
   $('refresh').disabled = true;
-  try {
-    await request('/api/refresh', { method: 'POST' });
-    await load();
-  } catch {
-    $('sync-status').textContent = 'Could not start sync';
-    $('refresh').disabled = false;
+  try { await request('/api/refresh', { method: 'POST' }); await load(); }
+  catch { $('sync-status').textContent = 'Could not start sync'; $('refresh').disabled = false; }
+});
+document.addEventListener('click', event => {
+  const target = event.target.closest('button'); if (!target) return;
+  if (target.dataset.close) { $(target.dataset.close).close(); return; }
+  if (target.dataset.detail) { openDetail(target.dataset.detail); return; }
+  if (target.dataset.project) { chooseProject(target.dataset.project); return; }
+  if (target.hasAttribute('data-new')) { todoUI.open(); return; }
+  if (target.dataset.lane) { mobileLane = target.dataset.lane; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); return; }
+  if (target.dataset.detailTab) { detailTab = target.dataset.detailTab; renderDetail(); $(`${detailTab}-tab`).focus(); return; }
+  if (target.dataset.todoAction) { const todo = board.todos.find(t => t.id === target.dataset.id); if (todo) void actTodo(todo, target.dataset.todoAction); return; }
+  switch (target.id) {
+    case 'all-projects': chooseProject(); break;
+    case 'nav-attention': selectedProject = ''; attentionOnly = true; renderTasks(); closeNavigation(); break;
+    case 'attention-filter': attentionOnly = !attentionOnly; renderTasks(); break;
+    case 'board-view-button': view = 'board'; renderTasks(); break;
+    case 'list-view-button': view = 'list'; renderTasks(); break;
+    case 'mobile-menu': setNavigation(matchMedia('(max-width:760px)').matches ? !$('rail').classList.contains('open') : document.querySelector('.app').classList.contains('sidebar-collapsed')); break;
+    case 'appearance-shortcut': setNavigation(true); $('theme').focus(); break;
+    case 'nav-backdrop': closeNavigation(); $('mobile-menu').focus(); break;
+    case 'detail-link-pr': openEditor(selected.task, target); break;
+    case 'detail-older': void loadDetail(true); break;
+    case 'detail-retry': case 'detail-refresh': void loadDetail(false, true); break;
+    case 'toast-action': { const action = undo; $('toast').hidden = true; if (action) action(); break; }
   }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('rail').classList.contains('open')) { closeNavigation(); $('mobile-menu').focus(); return; }
+  if (event.key === 'Tab' && $('rail').classList.contains('open')) {
+    const controls = [...$('rail').querySelectorAll('a,button,select')].filter(el => el.getClientRects().length);
+    if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1).focus(); }
+    else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0].focus(); }
+    return;
+  }
+  const lane = event.target.closest('[data-lane]'); const tab = event.target.closest('[data-detail-tab]');
+  if ((lane || tab) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    event.preventDefault();
+    if (lane) { const lanes = Object.keys(laneNames); mobileLane = lanes[(lanes.indexOf(mobileLane) + (event.key === 'ArrowRight' ? 1 : 2)) % lanes.length]; renderTasks(); document.querySelector(`[data-lane="${mobileLane}"]`).focus(); }
+    else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
+    return;
+  }
+  if (event.defaultPrevented || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (event.key === '/') { event.preventDefault(); $('search').focus(); }
+  else if (event.key.toLowerCase() === 'n' && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
 const settings = $('settings-dialog');
 function instanceRow(instance) {
@@ -327,6 +486,7 @@ $('settings').addEventListener('click', () => {
   if (!board) return;
   $('settings-error').hidden = true;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
+  closeNavigation();
   settings.showModal();
 });
 $('add-instance').addEventListener('click', () => {
@@ -360,5 +520,15 @@ $('settings-form').addEventListener('submit', async event => {
     submit.disabled = false;
   }
 });
-const todoUI = setupTodos(request, load);
+const todoUI = setupTodos(request, load, () => {
+  selectedProject = ''; attentionOnly = false; mobileLane = 'todo'; $('search').value = ''; $('instance-filter').value = ''; toast('Task saved to Todo.');
+});
+const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard: applyBoard,
+  onError: () => { $('sync-status').textContent = 'Board disconnected'; $('refresh').disabled = false; } });
+initializeTheme($('theme'));
+setupNavigation();
+$('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+$('board-date').dateTime = new Date().toISOString().slice(0, 10);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
+renderTasks();
 void load();

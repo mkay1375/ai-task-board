@@ -7,6 +7,9 @@ import { hostClient } from './bridge.mjs';
 import { loadTodos } from './todos.mjs';
 import { createBoard } from './board.mjs';
 import { parsePullUrl } from './github.mjs';
+import { watchCodexHomes } from './local-changes.mjs';
+import { watchFile } from './watch-file.mjs';
+import { createBoardStream } from './board-stream.mjs';
 
 function numericSetting(name, fallback, min, max) {
   const value = Number(process.env[name] ?? fallback);
@@ -29,9 +32,10 @@ await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
 const instances = await loadInstances(join(dirname(stateFile), 'instances.json'));
 const host = hostClient(join(dirname(stateFile), 'connector'));
 const board = await createBoard(stateFile, days, instances, host, { todayFirst: true });
+let publish = () => {};
 const todos = await loadTodos(join(dirname(stateFile), 'todos.json'), instances, host, () => {
-  void board.refresh().then(() => board.refresh());
-});
+  void board.refreshLocal();
+}, () => publish());
 function snapshot() {
   const state = board.snapshot();
   const imported = new Set(state.tasks.map(task => task.id));
@@ -40,12 +44,26 @@ function snapshot() {
       ...todo, openUrl: todo.threadId ? instances.link(todo.instanceId, todo.threadId) : null,
     })) };
 }
+const events = createBoardStream(snapshot);
+publish = events.publish;
+board.subscribe(publish);
+const localChanges = watchCodexHomes(() => { void board.refreshLocal(); });
+function updateWatches() {
+  localChanges.update(instances.all().filter(instance => instance.enabled && !instance.viaHost && !instance.store)
+    .map(instance => instance.home));
+}
+updateWatches();
+// Host notifications cross the Docker boundary as a tiny atomic file. The
+// short fallback catches missed bind-mount notifications without copying stores.
+watchFile(join(dirname(stateFile), 'connector', 'changes.json'), () => { void board.refreshLocal(); }, { pollMs: 50 });
 const files = {
   '/': ['index.html', 'text/html'],
   '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
   '/task-actions.js': ['task-actions.js', 'text/javascript'],
   '/todos.js': ['todos.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
+  '/board-model.js': ['board-model.js', 'text/javascript'],
+  '/board-feed.js': ['board-feed.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
   '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
   '/open-codex': ['open-codex.html', 'text/html'],
@@ -94,14 +112,18 @@ const server = createServer(async (req, res) => {
   }
 
   try {
+    if (method === 'GET' && path === '/api/events') {
+      return events.connect(req, res);
+    }
     if (method === 'GET' && path === '/api/board') {
       return json(res, 200, snapshot());
     }
     if (method === 'POST' && path === '/api/instances') {
       const values = await readJson(req, 1024 * 1024);
       if (!await instances.save(values)) return json(res, 400, { error: 'Enter a name and absolute host paths for each added instance.' });
-      const refresh = board.refresh;
-      void refresh().then(() => refresh(true));
+      updateWatches();
+      publish();
+      void board.refresh(true);
       return json(res, 200, { instances: instances.publicList() });
     }
     if (method === 'POST' && path === '/api/open-codex') {
@@ -138,6 +160,11 @@ const server = createServer(async (req, res) => {
       const id = await todos.create(await readJson(req, 262144));
       return id ? json(res, 201, { id }) : json(res, 400, { error: 'Enter a task title, prompt, project folder, and enabled Codex instance.' });
     }
+    const todoDetail = method === 'GET' && path?.match(/^\/api\/todos\/([a-f0-9-]+)$/);
+    if (todoDetail) {
+      const saved = todos.get(todoDetail[1]);
+      return saved ? json(res, 200, saved) : json(res, 404, { error: 'Task was not found.' });
+    }
     const todo = method === 'POST' && path?.match(/^\/api\/todos\/([a-f0-9-]+)\/(send|remove)$/);
     if (todo) {
       const action = todo[2] === 'send' ? todos.send : todos.remove;
@@ -147,7 +174,7 @@ const server = createServer(async (req, res) => {
     const completion = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/done$/);
     if (completion) {
       const { done } = await readJson(req, 128) || {};
-      if (typeof done !== 'boolean') return json(res, 400, { error: 'Provide the chat’s Done state.' });
+      if (typeof done !== 'boolean') return json(res, 400, { error: 'Provide the chat’s resolved state.' });
       if (!await board.markDone(completion[1], done)) return json(res, 404, { error: 'Chat was not found.' });
       return json(res, 200, snapshot());
     }
@@ -198,4 +225,6 @@ server.listen(port, listenHost, () => {
   console.log(`AI Task Board is running at http://127.0.0.1:${port}`);
   void board.refresh();
 });
-setInterval(() => { void board.refresh(); }, pollSeconds * 1000).unref();
+setInterval(() => { void board.refreshGithub(); }, pollSeconds * 1000).unref();
+// Local recovery is independent of the slower GitHub schedule.
+setInterval(() => { void board.refreshLocal(); }, 1000).unref();

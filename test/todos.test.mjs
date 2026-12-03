@@ -9,6 +9,20 @@ import { hostClient } from '../bridge.mjs';
 import { loadInstances } from '../instances.mjs';
 import { loadTodos } from '../todos.mjs';
 
+test('reads a Todo prompt on demand without adding prompts or skills to board snapshots', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'board-todo-detail-'));
+  try {
+    const todos = await loadTodos(join(root, 'todos.json'), { get: () => ({ enabled: true }) }, () => {}, () => {});
+    const id = await todos.create({ title: 'Review', prompt: 'Review this project.', cwd: root, instanceId: 'local', skills: ['/skill/SKILL.md'] });
+    assert.equal(todos.get(id).prompt, 'Review this project.');
+    assert.equal(todos.list()[0].prompt, undefined);
+    assert.equal(todos.list()[0].skills, undefined);
+    todos.get(id).skills.push('/other/SKILL.md');
+    assert.deepEqual(todos.get(id).skills, ['/skill/SKILL.md']);
+    assert.equal(todos.get('missing'), null);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('persists additional profiles and dispatches a Todo with a native skill input', async () => {
   const root = await mkdtemp(join(tmpdir(), 'board-todo-'));
   const directory = join(root, 'connector');

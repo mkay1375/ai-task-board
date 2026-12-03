@@ -184,6 +184,15 @@ export async function openThreadStore({ id, store: storePath, home, socket, viaH
     const { openCodexStore } = await import('./codex-store.mjs');
     return openCodexStore(storePath);
   }
+  // Native reads avoid starting an App Server for every local status update.
+  if (home && !socket) {
+    try {
+      const { openCodexStore } = await import('./codex-store.mjs');
+      return openCodexStore(home, { live: true });
+    } catch {
+      // Older installations can still expose their threads through the CLI.
+    }
+  }
   const codex = await connectCodex(home, socket ?? null);
   return {
     threads: since => recentThreads(codex, since),

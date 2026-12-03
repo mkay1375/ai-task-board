@@ -1,3 +1,5 @@
+import { initializeTheme } from './task-actions.js';
+initializeTheme();
 const status = document.getElementById('launch-status');
 const retry = document.getElementById('launch-retry');
 const url = new URLSearchParams(location.hash.slice(1)).get('chat');

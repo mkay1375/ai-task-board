@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { writeJson } from './bridge.mjs';
 
-export async function loadTodos(file, instances, host, onSent) {
+export async function loadTodos(file, instances, host, onSent, onChange = () => {}) {
   let records = new Map();
   let writes = Promise.resolve();
   try {
@@ -19,6 +19,7 @@ export async function loadTodos(file, instances, host, onSent) {
       const result = change(next);
       await writeJson(file, [...next.values()]);
       records = next;
+      onChange();
       return result;
     });
     writes = operation.catch(() => {});
@@ -47,6 +48,10 @@ export async function loadTodos(file, instances, host, onSent) {
   }
 
   return {
+    get(id) {
+      const todo = records.get(id);
+      return todo ? { ...todo, skills: [...(todo.skills || [])] } : null;
+    },
     list() {
       return [...records.values()].map(({ prompt, skills, ...todo }) => todo);
     },

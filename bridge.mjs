@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { watchFile } from './watch-file.mjs';
 
 export async function writeJson(file, value) {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -16,6 +16,8 @@ export function hostClient(directory) {
     const response = join(directory, `${id}.response`);
     const expires = Date.now() + 45000;
     await mkdir(directory, { recursive: true, mode: 0o700 });
+    let wake;
+    const stop = watchFile(response, () => wake?.(), { pollMs: 25 });
     try {
       await writeJson(request, { method, args, expires });
       while (Date.now() < expires) {
@@ -26,10 +28,16 @@ export function hostClient(directory) {
         } catch (error) {
           if (error.code !== 'ENOENT') throw error;
         }
-        await delay(250);
+        // Native notifications usually wake this immediately. A short wait
+        // covers a notification arriving between the read and registering wake.
+        await new Promise(resolve => {
+          const timer = setTimeout(() => { wake = null; resolve(); }, 25);
+          wake = () => { clearTimeout(timer); wake = null; resolve(); };
+        });
       }
       throw new Error('The local Codex connector did not respond. Check the target chat before sending again.');
     } finally {
+      stop();
       await Promise.all([request, response].map(file => rm(file, { force: true })));
     }
   };

@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBoard } from '../board.mjs';
+import { parsePullUrl } from '../github.mjs';
+import { boardEntries } from '../public/board-model.js';
+
+const pullUrl = 'https://github.com/acme/widget/pull/1';
+function row(name = 'Original', status = 'Codex running', linked = true) {
+  return { thread: { id: 'chat', name, cwd: '/widget', createdAt: Math.floor(Date.now() / 1000) - 60,
+    updatedAt: Math.floor(Date.now() / 1000) }, activity: { status },
+  attachments: linked ? [{ payload: { url: pullUrl } }] : [], messages: [] };
+}
+async function fixture(t, host, ids = ['test']) {
+  const directory = await mkdtemp(join(tmpdir(), 'board-sync-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const entries = ids.map(id => ({ id, name: id, enabled: true, viaHost: true }));
+  const instances = { all: () => entries, publicList: () => entries,
+    get: id => entries.find(instance => instance.id === id), link: () => null };
+  return { board: await createBoard(join(directory, 'tasks.json'), 14, instances, host), directory };
+}
+async function mockGithub(t, directory, handler) {
+  const previous = process.env.AI_BOARD_GITHUB_TOKEN_FILE;
+  const token = join(directory, 'token');
+  await writeFile(token, 'test-token');
+  process.env.AI_BOARD_GITHUB_TOKEN_FILE = token;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_BOARD_GITHUB_TOKEN_FILE;
+    else process.env.AI_BOARD_GITHUB_TOKEN_FILE = previous;
+  });
+  t.mock.method(globalThis, 'fetch', handler);
+}
+
+test('a board with all profiles paused still completes its initial sync', async t => {
+  const { board } = await fixture(t, () => assert.fail('Paused profiles must not be queried'), []);
+  await board.refresh();
+  assert.ok(Number.isFinite(Date.parse(board.snapshot().lastSync)));
+  assert.equal(board.snapshot().refreshing, false);
+  assert.deepEqual(board.snapshot().tasks, []);
+  assert.deepEqual(board.snapshot().sources, { codex: null, github: null });
+});
+
+test('publishes local updates while GitHub is blocked and preserves them when it finishes', { timeout: 5000 }, async t => {
+  let current = row();
+  const { board, directory } = await fixture(t, async () => [current]);
+  const started = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  await mockGithub(t, directory, () => { started.resolve(); return response.promise; });
+  const full = board.refresh();
+  try {
+    await started.promise;
+    assert.equal(board.snapshot().tasks[0].codexStatus, 'Codex running');
+    assert.equal(board.snapshot().refreshing, false);
+    assert.equal(board.snapshot().githubRefreshing, true);
+    current = row('New title', 'Last turn completed');
+    await board.refreshLocal();
+    assert.equal(board.snapshot().tasks[0].title, 'New title');
+    assert.equal(board.snapshot().tasks[0].codexStatus, 'Last turn completed');
+  } finally {
+    response.resolve(new Response(JSON.stringify({ state: 'open', title: 'The PR' })));
+    await full;
+  }
+  const task = board.snapshot().tasks[0];
+  assert.equal(task.title, 'New title');
+  assert.equal(task.codexStatus, 'Last turn completed');
+  assert.equal(task.pullState, 'open');
+});
+
+test('a late GitHub result cannot replace a manual PR link or Resolved state', { timeout: 5000 }, async t => {
+  const { board, directory } = await fixture(t, async () => [row()]);
+  const started = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  await mockGithub(t, directory, url => {
+    if (String(url).endsWith('/pulls/1')) { started.resolve(); return response.promise; }
+    return Promise.resolve(new Response(JSON.stringify({ state: 'open', title: 'Manual PR' })));
+  });
+  await board.refreshLocal();
+  const github = board.refreshGithub();
+  try {
+    await started.promise;
+    await board.link('test-chat', parsePullUrl('https://github.com/acme/widget/pull/2'));
+    await board.markDone('test-chat', true);
+  } finally {
+    response.resolve(new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
+    await github;
+  }
+  assert.equal(board.snapshot().tasks[0].pull.number, 2);
+  assert.equal(board.snapshot().tasks[0].pullState, 'open');
+  assert.equal(board.snapshot().tasks[0].manualDone, true);
+});
+
+test('a change during a local read queues another read', { timeout: 5000 }, async t => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let calls = 0;
+  const { board } = await fixture(t, async () => {
+    if (++calls === 1) { entered.resolve(); await release.promise; return [row('Old', undefined, false)]; }
+    return [row('Latest', undefined, false)];
+  });
+  const first = board.refreshLocal();
+  await entered.promise;
+  const second = board.refreshLocal();
+  release.resolve();
+  await Promise.all([first, second]);
+  assert.equal(calls, 2);
+  assert.equal(board.snapshot().tasks[0].title, 'Latest');
+});
+
+test('resumed manually completed chats return to Open and stay there after the turn finishes', async t => {
+  let current = row('Original', 'Last turn completed', false);
+  const { board } = await fixture(t, async () => [current]);
+  await board.refreshLocal();
+  await board.markDone('test-chat', true);
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+
+  // A new turn can start within the same timestamp second.
+  current = { ...current, activity: { status: 'Codex running' } };
+  await board.refreshLocal();
+  assert.equal(board.snapshot().tasks[0].manualDone, false);
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
+  current = { ...current, activity: { status: 'Last turn completed' } };
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
+  await board.markDone('test-chat', true);
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+});
+
+test('merged tasks can be reopened manually or by activity missed between syncs', async t => {
+  let current = row('Original', 'Last turn completed');
+  const host = async () => [current];
+  const { board, directory } = await fixture(t, host);
+  await mockGithub(t, directory, async () => new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
+  await board.refresh();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+  await board.markDone('test-chat', false);
+  await board.refresh();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
+  await board.markDone('test-chat', true);
+  current = { ...current, thread: { ...current.thread, updatedAt: current.thread.updatedAt + 1 } };
+  await board.refresh();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
+  assert.equal(board.snapshot().tasks[0].pullState, 'merged');
+  const instances = { all: () => [{ id: 'test', enabled: true, viaHost: true }],
+    publicList: () => [], get: () => ({ enabled: true }), link: () => null };
+  const restored = await createBoard(join(directory, 'tasks.json'), 14, instances, host);
+  await restored.refresh();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  await restored.markDone('test-chat', true);
+  await restored.refresh();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+});
+
+test('a manual completion during a local read wins over automatic reopening', async t => {
+  let current = row('Original', 'Last turn completed', false);
+  let blocked = false;
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { board } = await fixture(t, async () => {
+    if (blocked) { entered.resolve(); await release.promise; }
+    return [current];
+  });
+  await board.refreshLocal();
+  await board.markDone('test-chat', true);
+  current = { ...current, activity: { status: 'Codex running' } };
+  blocked = true;
+  const sync = board.refreshLocal();
+  await entered.promise;
+  await board.markDone('test-chat', true);
+  release.resolve();
+  await sync;
+  await board.refreshLocal();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
+});
+
+test('a stalled profile does not block subsequent updates from a healthy profile', { timeout: 5000 }, async t => {
+  const release = Promise.withResolvers();
+  let name = 'First';
+  const { board } = await fixture(t, async (_method, { instanceId }) => {
+    if (instanceId === 'slow') await release.promise;
+    return [row(name, undefined, false)];
+  }, ['fast', 'slow']);
+  function published(title) {
+    return new Promise(resolve => {
+      const stop = board.subscribe(() => {
+        if (board.snapshot().tasks.some(task => task.id === 'fast-chat' && task.title === title)) {
+          stop(); resolve();
+        }
+      });
+    });
+  }
+  const firstPublication = published('First');
+  const first = board.refreshLocal();
+  let second;
+  try {
+    await firstPublication;
+    // Let the healthy profile's in-flight operation finish before the next change.
+    await new Promise(resolve => setImmediate(resolve));
+    name = 'Second';
+    const secondPublication = published('Second');
+    second = board.refreshLocal();
+    await secondPublication;
+  } finally {
+    release.resolve();
+    await Promise.all([first, second]);
+  }
+});

@@ -4,6 +4,9 @@ import { openThreadStore } from './codex.mjs';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from './github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
+const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus'];
+const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 async function inBatches(items, action) {
   for (let index = 0; index < items.length; index += 8) {
@@ -33,10 +36,16 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     start.setDate(start.getDate() - loadedDays);
     return Math.floor(start.getTime() / 1000);
   }
-  let refreshing = null;
+  let githubRefreshing = null;
+  let githubAgain = false;
+  const localRuns = new Map();
+  const localErrors = new Map();
   let lastSync = null;
-  let sources = {};
+  let sources = { codex: null, github: null };
   let writes = Promise.resolve();
+  const listeners = new Set();
+  const emit = () => { for (const listener of listeners) listener(); };
+  const reportedPulls = new Map();
   const nextDiscovery = new Map();
   const repoCache = new Map();
   const defaultBranches = new Map();
@@ -47,11 +56,14 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     const operation = writes.then(async () => {
       const updated = new Map(tasks);
       change(updated);
+      const serialized = JSON.stringify([...updated.values()]);
+      if (serialized === JSON.stringify([...tasks.values()])) return;
       await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
       const tmp = `${stateFile}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify([...updated.values()]), { mode: 0o600 });
+      await writeFile(tmp, serialized, { mode: 0o600 });
       await rename(tmp, stateFile);
       tasks = updated;
+      emit();
     });
     writes = operation.catch(() => {});
     return operation;
@@ -114,19 +126,60 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     }
   }
 
-  async function synchronize() {
-    const updated = new Map([...tasks].map(([id, task]) => [id, { ...task }]));
-    const status = { codex: null, github: null };
-    const reportedPulls = new Map();
+  async function synchronizeLocal(instance) {
+    try {
+      const before = new Map([...tasks].filter(([, task]) => task.instanceId === instance.id));
+      const updated = new Map([...before].map(([id, task]) => [id, { ...task }]));
+      await getThreads(instance, updated, reportedPulls);
+      // Commit each instance as soon as it is ready, without waiting for another
+      // instance or a GitHub request. Merge only the fields this reader owns.
+      await commit(current => {
+        for (const [id, task] of updated) {
+          if (task.instanceId !== instance.id) continue;
+          const previous = before.get(id);
+          const latest = current.get(id);
+          if (!latest) { current.set(id, task); continue; }
+          const merged = { ...latest };
+          for (const key of localFields) merged[key] = task[key];
+          const active = /in progress|Codex running|Waiting for (approval|input)/;
+          const resumed = task.updatedAt > previous?.updatedAt ||
+            (active.test(task.codexStatus || '') && task.codexStatus !== previous?.codexStatus);
+          // A manual action made during this read takes precedence over auto-reopening.
+          if (previous && resumed && (latest.manualDone || latest.pullState === 'merged') &&
+              (latest.revision || 0) === (previous.revision || 0)) {
+            merged.manualDone = false;
+            merged.reopened = true;
+          }
+          if ((latest.revision || 0) === (previous?.revision || 0) && equal(latest.pull, previous?.pull)) {
+            for (const key of ['pull', 'linkSource', 'match']) {
+              if (!equal(task[key], previous?.[key])) merged[key] = task[key];
+            }
+          }
+          current.set(id, merged);
+        }
+      });
+      lastSync = new Date().toISOString();
+      localErrors.delete(instance.id);
+    } catch (error) {
+      localErrors.set(instance.id, error);
+      console.error(`Codex sync (${instance.id}):`, error.message);
+    }
+    updateLocalErrors();
+    delete sources.board;
+  }
+
+  function updateLocalErrors() {
+    const failed = instances.all().filter(instance => instance.enabled && localErrors.has(instance.id));
+    sources = { ...sources, codex: failed.length
+      ? `Could not sync ${failed.map(instance => instance.name).join(', ')}.` : null };
+  }
+
+  async function synchronizeGithub() {
+    const before = new Map(tasks);
+    const updated = new Map([...before].map(([id, task]) => [id, { ...task }]));
+    const reported = new Map(reportedPulls);
+    const status = { github: null };
     const enabled = instances.all().filter(instance => instance.enabled);
-    const results = await Promise.allSettled(enabled.map(instance => getThreads(instance, updated, reportedPulls)));
-    const unavailable = enabled.filter((instance, index) => {
-      const result = results[index];
-      if (result.status === 'fulfilled') return false;
-      console.error(`Codex sync (${instance.id}):`, result.reason.message);
-      return true;
-    });
-    if (unavailable.length) status.codex = `Could not sync ${unavailable.map(instance => instance.name).join(', ')}.`;
     const enabledIds = new Set(enabled.map(instance => instance.id));
     const visible = [...updated.values()].filter(task => enabledIds.has(task.instanceId) && task.updatedAt >= historySince());
 
@@ -146,14 +199,14 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       try {
         let result;
         if (!task.pull && Date.now() >= (nextDiscovery.get(task.id) || 0) &&
-            (!status.codex || task.repo)) {
+            (!sources.codex || task.repo)) {
           const recent = Date.now() - task.updatedAt * 1000 < 20 * 60 * 1000;
           nextDiscovery.set(task.id, Date.now() + (recent ? 60000 : refreshDiscoveryMs));
-          const reported = reportedPulls.get(task.id);
-          if (reported) {
-            const candidate = await readPull(reported);
+          const mentioned = reported.get(task.id);
+          if (mentioned) {
+            const candidate = await readPull(mentioned);
             if (candidate.state === 'open' || Date.parse(candidate.closed_at) >= task.createdAt * 1000) {
-              task.pull = reported;
+              task.pull = mentioned;
               task.linkSource = 'chat';
               result = candidate;
             }
@@ -200,33 +253,78 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     await commit(current => {
       for (const [id, task] of updated) {
         const latest = current.get(id);
-        if ((latest?.revision || 0) === (task.revision || 0)) current.set(id, task);
+        const previous = before.get(id);
+        if (!latest || (latest.revision || 0) !== (previous.revision || 0) || !equal(latest.pull, previous.pull)) continue;
+        const merged = { ...latest };
+        for (const key of githubFields) {
+          if (!equal(task[key], previous[key])) merged[key] = task[key];
+        }
+        current.set(id, merged);
       }
     });
-    lastSync = new Date().toISOString();
-    sources = status;
+    sources = { ...sources, ...status };
   }
 
-  function refresh(discoverNow = false) {
-    if (discoverNow && !refreshing) nextDiscovery.clear();
-    refreshing ||= synchronize().catch(error => {
-      console.error('Board sync:', error.message);
-      sources = { ...sources, board: 'Sync failed. Check the terminal running the board.' };
-    }).finally(() => { refreshing = null; });
-    return refreshing;
+  function refreshLocal() {
+    updateLocalErrors();
+    const enabled = instances.all().filter(instance => instance.enabled);
+    if (!enabled.length) {
+      lastSync = new Date().toISOString();
+      emit();
+      return Promise.resolve();
+    }
+    return Promise.all(enabled.map(instance => {
+      const active = localRuns.get(instance.id);
+      if (active) { active.again = true; return active.promise; }
+      const run = { again: false };
+      localRuns.set(instance.id, run);
+      run.promise = (async () => {
+        do {
+          run.again = false;
+          await synchronizeLocal(instance);
+        } while (run.again);
+      })().catch(error => {
+        console.error('Local sync:', error.message);
+        sources = { ...sources, board: 'Sync failed. Check the terminal running the board.' };
+      }).finally(() => { localRuns.delete(instance.id); emit(); });
+      return run.promise;
+    }));
+  }
+
+  function refreshGithub(discoverNow = false) {
+    if (discoverNow) githubAgain = true;
+    githubRefreshing ||= (async () => {
+      do {
+        if (githubAgain) nextDiscovery.clear();
+        githubAgain = false;
+        await synchronizeGithub();
+      } while (githubAgain);
+    })().catch(error => {
+      console.error('GitHub sync:', error.message);
+      sources = { ...sources, github: 'GitHub sync failed. Last confirmed PR states are shown.' };
+    }).finally(() => { githubRefreshing = null; emit(); });
+    return githubRefreshing;
+  }
+
+  async function refresh(discoverNow = false) {
+    await refreshLocal();
+    await refreshGithub(discoverNow);
   }
 
   return {
     refresh,
+    refreshLocal,
+    refreshGithub,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     async loadMore() {
-      if (refreshing) await refreshing;
+      await Promise.all([...localRuns.values()].map(run => run.promise));
       loadedDays = Math.min(365, loadedDays + 7);
       await refresh();
     },
     snapshot() {
       return {
         historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
-        lastSync, refreshing: Boolean(refreshing), sources,
+        lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
         instances: instances.publicList(),
         tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && task.updatedAt >= historySince())
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
@@ -253,7 +351,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
       await commit(current => {
         const task = current.get(id);
-        current.set(id, { ...task, manualDone: done, revision: (task.revision || 0) + 1 });
+        current.set(id, { ...task, manualDone: done, reopened: !done, revision: (task.revision || 0) + 1 });
       });
       return true;
     },
@@ -272,7 +370,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       });
       nextDiscovery.delete(id);
       if (!pull) {
-        if (refreshing) await refreshing;
+        await Promise.all([...localRuns.values()].map(run => run.promise));
         void refresh();
       }
       return true;

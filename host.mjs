@@ -7,11 +7,27 @@ import { writeJson } from './bridge.mjs';
 import { connectCodex } from './codex.mjs';
 import { openCodexStore } from './codex-store.mjs';
 import { loadInstances } from './instances.mjs';
+import { randomUUID } from 'node:crypto';
+import { watchCodexHomes } from './local-changes.mjs';
+import { watchFile } from './watch-file.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
 const configuration = join(dirname(directory), 'instances.json');
 await mkdir(directory, { recursive: true, mode: 0o700 });
+const localChanges = watchCodexHomes(() => {
+  void writeJson(join(directory, 'changes.json'), { revision: randomUUID(), changedAt: Date.now() })
+    .catch(error => console.error('Connector change notification:', error.message));
+});
+let reloading = Promise.resolve();
+function reloadWatches() {
+  reloading = reloading.then(async () => {
+    const instances = await loadInstances(configuration);
+    localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
+  }).catch(error => console.error('Connector source watcher:', error.message));
+}
+watchFile(configuration, reloadWatches);
+reloadWatches();
 
 async function listSkills(client, cwd) {
   const page = await client.call('skills/list', { cwds: [cwd] });
@@ -253,8 +269,11 @@ async function scan() {
   }
 }
 
+let scanning = false;
 function scanRequests() {
-  void scan().catch(error => console.error(error.message));
+  if (scanning) return;
+  scanning = true;
+  void scan().catch(error => console.error(error.message)).finally(() => { scanning = false; });
 }
 
 try {
@@ -264,5 +283,5 @@ try {
 } catch (error) {
   console.error('Connector file watcher:', error.message);
 }
-setInterval(scanRequests, 3000);
+setInterval(scanRequests, 50);
 scanRequests();
