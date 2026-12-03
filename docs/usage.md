@@ -1,0 +1,43 @@
+# User guide
+
+A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. It moves to **Resolved** when GitHub reports that its linked PR was merged. A PR that closes without merging stays in **Open**. Completed answers that take less than two minutes get a 30-second progress bar before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**.
+
+## Creating and opening tasks
+
+Use **Add task** to choose a project from the selected Codex instance, then **Save task** to keep a Todo or **Send to Codex** to save and dispatch it immediately. Choose a model to see its supported reasoning levels, or leave **Codex default** and **Model default** to use the instance’s settings. Model choices load from the selected instance. Saved Todos retain these choices for later dispatch. Leave the title blank to generate it with AI using that instance, or enter your own title. Type `$` in the prompt to see enabled skills for that project. Select a suggestion with the arrow keys and Enter, or click it to insert and attach it. Sending starts a new chat, which moves to Open when it syncs. The connector uses the selected profile’s Codex permissions. For interactive requests such as approvals, open the chat in Codex. Opening a task never interrupts its turn. Dispatch uses a shared App Server connection so the desktop and board can access the same running chat. Completed turns release the connector subscription automatically.
+
+**Open Terminal** on a task card, list row, or in task details opens macOS Terminal in that task’s saved working directory, including its worktree. The folder must still exist on the Mac. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` once active dispatches have finished. No URL-handler update is needed for this action.
+
+Click a project name in a board lane, the selected project heading, or task details to start a new Codex chat in that project's folder. Links use the same profile-specific launcher as task links. Projects shared by multiple instances show a separate link for each destination. Sidebar project buttons continue to filter the board. After updating this feature, rerun `./scripts/install-mac-links.sh`, restart the board, and restart the Mac connector once it has no active dispatch requests.
+
+## Pull request matching
+
+The board checks for a GitHub PR attached to the chat, then looks for a unique PR URL in Codex’s latest final replies. Where the chat has a known GitHub repository, the reply URL must match that repository. The board can also match by a unique feature branch from Codex’s Git metadata. Use **Link PR** or **Change PR** to handle missing or ambiguous links. Your choice and the last confirmed state are saved under `.board/`.
+
+## Lanes and manual completion
+
+**On Hold** holds open tasks you want to revisit and appears only when it has visible tasks. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
+
+Each lane groups chats by project and sorts projects alphabetically. Within each project, cards are ordered by latest status change, newest first, within each status group. Use the sort selector to switch to creation date (newest first); your browser remembers the choice across reloads. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
+
+## Filters, views, and history
+
+**Today only** is on by default. It shows chats last updated today in your browser’s time zone, including chats in Resolved. Use **Load more** to fetch seven additional days of history and show older chats.
+
+The first sync loads chats active today, using Tehran time by default. Set `TZ` to change the server time zone. **Load more** expands the synced range by seven days, up to 365 days. Saved chat metadata and manual completion states remain available when older chats are loaded again. The Mac connector reads lifecycle events from the current chat history file to detect resumed turns when the history database still contains an earlier interrupted turn.
+
+The sidebar starts collapsed on desktop; use the menu button to expand it. Its state and your System, Light, or Dark appearance choice are saved in this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open a card for its prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
+
+## Renaming tasks
+
+Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
+
+## Automatic resolution
+
+Short-task timing uses the latest turn’s recorded start and final answer, including resumed chats. The countdown appears on cards, in List, and in task details. Its deadline and cancellation are saved on the server, so refreshing or closing the board does not reset them. Cancel applies to that answer; a later short answer can qualify again. New activity stops a pending countdown and reopens an automatically resolved task. Manual resolution and reopening stop the countdown too. **Undo** brings an automatically resolved task back to Open.
+
+Tasks taking exactly two minutes or longer, unfinished/failed/interrupted turns, and tasks without reliable timing stay in Open. Older completed tasks discovered during a sync are left alone. Local updates normally apply automatic resolution within one second after the countdown; unavailable or paused Codex sources wait until lifecycle state can be checked again. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` if you use the Mac connector, so it supplies turn timing.
+
+## Synchronization
+
+Local chat and status changes use native file notifications and are pushed to open boards immediately, aiming for about 200 ms after Codex writes the change locally. Direct runs read the live local store; Compose receives change notifications through the Mac connector. GitHub checks run separately and never hold up local status updates. Local stores are also checked every second as a recovery fallback, and browsers poll every three seconds if their event stream disconnects (every 30 seconds while connected). Missed native notifications can therefore take longer than the 200 ms target. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` to restart an installed connector with the new watchers.

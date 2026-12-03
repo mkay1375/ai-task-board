@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { watchFile } from './watch-file.mjs';
+import { watchFile } from '../sync/watch-file.mjs';
 
 export async function writeJson(file, value) {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;

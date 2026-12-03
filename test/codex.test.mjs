@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { WebSocketServer } from 'ws';
-import { connectCodex } from '../codex.mjs';
+import { connectCodex } from '../src/integrations/codex.mjs';
 
 test('shares the daemon socket, handles RPC errors and notifications, and rejects pending work on disconnect', async t => {
   // macOS limits Unix socket paths to 104 bytes; its per-user tmpdir is too long.

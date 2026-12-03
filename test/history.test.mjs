@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createBoard } from '../board.mjs';
+import { createBoard } from '../src/board/board.mjs';
 
 test('loads today first, expands by seven days, and preserves older saved tasks', async () => {
   const root = await mkdtemp(join(tmpdir(), 'board-history-'));

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { readPull } from '../github.mjs';
+import { readPull } from '../src/integrations/github.mjs';
 
 test('retries a transient GitHub error and preserves permission errors', async t => {
   const root = await mkdtemp(join(tmpdir(), 'board-github-'));

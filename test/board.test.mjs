@@ -3,9 +3,9 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { loadInstances } from '../instances.mjs';
-import { createBoard } from '../board.mjs';
-import { parsePullUrl } from '../github.mjs';
+import { loadInstances } from '../src/integrations/instances.mjs';
+import { createBoard } from '../src/board/board.mjs';
+import { parsePullUrl } from '../src/integrations/github.mjs';
 
 test('discovers chats and only moves a task to Resolved after a confirmed merge', async () => {
   const root = await mkdtemp(join(tmpdir(), 'task-board-test-'));

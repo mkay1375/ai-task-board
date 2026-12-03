@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createBoard } from '../board.mjs';
-import { parsePullUrl } from '../github.mjs';
+import { createBoard } from '../src/board/board.mjs';
+import { parsePullUrl } from '../src/integrations/github.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 const pullUrl = 'https://github.com/acme/widget/pull/1';

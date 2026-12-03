@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { writeJson } from './bridge.mjs';
+import { writeJson } from '../connector/bridge.mjs';
 
 export async function loadTodos(file, instances, host, onSent, onChange = () => {}) {
   let records = new Map();

@@ -1,6 +1,6 @@
 import { readdirSync, watch } from 'node:fs';
 import { join } from 'node:path';
-import { openCodexStore } from './codex-store.mjs';
+import { openCodexStore } from '../integrations/codex-store.mjs';
 import { fileVersion } from './watch-file.mjs';
 
 const databaseFile = /^(?:state|thread_history)_\d+\.sqlite(?:-wal)?$/;

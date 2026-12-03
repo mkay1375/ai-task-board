@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { openCodexStore } from '../codex-store.mjs';
+import { openCodexStore } from '../src/integrations/codex-store.mjs';
 
 test('reads new Codex chats and PR links written to the live SQLite WAL', () => {
   const directory = mkdtempSync(join(tmpdir(), 'task-board-codex-'));

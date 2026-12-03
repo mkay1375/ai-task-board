@@ -1,9 +1,9 @@
 import { basename, dirname } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { reconcileAutoResolve } from './auto-resolve.mjs';
-import { openThreadStore } from './codex.mjs';
-import { isDone, taskStatus } from './public/board-model.js';
-import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from './github.mjs';
+import { openThreadStore } from '../integrations/codex.mjs';
+import { isDone, taskStatus } from '../../public/board-model.js';
+import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
 const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn'];

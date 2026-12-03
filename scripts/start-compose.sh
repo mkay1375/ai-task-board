@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 if [ -z "${AI_BOARD_CODEX_HOME:-}" ]; then
   AI_BOARD_CODEX_HOME="${AI_BOARD_CODEX_PERSONAL_HOME:-$HOME/.codex}"
 fi

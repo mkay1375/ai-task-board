@@ -7,10 +7,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import test from 'node:test';
-import { hostClient } from '../bridge.mjs';
-import { loadInstances } from '../instances.mjs';
-import { loadTodos } from '../todos.mjs';
-import { codexControlSocket } from '../codex.mjs';
+import { hostClient } from '../src/connector/bridge.mjs';
+import { loadInstances } from '../src/integrations/instances.mjs';
+import { loadTodos } from '../src/board/todos.mjs';
+import { codexControlSocket } from '../src/integrations/codex.mjs';
 
 test('reads a Todo prompt on demand without adding prompts or skills to board snapshots', async () => {
   const root = await mkdtemp(join(tmpdir(), 'board-todo-detail-'));
@@ -100,7 +100,7 @@ test('persists additional profiles and dispatches a Todo with a native skill inp
     const instance = reloaded.publicList().find(item => item.name === 'Three');
     assert.match(reloaded.link(instance.id, 'example'), /^ai-task-board:/);
 
-    helper = spawn(process.execPath, [new URL('../host.mjs', import.meta.url).pathname, directory], {
+    helper = spawn(process.execPath, [new URL('../src/connector/host.mjs', import.meta.url).pathname, directory], {
       env: { ...process.env, AI_BOARD_CODEX_BIN: '/must-not-launch-a-private-server' },
       stdio: ['ignore', 'ignore', 'inherit'],
     });

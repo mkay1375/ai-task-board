@@ -2,12 +2,12 @@ import { watch } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { writeJson } from './bridge.mjs';
-import { connectCodex, codexControlSocket } from './codex.mjs';
-import { openCodexStore } from './codex-store.mjs';
-import { loadInstances } from './instances.mjs';
+import { connectCodex, codexControlSocket } from '../integrations/codex.mjs';
+import { openCodexStore } from '../integrations/codex-store.mjs';
+import { loadInstances } from '../integrations/instances.mjs';
 import { randomUUID } from 'node:crypto';
-import { watchCodexHomes } from './local-changes.mjs';
-import { watchFile } from './watch-file.mjs';
+import { watchCodexHomes } from '../sync/local-changes.mjs';
+import { watchFile } from '../sync/watch-file.mjs';
 import { openChat, openTerminal } from './desktop-link.mjs';
 
 const directory = process.argv[2];

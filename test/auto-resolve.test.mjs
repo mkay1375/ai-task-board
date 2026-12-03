@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createBoard } from '../board.mjs';
+import { createBoard } from '../src/board/board.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 async function fixture(t) {

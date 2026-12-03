@@ -1,14 +1,14 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-AI Task Board is a local web application for Codex chats and GitHub pull requests. Backend ES modules live at the repository root: `server.mjs` serves HTTP endpoints, `board.mjs` manages task state, and modules such as `codex-store.mjs`, `github.mjs`, and `host.mjs` handle integrations. Browser JavaScript, HTML, CSS, and the favicon live in `public/`. Automated tests live in `test/`. Design prototypes and screenshots belong in `demos/`. macOS connector and URL-handler installation scripts sit alongside `deep-link.swift` at the root. Runtime state lives in ignored `.board/` files.
+AI Task Board is a local web application for Codex chats and GitHub pull requests. Backend ES modules live in `src/`: `server.mjs` is the HTTP entry point, `board/` manages task state and lifecycle, `integrations/` handles Codex and GitHub, `connector/` contains the Mac connector and Swift URL handler, and `sync/` contains file watchers. Browser assets live in `public/`; tests in `test/`; setup scripts in `scripts/`; user and developer documentation in `docs/`. Runtime state lives in ignored `.board/` files. Demos are local-only in ignored `demos/` and must not be committed.
 
 ## Build, Test, and Development Commands
 - `npm ci`: install the locked dependencies.
-- `npm start`: run the server directly at `http://127.0.0.1:4177`; requires Node.js 22+ and the `codex` and `gh` commands.
+- `npm start`: run the server directly at `http://127.0.0.1:4177`; use Node.js 24 LTS with the `codex` and `gh` commands.
 - `npm test`: run the complete suite through Node's built-in test runner.
 - `node --test test/board.test.mjs`: run a focused test file.
-- `./start-compose.sh --wait`: build and start the Docker Compose deployment; see `README.md` for macOS setup.
+- `./scripts/start-compose.sh --wait`: build and start the Docker Compose deployment; see `README.md` for macOS setup.
 - `docker compose down`: stop the Compose services.
 
 There is no separate frontend build step or configured lint/format script.
@@ -29,5 +29,5 @@ Keep tokens, chat data, and local configuration out of commits. Preserve localho
 - Capture screenshots and demos from isolated synthetic fixtures. Do not use the live board, real chats, task titles, prompts, account details, or private project names.
 - Use fictitious names and generic paths such as `/workspace/demo-project`. Keep personal usernames, email addresses, home directories, credentials, and profile paths out of shared images and documentation.
 - Review every image visually before committing it; check extracted text and image metadata when available. Keep any personal captures in ignored local storage, never in tracked screenshot directories.
-- Do not commit `.board/`, `.env` files, or local Compose overrides. Use a GitHub noreply email for commits.
+- Do not commit `demos/`, demo-only helpers, `.board/`, `.env` files, or local Compose overrides. Use a GitHub noreply email for commits.
 - If personal material has already been committed, flag it and, when authorized, remove every affected historical version as well as replacing the current file. Verify that replacement assets contain only synthetic data.

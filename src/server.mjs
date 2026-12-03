@@ -2,14 +2,14 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadInstances } from './instances.mjs';
-import { hostClient } from './bridge.mjs';
-import { loadTodos } from './todos.mjs';
-import { createBoard } from './board.mjs';
-import { parsePullUrl } from './github.mjs';
-import { watchCodexHomes } from './local-changes.mjs';
-import { watchFile } from './watch-file.mjs';
-import { createBoardStream } from './board-stream.mjs';
+import { loadInstances } from './integrations/instances.mjs';
+import { hostClient } from './connector/bridge.mjs';
+import { loadTodos } from './board/todos.mjs';
+import { createBoard } from './board/board.mjs';
+import { parsePullUrl } from './integrations/github.mjs';
+import { watchCodexHomes } from './sync/local-changes.mjs';
+import { watchFile } from './sync/watch-file.mjs';
+import { createBoardStream } from './board/board-stream.mjs';
 
 function numericSetting(name, fallback, min, max) {
   const value = Number(process.env[name] ?? fallback);
@@ -27,7 +27,7 @@ const pollSeconds = numericSetting('AI_BOARD_POLL_SECONDS', 60, 10, 3600);
 const days = numericSetting('AI_BOARD_HISTORY_DAYS', 14, 1, 365);
 const stateFile = process.env.AI_BOARD_STATE
   ? resolve(process.env.AI_BOARD_STATE)
-  : fileURLToPath(new URL('./.board/tasks.json', import.meta.url));
+  : fileURLToPath(new URL('../.board/tasks.json', import.meta.url));
 await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
 const instances = await loadInstances(join(dirname(stateFile), 'instances.json'));
 const host = hostClient(join(dirname(stateFile), 'connector'));
@@ -267,7 +267,7 @@ const server = createServer(async (req, res) => {
       ? ['chat.html', 'text/html'] : Object.hasOwn(files, path) && files[path]);
     if (file) {
       const [name, type] = file;
-      const body = await readFile(new URL(`./public/${name}`, import.meta.url));
+      const body = await readFile(new URL(`../public/${name}`, import.meta.url));
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
       return res.end(body);
     }

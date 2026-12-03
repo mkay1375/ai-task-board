@@ -9,9 +9,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { watchCodexHomes } from '../local-changes.mjs';
-import { fileVersion, watchFile } from '../watch-file.mjs';
-import { writeJson } from '../bridge.mjs';
+import { watchCodexHomes } from '../src/sync/local-changes.mjs';
+import { fileVersion, watchFile } from '../src/sync/watch-file.mjs';
+import { writeJson } from '../src/connector/bridge.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -117,8 +117,8 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
           child.stdout.on('data', chunk => { logs += chunk; });
           child.stderr.on('data', chunk => { logs += chunk; });
         }
-        start('server.mjs');
-        if (connector) start('host.mjs', [join(stateDir, 'connector')]);
+        start('src/server.mjs');
+        if (connector) start('src/connector/host.mjs', [join(stateDir, 'connector')]);
         await until(() => logs.includes('AI Task Board is running'), `server startup: ${logs}`);
         const response = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: AbortSignal.timeout(15000) });
         assert.match(response.headers.get('content-type'), /text\/event-stream/);
@@ -171,7 +171,9 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
           }
         }
         t.diagnostic(`Local write → SSE delivery (ms): ${latencies.join(', ')}; max ${Math.max(...latencies)}`);
-        assert.equal((await fetch(`http://127.0.0.1:${port}/board-feed.js`)).status, 200);
+        for (const asset of ['/', '/board-feed.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
+          assert.equal((await fetch(`http://127.0.0.1:${port}${asset}`)).status, 200, asset);
+        }
         // A reconnect starts with the latest snapshot rather than replaying stale data.
         await reader.cancel();
         const reconnected = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: AbortSignal.timeout(3000) });

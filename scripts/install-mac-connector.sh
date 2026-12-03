@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 project=$(pwd -P)
 node=$(command -v node)
 desktop_codex=/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
@@ -22,7 +22,7 @@ mkdir -p "$HOME/Library/LaunchAgents"
 import { writeFileSync } from 'node:fs';
 const [agent, node, codex, project, path] = process.argv.slice(2);
 const string = value => '<string>' + value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') + '</string>';
-const values = [node, project + '/host.mjs', project + '/.board/connector'];
+const values = [node, project + '/src/connector/host.mjs', project + '/.board/connector'];
 writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>

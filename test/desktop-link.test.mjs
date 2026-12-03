@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openChat, openTerminal } from '../desktop-link.mjs';
-import { loadInstances } from '../instances.mjs';
+import { openChat, openTerminal } from '../src/connector/desktop-link.mjs';
+import { loadInstances } from '../src/integrations/instances.mjs';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
