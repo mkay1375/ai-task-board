@@ -40,7 +40,7 @@ function snapshot() {
   const state = board.snapshot();
   const imported = new Set(state.tasks.map(task => task.id));
   return { ...state, tasks: state.tasks.map(task => ({ ...task,
-    projectOpenUrl: instances.projectLink(task.instanceId, task.projectFolder || task.cwd),
+    projectOpenUrl: instances.projectLink(task.instanceId, task.mainProjectFolder || task.projectFolder || task.cwd),
   })), pollSeconds, todos: todos.list().filter(todo =>
     todo.status !== 'sent' || !imported.has(`${todo.instanceId}-${todo.threadId}`)).map(todo => ({
       ...todo, openUrl: todo.threadId ? instances.link(todo.instanceId, todo.threadId) : null,

@@ -4,7 +4,7 @@ import { createBoardFeed } from './board-feed.js';
 import { reconcileTaskList } from './reconcile-task-list.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, isDone, taskHighlight } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 
 const $ = id => document.getElementById(id);
@@ -74,9 +74,8 @@ function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
 }
 function projectLinksMarkup(projectEntries, name) {
-  const targets = [...new Map(projectEntries.filter(({ task }) => task.projectOpenUrl)
-    .map(({ task }) => [task.projectOpenUrl, task])).values()];
-  const names = targets.length ? targets.map(task => `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.projectFolder || task.cwd}`)}">${html(name)}${targets.length > 1 ? ` (${html(instanceName(task))})` : ''}</a>`).join(' · ') : `<span>${html(name)}</span>`;
+  const task = projectTarget(projectEntries);
+  const names = task?.projectOpenUrl ? `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.mainProjectFolder || task.projectFolder || task.cwd}`)}">${html(name)}</a>` : `<span>${html(name)}</span>`;
   return `${names}${projectRepositoryMarkup(projectEntries, name)}`;
 }
 function projectRepositoryMarkup(projectEntries, name) {
@@ -411,10 +410,11 @@ function renderTasks(force = false) {
   $('page-title').innerHTML = currentProject ? projectLinksMarkup(currentProject.entries, currentProject.name) : 'Task board';
   bindProjectLinks($('page-title'));
   $('breadcrumb').textContent = currentProject?.name || (attentionOnly ? 'Needs attention' : 'All tasks');
-  const folders = [...new Set(all.filter(e => projectKey(e.task) === selectedProject).map(e => e.task.projectFolder || e.task.cwd).filter(Boolean))];
-  $('project-folder').hidden = !selectedProject || !folders.length;
-  $('project-folder').textContent = folders.length === 1 ? folders[0] : `${folders.length} project folders`;
-  $('project-folder').title = folders.join('\n');
+  const target = projectTarget(currentProject?.entries || []);
+  const folder = target?.mainProjectFolder || target?.projectFolder || target?.cwd;
+  $('project-folder').hidden = !selectedProject || !folder;
+  $('project-folder').textContent = folder || '';
+  $('project-folder').title = folder || '';
   $('board-description').hidden = !$('project-folder').hidden;
   const showLater = visible.some(entry => entry.lane === 'later');
   $('lane-later').hidden = !showLater;

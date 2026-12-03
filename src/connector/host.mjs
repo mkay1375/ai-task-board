@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { watchCodexHomes } from '../sync/local-changes.mjs';
 import { watchFile } from '../sync/watch-file.mjs';
 import { openChat, openTerminal } from './desktop-link.mjs';
+import { mainProjectFolder } from '../integrations/project-folder.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
@@ -195,8 +196,17 @@ async function handle(method, args) {
     const store = openCodexStore(instance.home, { live: true });
     try {
       if (method === 'conversation') return store.conversation(args.threadId, args.cursor);
-      return Array.from(store.threads(args.since), thread => ({
-        thread, activity: store.activity(thread), attachments: store.attachments(thread.id),
+      const folders = new Map();
+      const threads = Array.from(store.threads(args.since));
+      const paths = [...new Set(threads.map(thread => thread.cwd))];
+      for (let index = 0; index < paths.length; index += 8) {
+        await Promise.all(paths.slice(index, index + 8).map(async cwd => {
+          folders.set(cwd, await mainProjectFolder(cwd));
+        }));
+      }
+      return threads.map(thread => ({
+        thread: { ...thread, mainProjectFolder: folders.get(thread.cwd) },
+        activity: store.activity(thread), attachments: store.attachments(thread.id),
         messages: [...store.finalMessages(thread.id)],
       }));
     } finally {

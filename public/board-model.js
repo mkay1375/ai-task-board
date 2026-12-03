@@ -11,6 +11,14 @@ export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 
+export function projectTarget(entries) {
+  return entries.map(({ task }) => task).filter(task => task.projectOpenUrl || task.mainProjectFolder || task.projectFolder || task.cwd)
+    .sort((a, b) => Number(Boolean(b.mainProjectFolder)) - Number(Boolean(a.mainProjectFolder))
+      || Number(Boolean(b.projectOpenUrl)) - Number(Boolean(a.projectOpenUrl))
+      || String(a.instanceId || '').localeCompare(String(b.instanceId || ''))
+      || String(a.projectOpenUrl || a.projectFolder || a.cwd || '').localeCompare(String(b.projectOpenUrl || b.projectFolder || b.cwd || '')))[0];
+}
+
 export function taskStatus(task) {
   if (task.autoResolve?.state === 'resolved') return { kind: 'complete', label: 'Auto-resolved', icon: 'check' };
   if (task.manualDone) return { kind: 'complete', label: 'Marked resolved', icon: 'check' };

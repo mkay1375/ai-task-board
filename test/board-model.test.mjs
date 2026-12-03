@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus } from '../public/board-model.js';
+
+test('selects one canonical main-folder link regardless of chat order or instance', () => {
+  const legacy = { instanceId: 'a', projectOpenUrl: 'codex://new?path=worktree' };
+  const main = { instanceId: 'demo', mainProjectFolder: '/workspace/demo-project',
+    projectOpenUrl: 'codex://new?path=%2Fworkspace%2Fdemo-project' };
+  const other = { ...main, instanceId: 'other' };
+  const entries = [legacy, other, main].map(task => ({ task }));
+  assert.equal(projectTarget(entries), main);
+  assert.equal(projectTarget(entries.toReversed()), main);
+  assert.equal(projectTarget([{ task: main }]), main);
+  assert.equal(projectTarget([{ task: {} }]), undefined);
+  const unavailable = { ...main, projectOpenUrl: null };
+  assert.equal(projectTarget([{ task: unavailable }]), unavailable);
+});
 
 test('project display names use spaces and familiar acronyms without changing identity', () => {
   assert.equal(projectName('ai-task-board'), 'AI Task Board');

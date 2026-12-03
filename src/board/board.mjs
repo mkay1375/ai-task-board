@@ -2,11 +2,12 @@ import { basename, dirname, join } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { autoResolveDelayMs, reconcileAutoResolve, reconcileMergedPull } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
+import { mainProjectFolder } from '../integrations/project-folder.mjs';
 import { isDone, taskStatus } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
-const localFields = ['title', 'project', 'projectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn'];
+const localFields = ['title', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const statusKey = task => [task.codexStatus ?? null, task.pullState ?? null, taskStatus(task).label,
@@ -100,6 +101,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       const since = historySince();
       const threads = [];
       for await (const thread of codex.threads(since)) threads.push(thread);
+      const projectFolders = new Map();
       await inBatches(threads, async thread => {
         const id = `${instance.id}-${thread.id}`;
         const previous = updated.get(id);
@@ -109,11 +111,16 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         }
         const repo = remote ? repository(remote) : await repoCache.get(thread.cwd) || null;
         const activity = await codex.activity(thread);
+        if (!instance.store && !instance.viaHost && !projectFolders.has(thread.cwd)) {
+          projectFolders.set(thread.cwd, mainProjectFolder(thread.cwd));
+        }
+        const mainFolder = thread.mainProjectFolder || await projectFolders.get(thread.cwd) || null;
         const task = {
           ...previous, id, threadId: thread.id, instanceId: instance.id,
           title: (thread.name?.trim() || thread.preview?.trim() || 'Untitled Codex chat').slice(0, 240),
-          project: basename(thread.cwd || '') || 'Codex',
+          project: basename(mainFolder || thread.cwd || '') || 'Codex',
           projectFolder: thread.cwd || null,
+          mainProjectFolder: mainFolder,
           repo, branch: thread.gitInfo?.branch || null, createdAt: thread.createdAt,
           updatedAt: thread.updatedAt,
           codexStatus: activity.status,
