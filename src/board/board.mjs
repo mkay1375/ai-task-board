@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { autoResolveDelayMs, reconcileAutoResolve } from './auto-resolve.mjs';
+import { autoResolveDelayMs, reconcileAutoResolve, reconcileMergedPull } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
 import { isDone, taskStatus } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
@@ -20,13 +20,14 @@ async function inBatches(items, action) {
 
 export async function createBoard(stateFile, historyDays, instances, host, { todayFirst = false } = {}) {
   const settingsFile = join(dirname(stateFile), 'settings.json');
-  let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 };
+  let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000, shortTaskSeconds: 120 };
   const validAutoResolve = value => typeof value?.enabled === 'boolean' &&
-    Number.isInteger(value.delaySeconds) && value.delaySeconds >= 1 && value.delaySeconds <= 3600;
+    Number.isInteger(value.delaySeconds) && value.delaySeconds >= 1 && value.delaySeconds <= 3600 &&
+    (value.shortTaskSeconds === undefined || (Number.isInteger(value.shortTaskSeconds) && value.shortTaskSeconds >= 1 && value.shortTaskSeconds <= 86400));
   try {
     const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
     if (!validAutoResolve(saved.autoResolve)) throw new Error('Invalid auto-resolve settings.');
-    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds };
+    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds, shortTaskSeconds: saved.autoResolve.shortTaskSeconds ?? 120 };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -289,6 +290,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         for (const key of githubFields) {
           if (!equal(task[key], previous[key])) merged[key] = task[key];
         }
+        reconcileMergedPull(merged, latest, Date.now(), autoResolve);
         current.set(id, merged);
       }
     });
@@ -353,7 +355,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     },
     async saveAutoResolve(value) {
       if (!validAutoResolve(value)) return false;
-      const next = { enabled: value.enabled, delaySeconds: value.delaySeconds };
+      const next = { enabled: value.enabled, delaySeconds: value.delaySeconds, shortTaskSeconds: value.shortTaskSeconds ?? autoResolve.shortTaskSeconds };
       await commit(async current => {
         await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
         const tmp = `${settingsFile}.${process.pid}.tmp`;
@@ -363,7 +365,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         if (!next.enabled) {
           for (const [id, task] of current) {
             if (task.autoResolve?.state === 'pending') {
-              current.set(id, { ...task, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
+              current.set(id, { ...task, reopened: task.autoResolve.reason === 'merge' || task.reopened, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
             }
           }
         }
@@ -446,12 +448,14 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       const result = pull && await readPull(pull);
       await commit(current => {
         const task = current.get(id);
-        current.set(id, {
+        const linked = {
           ...task, pull, revision: (task.revision || 0) + 1,
           linkSource: pull ? 'manual' : null, match: null, githubError: false,
           pullState: result?.merged_at ? 'merged' : result?.state || null,
           mergedAt: result?.merged_at || null, pullTitle: result?.title || null,
-        });
+        };
+        reconcileMergedPull(linked, task, Date.now(), autoResolve);
+        current.set(id, linked);
       });
       nextDiscovery.delete(id);
       if (!pull) {

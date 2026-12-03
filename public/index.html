@@ -81,8 +81,10 @@
         <legend>Auto-resolve quick answers</legend>
         <label class="instance-toggle"><input id="auto-resolve-enabled" type="checkbox"> Enable auto-resolve</label>
         <label for="auto-resolve-delay">Countdown (seconds)</label>
-        <input id="auto-resolve-delay" type="number" min="1" max="3600" step="1" required value="10" aria-describedby="auto-resolve-help">
-        <p id="auto-resolve-help">Answers completed in under two minutes move to Resolved after this countdown. Delay changes apply to new countdowns. Turning this off cancels pending countdowns.</p>
+        <input id="auto-resolve-delay" type="number" min="1" max="3600" step="1" required value="30" aria-describedby="auto-resolve-help">
+        <label for="short-task-seconds">Short-task limit (seconds)</label>
+        <input id="short-task-seconds" type="number" min="1" max="86400" step="1" required value="120" aria-describedby="auto-resolve-help">
+        <p id="auto-resolve-help">Answers completed in less than this limit and merged PRs move to Resolved after the countdown. Delay changes apply to new countdowns. Turning this off cancels pending countdowns.</p>
       </fieldset>
       <h3>Codex instances</h3>
       <p>Choose which instances to sync.</p>

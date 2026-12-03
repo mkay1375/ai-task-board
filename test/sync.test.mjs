@@ -137,6 +137,11 @@ test('merged tasks can be reopened manually or by activity missed between syncs'
   const { board, directory } = await fixture(t, host);
   await mockGithub(t, directory, async () => new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
   await board.refresh();
+  assert.equal(boardEntries(board.snapshot())[0].lane, 'open');
+  assert.equal(board.snapshot().tasks[0].autoResolve.reason, 'merge');
+  const deadline = board.snapshot().tasks[0].autoResolve.deadline;
+  t.mock.method(Date, 'now', () => deadline);
+  await board.refreshLocal();
   assert.equal(boardEntries(board.snapshot())[0].lane, 'resolved');
   await board.markDone('test-chat', false);
   await board.refresh();
@@ -366,4 +371,26 @@ test('PR transitions and automatic resolution update the status-change time', as
   await board.refreshGithub();
   assert.equal(task().pullState, 'merged');
   assert.equal(task().statusChangedAt, now / 1000);
+});
+
+test('merged-PR countdown survives sync and restart; cancellation keeps it open', async t => {
+  const current = row('Merge countdown', 'Last turn completed');
+  const host = async () => [current];
+  const { board, directory } = await fixture(t, host);
+  await mockGithub(t, directory, async () => new Response(JSON.stringify({ state: 'closed', merged_at: new Date().toISOString() })));
+  await board.refresh();
+  const auto = board.snapshot().tasks[0].autoResolve;
+  assert.equal(auto.reason, 'merge');
+  assert.equal(auto.delayMs, 30000);
+  await board.refresh();
+  assert.equal(board.snapshot().tasks[0].autoResolve.deadline, auto.deadline);
+  const instances = { all: () => [{ id: 'test', enabled: true, viaHost: true }],
+    publicList: () => [], get: () => ({ enabled: true }), link: () => null };
+  const restored = await createBoard(join(directory, 'tasks.json'), 14, instances, host);
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  assert.equal(await restored.cancelAutoResolve('test-chat', auto.turnId), true);
+  t.mock.method(Date, 'now', () => auto.deadline + 1);
+  await restored.refresh();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  assert.equal(restored.snapshot().tasks[0].autoResolve.state, 'cancelled');
 });

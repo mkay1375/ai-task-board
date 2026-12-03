@@ -190,7 +190,7 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         delete unauthorized.headers.Origin;
         assert.equal((await fetch(settingsUrl, unauthorized)).status, 403);
         assert.equal((await fetch(settingsUrl, settingsRequest({ enabled: true, delaySeconds: 0 }))).status, 400);
-        const settings = { enabled: false, delaySeconds: 45 };
+        const settings = { enabled: false, delaySeconds: 45, shortTaskSeconds: 90 };
         const saved = await fetch(settingsUrl, settingsRequest(settings));
         assert.equal(saved.status, 200);
         assert.deepEqual((await saved.json()).autoResolve, settings);

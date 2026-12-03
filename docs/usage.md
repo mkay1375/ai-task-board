@@ -1,6 +1,6 @@
 # User guide
 
-A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. It moves to **Resolved** when GitHub reports that its linked PR was merged. A PR that closes without merging stays in **Open**. Completed answers that take less than two minutes get a 10-second progress bar before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**. In **Board settings**, you can change the countdown (1–3600 seconds) or disable auto-resolve. Settings persist across restarts. Delay changes apply to new countdowns; disabling cancels pending countdowns.
+A local web board for Codex chats and GitHub pull requests. A chat appears in **Open** when the board discovers it. When GitHub confirms its linked PR was merged, it shows a cancellable countdown before moving to **Resolved**. A PR that closes without merging stays in **Open**. Completed answers that take less than two minutes get a 30-second progress bar by default before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**. In **Board settings**, you can change the countdown (1–3600 seconds), set the short-task limit (1–86400 seconds, default 120), or disable auto-resolve. Existing saved countdown preferences are preserved. Settings persist across restarts. Delay changes apply to new countdowns; disabling cancels pending countdowns.
 
 ## Creating and opening tasks
 
@@ -36,7 +36,7 @@ Open a task’s details and choose **Rename task** to change its title. Saved an
 
 Short-task timing uses the latest turn’s recorded start and final answer, including resumed chats. The countdown appears on cards, in List, and in task details. Its deadline and cancellation are saved on the server, so refreshing or closing the board does not reset them. Cancel applies to that answer; a later short answer can qualify again. New activity stops a pending countdown and reopens an automatically resolved task. Manual resolution and reopening stop the countdown too. **Undo** brings an automatically resolved task back to Open.
 
-Tasks taking exactly two minutes or longer, unfinished/failed/interrupted turns, and tasks without reliable timing stay in Open. Older completed tasks discovered during a sync are left alone. Local updates normally apply automatic resolution within one second after the countdown; unavailable or paused Codex sources wait until lifecycle state can be checked again. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` if you use the Mac connector, so it supplies turn timing.
+Tasks taking at least the configured short-task limit, unfinished/failed/interrupted turns, and tasks without reliable timing stay in Open. Older completed tasks discovered during a sync are left alone. Local updates normally apply automatic resolution within one second after the countdown; unavailable or paused Codex sources wait until lifecycle state can be checked again. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` if you use the Mac connector, so it supplies turn timing.
 
 ## Synchronization
 

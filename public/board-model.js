@@ -7,7 +7,7 @@ export function projectName(value = '') {
       : word[0].toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(' ');
 }
 
-export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && !task.reopened));
+export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && !task.reopened && task.autoResolve?.state !== 'pending'));
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 

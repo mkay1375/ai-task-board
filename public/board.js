@@ -114,7 +114,7 @@ function autoResolveMarkup(task) {
   const auto = task.autoResolve;
   if (auto?.state !== 'pending') return '';
   const delayMs = auto.delayMs || 30000; // Preserve countdowns saved before configurable delays.
-  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>Quick answer · moves to Resolved when the bar fills</p></div>`;
+  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>${auto.reason === 'merge' ? 'PR merged' : 'Quick answer'} · moves to Resolved when the bar fills</p></div>`;
 }
 function updateCountdowns() {
   document.querySelectorAll('[data-auto-deadline]').forEach(panel => {
@@ -844,6 +844,7 @@ $('settings').addEventListener('click', () => {
   $('settings-error').hidden = true;
   $('auto-resolve-enabled').checked = board.autoResolve.enabled;
   $('auto-resolve-delay').value = board.autoResolve.delaySeconds;
+  $('short-task-seconds').value = board.autoResolve.shortTaskSeconds;
   $('auto-resolve-delay').disabled = !board.autoResolve.enabled;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
   closeNavigation();
@@ -877,6 +878,7 @@ $('settings-form').addEventListener('submit', async event => {
     await request('/api/settings', post({ autoResolve: {
       enabled: $('auto-resolve-enabled').checked,
       delaySeconds: Number($('auto-resolve-delay').value),
+      shortTaskSeconds: Number($('short-task-seconds').value),
     } }));
     settings.close();
     await load();

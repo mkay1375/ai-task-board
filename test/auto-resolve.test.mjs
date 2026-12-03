@@ -37,13 +37,13 @@ async function fixture(t) {
   };
 }
 
-test('short completed turns resolve after a full 10 seconds, persist, and reopen without rearming', async t => {
+test('short completed turns resolve after a full 30 seconds, persist, and reopen without rearming', async t => {
   const f = await fixture(t);
   f.answer(119000);
   await f.board.refreshLocal();
   assert.equal(f.task().autoResolve.state, 'pending');
   const deadline = f.task().autoResolve.deadline;
-  f.advance(9999);
+  f.advance(29999);
   await f.board.refreshLocal();
   assert.equal(boardEntries(f.board.snapshot())[0].lane, 'open');
   assert.equal(f.task().autoResolve.deadline, deadline);
@@ -130,7 +130,7 @@ test('pending deadlines survive restart and complete without a browser', async t
   const restored = await f.create();
   await restored.refreshLocal();
   assert.equal(f.task(restored).autoResolve.deadline, deadline);
-  f.advance(6000);
+  f.advance(26000);
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
   // Cancel arriving at expiry still keeps this answer in Open.
@@ -203,16 +203,16 @@ test('Later persists, cancels countdowns, and remains deferred through new turns
 
 test('configured countdown persists and applies to new turns without resetting existing deadlines', async t => {
   const f = await fixture(t);
-  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 10 });
+  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 30, shortTaskSeconds: 120 });
   assert.equal(await f.board.saveAutoResolve({ enabled: true, delaySeconds: 45 }), true);
   f.answer();
   await f.board.refreshLocal();
   const deadline = f.task().autoResolve.deadline;
   assert.equal(deadline - Date.now(), 45000);
   assert.equal(f.task().autoResolve.delayMs, 45000);
-  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5 });
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5, shortTaskSeconds: 120 });
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5, shortTaskSeconds: 120 });
   f.advance(10000);
   await restored.refreshLocal();
   assert.equal(f.task(restored).autoResolve.state, 'pending');
@@ -232,13 +232,13 @@ test('disabling cancels pending countdowns during an in-flight read and persists
   const release = Promise.withResolvers();
   f.hold(release);
   const sync = f.board.refreshLocal();
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25, shortTaskSeconds: 120 });
   assert.equal(f.task().autoResolve.state, 'cancelled');
   release.resolve();
   await sync;
   f.hold(null);
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25, shortTaskSeconds: 120 });
   f.advance(60000);
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
@@ -253,10 +253,26 @@ test('disabling cancels pending countdowns during an in-flight read and persists
 
 test('invalid settings do not change persisted preferences', async t => {
   const f = await fixture(t);
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15, shortTaskSeconds: 120 });
   for (const value of [null, {}, { enabled: 'yes', delaySeconds: 10 },
     ...[0, -1, 1.5, 3601, '10', null].map(delaySeconds => ({ enabled: true, delaySeconds }))]) {
     assert.equal(await f.board.saveAutoResolve(value), false);
   }
-  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15 });
+  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15, shortTaskSeconds: 120 });
+});
+
+test('short-task limit persists and applies strictly to new turns', async t => {
+  const f = await fixture(t);
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 30, shortTaskSeconds: 60 });
+  const restored = await f.create();
+  assert.equal(restored.snapshot().autoResolve.shortTaskSeconds, 60);
+  f.answer(60000);
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'skipped');
+  f.answer(59999, 'shorter');
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'pending');
+  for (const shortTaskSeconds of [0, -1, 1.5, 86401, '60', null]) {
+    assert.equal(await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, shortTaskSeconds }), false);
+  }
 });
