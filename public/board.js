@@ -1,3 +1,4 @@
+import { setupSidebarResize } from './sidebar-resize.js';
 import { createSyncStatus } from './sync-status.js';
 import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
@@ -695,11 +696,18 @@ async function loadDetail(older = false, refresh = false) {
   finally { state.loading = false; if (detailDialog.open && selected && entryKey(selected) === key) renderDetailContent(); }
 }
 function chooseProject(key = '') { selectedProject = key; attentionOnly = false; renderTasks(); closeNavigation(); }
+let navigationAnimationTimer;
 function setNavigation(open) {
   const mobile = matchMedia('(max-width:760px)').matches;
   if (!mobile) {
     const collapsed = !open;
-    document.querySelector('.app').classList.toggle('sidebar-collapsed', collapsed);
+    const app = document.querySelector('.app');
+    if (app.classList.contains('sidebar-collapsed') !== collapsed && !reducedMotion.matches) {
+      clearTimeout(navigationAnimationTimer);
+      app.classList.add('sidebar-animating');
+      navigationAnimationTimer = setTimeout(() => app.classList.remove('sidebar-animating'), 300);
+    }
+    app.classList.toggle('sidebar-collapsed', collapsed);
     try { localStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
   }
   $('rail').classList.toggle('open', mobile && open);
@@ -917,6 +925,7 @@ const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard:
   onError: () => syncStatus.error('Board disconnected') });
 initializeTheme($('theme'));
 setupNavigation();
+setupSidebarResize(document.querySelector('.app'), $('rail'), $('sidebar-resize'));
 $('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 $('board-date').dateTime = new Date().toISOString().slice(0, 10);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
