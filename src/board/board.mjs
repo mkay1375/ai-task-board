@@ -433,6 +433,14 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         store.close();
       }
     },
+    async setNote(id, note) {
+      if (typeof note !== 'string' || note.length > 4000 || !tasks.has(id)) return false;
+      await commit(current => {
+        const task = current.get(id);
+        current.set(id, { ...task, note: note.trim() });
+      });
+      return true;
+    },
     async rename(id, title) {
       if (typeof title !== 'string' || !title.trim() || title.length > 240) return false;
       if (!instances.get(tasks.get(id)?.instanceId)?.enabled) return false;

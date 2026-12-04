@@ -38,6 +38,8 @@ const todos = await loadTodos(join(dirname(stateFile), 'todos.json'), instances,
 }, () => publish());
 function snapshot() {
   const state = board.snapshot();
+  const savedTodos = todos.list();
+  state.tasks = state.tasks.map(task => ({ ...task, note: task.note ?? savedTodos.find(todo => `${todo.instanceId}-${todo.threadId}` === task.id)?.note ?? '' }));
   const imported = new Set(state.tasks.map(task => task.id));
   return { ...state, tasks: state.tasks.map(task => ({ ...task,
     projectOpenUrl: instances.projectLink(task.instanceId, task.mainProjectFolder || task.projectFolder || task.cwd),
@@ -66,6 +68,7 @@ const files = {
   '/todos.js': ['todos.js', 'text/javascript'],
   '/project-finder.js': ['project-finder.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
+  '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/sidebar-resize.js': ['sidebar-resize.js', 'text/javascript'],
   '/sync-status.js': ['sync-status.js', 'text/javascript'],
@@ -213,6 +216,14 @@ const server = createServer(async (req, res) => {
         return json(res, 502, { error: error.message.startsWith('The local Codex connector did not respond')
           ? 'The local Codex connector did not respond.' : error.message });
       }
+    }
+    const noting = method === 'POST' && path?.match(/^\/api\/(tasks|todos)\/([\w-]+)\/note$/);
+    if (noting) {
+      const { note } = await readJson(req, 20000) || {};
+      if (typeof note !== 'string' || note.length > 4000) return json(res, 400, { error: 'Notes must be text of at most 4000 characters.' });
+      const store = noting[1] === 'todos' ? todos : board;
+      if (!await store.setNote(noting[2], note)) return json(res, 404, { error: 'Task was not found.' });
+      return json(res, 200, snapshot());
     }
     const renaming = method === 'POST' && path?.match(/^\/api\/(tasks|todos)\/([\w-]+)\/rename$/);
     if (renaming) {

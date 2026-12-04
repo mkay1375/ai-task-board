@@ -80,7 +80,7 @@ export function filterEntries(entries, { project = '', instance = '', today = tr
     // Saved Todos have no activity timestamp and remain available on every day.
     && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
       && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
-    && (!query || [task.title, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
+    && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query)))
     .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order
       : sortTime(b.task) - sortTime(a.task)

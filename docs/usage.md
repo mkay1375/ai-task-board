@@ -47,3 +47,13 @@ Tasks taking at least the configured short-task limit, unfinished/failed/interru
 ## Synchronization
 
 Local chat and status changes use native file notifications and are pushed to open boards immediately, aiming for about 200 ms after Codex writes the change locally. Direct runs read the live local store; Compose receives change notifications through the Mac connector. GitHub checks run separately and never hold up local status updates. Local stores are also checked every second as a recovery fallback, and browsers poll every three seconds if their event stream disconnects (every 30 seconds while connected). Missed native notifications can therefore take longer than the 200 ms target. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` to restart an installed connector with the new watchers.
+
+### Task notes and titles
+
+Use the small pencil beside a task title to rename it in place. The tick saves
+and the cross cancels; Enter saves a title and Escape cancels an edit.
+Click **Add note** beneath a title, or click an existing note, to edit board
+context. Use the tick or Ctrl/Cmd+Enter to save a note. Clear its text and save
+to remove it. Longer notes have a three-line preview with **Show more**.
+Notes are saved locally with the board and follow a dispatched Todo into its
+chat. They are searchable and are kept separate from the prompt sent to Codex.

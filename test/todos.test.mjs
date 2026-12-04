@@ -197,3 +197,25 @@ test('renames saved Todos, persists the title, and dispatches it without changin
   } finally { finish.resolve(); await dispatched.promise; }
   assert.equal(restarted.get(id).title, 'Renamed task');
 });
+
+test('Todo notes persist and remain private during dispatch, including concurrent edits', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'board-notes-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'todos.json');
+  const instances = { get: () => ({ enabled: true }) };
+  const sent = Promise.withResolvers();
+  let payload;
+  const todos = await loadTodos(file, instances, async (_, value) => { payload = value; return sent.promise; }, () => {});
+  const id = await todos.create({ title: 'Review', prompt: 'Review the code.', cwd: root, instanceId: 'local', skills: [] });
+  assert.equal(await todos.setNote(id, 'A reminder'), true);
+  const restored = await loadTodos(file, instances, () => {}, () => {});
+  assert.equal(restored.list()[0].note, 'A reminder');
+  assert.equal(await todos.setNote(id, 'x'.repeat(4001)), false);
+  assert.equal(await todos.send(id), true);
+  assert.equal(payload.note, undefined);
+  await todos.setNote(id, 'Updated during dispatch');
+  sent.resolve({ threadId: 'demo-chat' });
+  for (let i = 0; i < 50 && todos.get(id).status === 'sending'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(todos.get(id).note, 'Updated during dispatch');
+  assert.equal(todos.get(id).status, 'sent');
+});

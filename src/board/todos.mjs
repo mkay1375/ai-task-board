@@ -37,13 +37,14 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
 
   async function dispatch(todo) {
     try {
-      const result = await host('send', { ...todo, taskId: todo.id });
-      await update(next => next.set(todo.id, { ...todo, threadId: result.threadId,
+      const { note, ...dispatchTask } = todo;
+      const result = await host('send', { ...dispatchTask, taskId: todo.id });
+      await update(next => next.set(todo.id, { ...next.get(todo.id), threadId: result.threadId,
         status: result.uncertain ? 'uncertain' : 'sent' }));
       onSent();
     } catch (error) {
       const status = /did not respond/i.test(error.message) ? 'uncertain' : 'draft';
-      await update(next => next.set(todo.id, { ...todo, status, error: error.message }));
+      await update(next => next.set(todo.id, { ...next.get(todo.id), status, error: error.message }));
     }
   }
 
@@ -80,6 +81,15 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
       if (reasoningEffort) todo.reasoningEffort = reasoningEffort;
       await update(next => next.set(todo.id, todo));
       return todo.id;
+    },
+    async setNote(id, note) {
+      if (typeof note !== 'string' || note.length > 4000) return false;
+      return update(next => {
+        const todo = next.get(id);
+        if (!todo) return false;
+        next.set(id, { ...todo, note: note.trim() });
+        return true;
+      });
     },
     async rename(id, title) {
       if (typeof title !== 'string' || !title.trim() || title.length > 240) return false;

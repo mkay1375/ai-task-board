@@ -397,3 +397,21 @@ test('merged-PR countdown survives sync and restart; cancellation keeps it open'
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
   assert.equal(restored.snapshot().tasks[0].autoResolve.state, 'cancelled');
 });
+
+test('board notes survive synchronization and restart without changing lifecycle', async t => {
+  const { board, directory } = await fixture(t, async () => [row('Original', 'Codex running', false)]);
+  await board.refreshLocal();
+  const task = board.snapshot().tasks[0];
+  assert.equal(await board.setNote(task.id, '  Review keyboard behavior  '), true);
+  await board.refreshLocal();
+  assert.equal(board.snapshot().tasks[0].note, 'Review keyboard behavior');
+  assert.equal(board.snapshot().tasks[0].statusChangedAt, task.statusChangedAt);
+  assert.equal(await board.setNote('missing', 'note'), false);
+  assert.equal(await board.setNote(task.id, 'x'.repeat(4001)), false);
+  const entries = [{ id: 'test', name: 'test', enabled: true, viaHost: true }];
+  const instances = { all: () => entries, publicList: () => entries, get: id => entries.find(i => i.id === id), link: () => null };
+  const restored = await createBoard(join(directory, 'tasks.json'), 14, instances, async () => []);
+  assert.equal(restored.snapshot().tasks[0].note, 'Review keyboard behavior');
+  assert.equal(await restored.setNote(task.id, ''), true);
+  assert.equal(restored.snapshot().tasks[0].note, '');
+});

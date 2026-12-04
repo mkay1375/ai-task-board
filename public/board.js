@@ -1,3 +1,4 @@
+import { editTaskField, isTaskEditing, cancelTaskEdit } from './inline-task-editor.js';
 import { setupProjectFinder } from './project-finder.js';
 import { setupSidebarResize } from './sidebar-resize.js';
 import { createSyncStatus } from './sync-status.js';
@@ -43,9 +44,8 @@ let mobileLane = 'open';
 let selected;
 let detailTab = 'prompt';
 let editing;
-let renaming;
-let renamePending = false;
-const renameDialog = $('rename-dialog');
+
+
 let renderedKey;
 let motionContext;
 const cardMotion = new Set();
@@ -58,6 +58,8 @@ const pendingTodos = new Set();
 const pendingTerminals = new Set();
 const pendingDone = new Set();
 const detailDialog = $('detail-dialog');
+detailDialog.addEventListener('cancel', event => { if (!cancelTaskEdit()) event.preventDefault(); });
+detailDialog.addEventListener('close', () => cancelTaskEdit());
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
@@ -197,7 +199,8 @@ function card(entry) {
   item.dataset.highlightKey = key;
   if (kind === 'todo' && task.threadId) item.dataset.motionAlias = `chat:${task.instanceId}-${task.threadId}`;
   const name = instanceName(task);
-  item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div><h3>${html(task.title)}</h3></button><div class="card-footer">${statusMarkup(status)}</div>`;
+  item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div></button><div class="card-title-row"><h3><button class="task-title-open" data-detail="${html(key)}">${html(task.title)}</button></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
+  item.querySelector('.card-title-row').after(noteControl(entry));
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
   actions.className = 'card-actions';
@@ -221,7 +224,7 @@ function card(entry) {
     rename.setAttribute('aria-label', `Rename task: ${task.title}`);
     rename.innerHTML = icon('rename');
     rename.addEventListener('click', () => openRename(entry, rename));
-    actions.append(rename);
+    item.querySelector('.card-title-row').append(rename);
   }
   if (task.pull) {
     const link = document.createElement('a');
@@ -397,6 +400,7 @@ function animateCardPositions(before) {
   }
 }
 function renderTasks(force = false) {
+  if (isTaskEditing()) return;
   const all = entries();
   const key = JSON.stringify([all, filters(), view, mobileLane, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
@@ -603,6 +607,7 @@ async function actTodo(todo, operation) {
   } finally { pendingTodos.delete(todo.id); renderTasks(); if (detailDialog.open) renderDetail(); }
 }
 function openDetail(key) {
+  if (isTaskEditing()) return;
   selected = entries().find(entry => entryKey(entry) === key);
   if (!selected) return;
   detailTab = 'prompt';
@@ -610,19 +615,37 @@ function openDetail(key) {
   detailDialog.showModal();
   void loadDetail();
 }
-function openRename({ task, kind }, trigger) {
-  renaming = { task, kind, trigger };
-  $('rename-title').value = task.title;
-  $('rename-hint').textContent = kind === 'chat' ? 'This name is saved on the board.' : 'This title will be used when sending the task to Codex.';
-  showError('rename-error');
-  renameDialog.showModal();
-  $('rename-title').focus(); $('rename-title').select();
+function startTaskEdit(entry, field, target, trigger) {
+  editTaskField({ entry, field, target, trigger, request, apply: applyBoard,
+    refresh: () => { renderTasks(true); if (detailDialog.open) renderDetail(); } });
+}
+function openRename(entry, trigger) {
+  const target = trigger.closest('.card-title-row, .detail-title-row').querySelector('h3, h2');
+  startTaskEdit(entry, 'title', target, trigger);
+}
+function noteControl(entry) {
+  const area = document.createElement('div'); area.className = 'task-note-area';
+  const note = document.createElement('button'); note.className = entry.task.note ? 'task-note' : 'task-note task-note-empty';
+  note.textContent = entry.task.note || 'Add note';
+  note.setAttribute('aria-label', `${entry.task.note ? 'Edit' : 'Add'} note: ${entry.task.title}`);
+  note.addEventListener('click', () => startTaskEdit(entry, 'note', note, note));
+  area.append(note);
+  if (entry.task.note) {
+    const more = document.createElement('button'); more.className = 'task-note-more'; more.textContent = 'Show more';
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => { const expanded = area.classList.toggle('expanded'); more.textContent = expanded ? 'Show less' : 'Show more'; more.setAttribute('aria-expanded', String(expanded)); });
+    area.append(more);
+    requestAnimationFrame(() => { more.hidden = note.scrollHeight <= note.clientHeight + 1; });
+  }
+  return area;
 }
 function renderDetail() {
+  if (isTaskEditing()) return;
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><h2 id="detail-title">${html(task.title)}</h2><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title">${html(task.title)}</h2></div><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
   const projectProperty = [...$('detail-body').querySelectorAll('.property')].find(property => property.firstElementChild.textContent === 'Project');
@@ -632,9 +655,9 @@ function renderDetail() {
   actions.append(terminalButton(selected, true));
   if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
     const rename = document.createElement('button');
-    rename.className = 'btn quiet'; rename.id = 'detail-rename'; rename.textContent = 'Rename task';
+    rename.className = 'icon-btn'; rename.id = 'detail-rename'; rename.innerHTML = icon('rename'); rename.title = 'Rename task'; rename.setAttribute('aria-label', 'Rename task');
     rename.addEventListener('click', () => openRename(selected, rename));
-    actions.append(rename);
+    $('detail-body').querySelector('.detail-title-row').append(rename);
   }
   if (kind === 'todo') {
     if (task.status !== 'sending') {
@@ -742,33 +765,6 @@ function setupNavigation() {
   };
   matchMedia('(max-width:760px)').addEventListener('change', reset); reset();
 }
-$('rename-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (renamePending || !renaming) return;
-  const title = $('rename-title').value.trim();
-  if (!title) { showError('rename-error', 'Enter a task title.'); $('rename-title').focus(); return; }
-  renamePending = true;
-  const buttons = [...$('rename-form').querySelectorAll('button')];
-  buttons.forEach(button => button.disabled = true);
-  showError('rename-error');
-  try {
-    const data = await request(`/api/${renaming.kind === 'todo' ? 'todos' : 'tasks'}/${encodeURIComponent(renaming.task.id)}/rename`, post({ title }));
-    applyBoard(data);
-    renameDialog.close();
-    toast('Task renamed.');
-  } catch (error) { showError('rename-error', error.message); }
-  finally { renamePending = false; buttons.forEach(button => button.disabled = false); }
-});
-$('rename-cancel').addEventListener('click', () => renameDialog.close());
-renameDialog.addEventListener('cancel', event => { if (renamePending) event.preventDefault(); });
-renameDialog.addEventListener('close', () => {
-  const previous = renaming;
-  renaming = null;
-  if (detailDialog.open) $('detail-rename')?.focus();
-  else if (previous?.trigger?.isConnected) previous.trigger.focus();
-  else if (previous) [...document.querySelectorAll('[data-rename]')]
-    .find(el => el.dataset.rename === `${previous.kind}:${previous.task.id}` && el.getClientRects().length)?.focus({ preventScroll: true });
-});
 $('link-form').addEventListener('submit', event => { event.preventDefault(); void saveLink($('pull-url').value.trim()); });
 $('auto-link').addEventListener('click', () => void saveLink(null));
 $('cancel').addEventListener('click', () => dialog.close());
@@ -793,7 +789,7 @@ $('refresh').addEventListener('click', async () => {
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('button'); if (!target) return;
-  if (target.dataset.close) { $(target.dataset.close).close(); return; }
+  if (target.dataset.close) { if (target.dataset.close === 'detail-dialog' && !cancelTaskEdit()) return; $(target.dataset.close).close(); return; }
   if (target.dataset.cancelAuto) { const task = board.tasks.find(t => t.id === target.dataset.cancelAuto); if (task) void cancelAutoResolve(task); return; }
   if (target.dataset.detail) { openDetail(target.dataset.detail); return; }
   if (target.dataset.project) { chooseProject(target.dataset.project); return; }
