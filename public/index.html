@@ -46,6 +46,7 @@
    <button class="nav-item active" id="all-projects" aria-label="All tasks" title="All tasks" aria-current="page"><svg class="icon"><use href="#i-board"/></svg>All tasks<span class="count" id="all-count">0</span></button>
    <button class="nav-item" id="nav-attention" aria-label="Needs attention" title="Needs attention"><svg class="icon"><use href="#i-attention"/></svg>Needs attention<span class="count" id="nav-attention-count">0</span></button>
   </nav>
+  <button class="nav-item go-to-project" id="go-to-project" aria-label="Go to project" title="Go to project (⌘K / Ctrl+K)"><svg class="icon"><use href="#i-search"/></svg><span>Go to project</span><kbd>⌘ K</kbd></button>
   <p class="section-label">Projects</p>
   <nav class="project-nav" id="project-nav" aria-label="Projects"></nav>
   <div class="rail-bottom">
@@ -76,6 +77,17 @@
   </main>
  </div>
 </div>
+  <dialog id="project-finder" aria-labelledby="project-finder-title" aria-describedby="project-finder-description">
+    <div class="dialog-head"><h2 id="project-finder-title">Go to project</h2><button class="icon-btn" id="close-project-finder" aria-label="Close project search"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="project-finder-body">
+      <p id="project-finder-description">All saved Codex projects, including those without tasks today.</p>
+      <label class="project-finder-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="project-query" aria-label="Search all saved projects" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="project-results" placeholder="Search by project name or folder…" autocomplete="off"></label>
+      <div class="project-finder-scope"><span id="project-count" role="status"></span><select id="project-instance" aria-label="Codex instance"><option value="">All instances</option></select><button class="btn" id="refresh-projects">Refresh</button></div>
+      <p id="project-status" role="status"></p>
+    </div>
+    <div id="project-results" role="listbox" aria-label="Saved Codex projects"></div>
+    <div class="project-finder-footer">↑ ↓ Select · Enter Open in Codex · Esc Close</div>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <h2 id="settings-title">Board settings</h2>

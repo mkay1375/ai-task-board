@@ -1,3 +1,4 @@
+import { setupProjectFinder } from './project-finder.js';
 import { setupSidebarResize } from './sidebar-resize.js';
 import { createSyncStatus } from './sync-status.js';
 import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
@@ -73,6 +74,7 @@ async function request(path, options) {
   if (!response.ok) throw new Error(body.error || 'The request could not be completed.');
   return body;
 }
+setupProjectFinder({ getInstances: () => board?.instances || [], request, bindOpen: bindCodexLink, onOpen: closeNavigation });
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const entryKey = entry => `${entry.kind}:${entry.task.id}`;
 const entries = () => boardEntries(board || {}).filter(entry => entry.kind !== 'todo');

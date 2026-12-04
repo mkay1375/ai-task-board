@@ -591,3 +591,26 @@ body { min-width:280px; }
 .column-collapsed .lane-header>.icon-btn{display:none}
 @media(max-width:760px){.mobile-lanes{display:none}.board>.lane{min-width:264px}.board>.column-collapsed{min-width:48px;flex-basis:48px}#column-layout-status{width:100%;margin-left:0}.board{gap:10px}}
 @media(prefers-reduced-motion:reduce){.board>.lane{transition:none}}
+
+.go-to-project{margin-top:18px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.go-to-project kbd{margin-left:auto;font-size:11px}
+#project-finder{width:min(692px,calc(100% - 24px))}
+.project-finder-body{padding:18px 24px 12px}
+.project-finder-body>p{font-size:13px;color:var(--muted);line-height:1.6}
+.project-finder-search{display:flex;align-items:center;gap:10px;border:1px solid var(--accent);border-radius:8px;margin:17px 0 14px;padding:0 12px;color:var(--muted)}
+.project-finder-search:focus-within{box-shadow:0 0 0 3px var(--tint)}
+.project-finder-search input{width:100%;min-width:0;border:0;background:none;padding:13px 0;outline:none}
+.project-finder-scope{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px;color:var(--muted)}
+.project-finder-scope select{margin-left:auto;font-size:12px;max-width:45%;min-height:34px}
+.project-finder-scope .btn{font-size:12px}
+#project-results{height:min(350px,45dvh);overflow:auto;padding:0 12px 12px}
+.saved-project{display:flex;align-items:center;gap:12px;padding:14px 12px;color:var(--ink);border:1px solid transparent;border-radius:8px}
+.saved-project:hover,.saved-project.selected{background:var(--tint);border-color:var(--line)}
+.saved-project-text{flex:1;min-width:0}
+.saved-project strong{display:block;font-size:14px;font-weight:600}
+.saved-project small{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
+.saved-project-instance{font-size:12px;color:var(--muted);max-width:25%;overflow-wrap:anywhere}
+.project-finder-empty{padding:40px 16px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+.project-finder-footer{padding:14px 24px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+@media(min-width:761px){.sidebar-collapsed .go-to-project span,.sidebar-collapsed .go-to-project kbd{display:none}}
+@media(max-width:500px){.project-finder-body{padding:16px}.saved-project{gap:9px;padding:12px 8px}.saved-project small,.saved-project-instance{font-size:11px}.project-finder-footer{font-size:11px;padding:13px 16px}}

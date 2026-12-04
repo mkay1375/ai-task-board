@@ -64,6 +64,7 @@ const files = {
   '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
   '/task-actions.js': ['task-actions.js', 'text/javascript'],
   '/todos.js': ['todos.js', 'text/javascript'],
+  '/project-finder.js': ['project-finder.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/sidebar-resize.js': ['sidebar-resize.js', 'text/javascript'],
@@ -155,7 +156,10 @@ const server = createServer(async (req, res) => {
       const instanceId = new URLSearchParams(req.url.split('?')[1]).get('instanceId');
       if (!instances.get(instanceId)?.enabled) return json(res, 400, { error: 'Choose an enabled Codex instance.' });
       try {
-        return json(res, 200, await host('projects', { instanceId }));
+        const projects = await host('projects', { instanceId });
+        return json(res, 200, projects.map(project => ({ ...project,
+          projectOpenUrl: instances.projectLink(instanceId, project.path),
+        })));
       } catch {
         return json(res, 502, { error: 'Could not load projects for this Codex instance.' });
       }
