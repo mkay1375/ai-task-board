@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCardClickPreference, taskClickActions } from '../public/card-click.js';
+
+function storage(value = null) {
+  return {
+    value,
+    getItem(key) { assert.equal(key, 'ai-board-card-click'); return this.value; },
+    setItem(key, next) { assert.equal(key, 'ai-board-card-click'); this.value = next; },
+  };
+}
+const linked = { kind: 'chat', task: { openUrl: 'codex://threads/demo-thread' } };
+
+test('card clicks default to Codex, restore the saved choice, and replace invalid stored values with the default', () => {
+  for (const value of [null, '', 'unknown', 'null', '{}']) {
+    assert.equal(createCardClickPreference(() => storage(value)).value, 'codex');
+  }
+  const saved = storage();
+  const preference = createCardClickPreference(() => saved);
+  preference.save('details');
+  assert.equal(preference.value, 'details');
+  assert.equal(createCardClickPreference(() => saved).value, 'details');
+  preference.save('codex');
+  assert.equal(createCardClickPreference(() => saved).value, 'codex');
+});
+
+test('the task icon provides the alternate action and tasks without linked chats always open details', () => {
+  assert.deepEqual(taskClickActions(linked, 'codex'), { primary: 'codex', alternate: 'details' });
+  assert.deepEqual(taskClickActions(linked, 'details'), { primary: 'details', alternate: 'codex' });
+  assert.deepEqual(taskClickActions(linked, 'unknown'), { primary: 'codex', alternate: 'details' });
+  for (const entry of [{ kind: 'chat', task: {} }, { kind: 'todo', task: {} }, { kind: 'todo', task: { openUrl: linked.task.openUrl } }]) {
+    for (const preference of ['details', 'codex']) {
+      assert.deepEqual(taskClickActions(entry, preference), { primary: 'details', alternate: null });
+    }
+  }
+});
+
+test('unavailable storage leaves Codex as the default and a failed save keeps the previous choice', () => {
+  const unavailable = createCardClickPreference(() => { throw new Error('Storage disabled'); });
+  assert.equal(unavailable.value, 'codex');
+  assert.throws(() => unavailable.save('details'), /Storage disabled/);
+  assert.equal(unavailable.value, 'codex');
+  const saved = storage('details');
+  const preference = createCardClickPreference(() => saved);
+  saved.setItem = () => { throw new Error('Quota exceeded'); };
+  assert.throws(() => preference.save('codex'), /Quota exceeded/);
+  assert.equal(preference.value, 'details');
+});
