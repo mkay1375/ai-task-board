@@ -127,6 +127,13 @@ const server = createServer(async (req, res) => {
     if (method === 'GET' && path === '/api/board') {
       return json(res, 200, snapshot());
     }
+    if (method === 'POST' && path === '/api/column-layout') {
+      const value = await readJson(req, 4096);
+      if (!await board.saveColumnLayout(value?.collapsedColumns)) {
+        return json(res, 400, { error: 'Choose valid board columns.' });
+      }
+      return json(res, 200, { columnLayout: board.snapshot().columnLayout });
+    }
     if (method === 'POST' && path === '/api/settings') {
       const value = await readJson(req, 4096);
       if (!await board.saveAutoResolve(value?.autoResolve)) {

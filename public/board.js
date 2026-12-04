@@ -62,7 +62,8 @@ const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
 const projectCollapsed = setupProjectCollapse($('board'));
-const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo));
+const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo), undefined,
+  columns => request('/api/column-layout', post({ collapsedColumns: columns })).then(data => data.columnLayout));
 try {
   const savedSort = localStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
@@ -504,6 +505,7 @@ function applyBoard(data) {
   const newlyResolved = data.tasks.filter(task => task.autoResolve?.state === 'resolved' &&
     board?.tasks.some(previous => previous.id === task.id && previous.autoResolve?.state === 'pending' &&
       previous.autoResolve.turnId === task.autoResolve.turnId));
+  columnCollapse.receive(data.columnLayout);
   board = data;
   serverOffset = Number.isFinite(data.serverNow) ? data.serverNow - Date.now() : 0;
   if (newlyResolved.length === 1) toast('Quick task automatically moved to Resolved.', () => void markDone(newlyResolved[0], false));

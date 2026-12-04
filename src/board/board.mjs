@@ -33,6 +33,16 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+  const layoutFile = join(dirname(stateFile), 'column-layout.json');
+  const validColumns = value => Array.isArray(value) && value.every(id => ['todo', 'open', 'later', 'resolved'].includes(id));
+  let columnLayout = null;
+  try {
+    const saved = JSON.parse(await readFile(layoutFile, 'utf8'));
+    if (!validColumns(saved.collapsedColumns) || !Number.isSafeInteger(saved.revision) || saved.revision < 1) throw new Error('Invalid column layout.');
+    columnLayout = saved;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   let tasks = new Map();
   try {
     const saved = JSON.parse(await readFile(stateFile, 'utf8'));
@@ -362,6 +372,20 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       loadedDays = Math.min(365, loadedDays + 7);
       await refresh();
     },
+    async saveColumnLayout(value) {
+      if (!validColumns(value)) return false;
+      const columns = [...new Set(value)];
+      await commit(async () => {
+        const next = { collapsedColumns: columns, revision: (columnLayout?.revision || 0) + 1 };
+        await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
+        const tmp = `${layoutFile}.${process.pid}.tmp`;
+        await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+        await rename(tmp, layoutFile);
+        columnLayout = next;
+      });
+      emit();
+      return true;
+    },
     async saveAutoResolve(value) {
       if (!validAutoResolve(value)) return false;
       const next = { enabled: value.enabled, delaySeconds: value.delaySeconds, shortTaskSeconds: value.shortTaskSeconds ?? autoResolve.shortTaskSeconds, maxUserMessages: value.maxUserMessages ?? autoResolve.maxUserMessages };
@@ -385,6 +409,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       return {
         serverNow: Date.now(), historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
+        columnLayout: columnLayout ? { ...columnLayout, collapsedColumns: [...columnLayout.collapsedColumns] } : null,
         instances: instances.publicList(), autoResolve: { ...autoResolve },
         tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && (task.later || task.updatedAt >= historySince()))
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({

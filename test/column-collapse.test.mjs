@@ -30,7 +30,7 @@ class Element {
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
 }
-function fixture(t, saved = null, unavailable = false) {
+function fixture(t, saved = null, unavailable = false, persist) {
   const originalDocument = globalThis.document;
   const originalMedia = globalThis.matchMedia;
   t.after(() => {
@@ -55,7 +55,7 @@ function fixture(t, saved = null, unavailable = false) {
   const controller = setupColumnCollapse(root, controls, (message, action) => { undo = action; }, () => {
     if (unavailable) throw new Error('Storage disabled');
     return { getItem: () => saved, setItem: (key, value) => { saved = value; } };
-  });
+  }, persist);
   return { root, controls, controller, saved: () => saved, undo: () => undo(),
     button: id => root.querySelector(`#lane-${id}`).querySelector('.column-toggle'),
     body: id => root.querySelector(`#lane-${id}-body`) };
@@ -97,4 +97,53 @@ test('invalid storage and storage failures leave columns usable', t => {
   assert.equal(f.body('resolved').hidden, false);
   f.button('open').click();
   assert.equal(f.body('open').hidden, true);
+});
+
+
+test('shared layout overrides browser cache and ignores old snapshots', t => {
+  const f = fixture(t, '[]', false, async () => ({ revision: 4 }));
+  f.controller.receive({ revision: 3, collapsedColumns: ['open'] });
+  assert.equal(f.body('open').hidden, true);
+  assert.equal(f.body('later').hidden, false);
+  f.controller.receive({ revision: 2, collapsedColumns: ['later'] });
+  assert.equal(f.body('open').hidden, true);
+});
+
+test('rapid layout saves are ordered; pushed snapshots cannot undo pending choices', async t => {
+  const requests = [];
+  const release = Promise.withResolvers();
+  const f = fixture(t, '[]', false, async columns => {
+    requests.push(columns);
+    if (requests.length === 1) await release.promise;
+    return { revision: requests.length + 1, collapsedColumns: columns };
+  });
+  f.controller.receive({ revision: 1, collapsedColumns: [] });
+  f.button('open').click();
+  f.button('later').click();
+  f.controller.receive({ revision: 2, collapsedColumns: ['open'] });
+  assert.equal(f.body('later').hidden, true);
+  release.resolve();
+  await f.controller.whenSaved();
+  assert.deepEqual(requests, [['open'], ['open', 'later']]);
+  assert.equal(f.body('later').hidden, true);
+  f.controller.receive({ revision: 4, collapsedColumns: [] });
+  assert.equal(f.body('later').hidden, false);
+});
+
+test('initial layout migration and failed saves report their actual status', async t => {
+  let fail = false;
+  const f = fixture(t, '[]', false, async columns => {
+    if (fail) throw new Error('Offline');
+    return { revision: 1, collapsedColumns: columns };
+  });
+  f.controller.receive(null);
+  await f.controller.whenSaved();
+  fail = true;
+  f.button('open').click();
+  await f.controller.whenSaved();
+  assert.match(f.controls.querySelector('[role="status"]').textContent, /Layout not saved/);
+  fail = false;
+  f.controls.querySelector('#expand-columns').click();
+  await f.controller.whenSaved();
+  assert.match(f.controls.querySelector('[role="status"]').textContent, /shared across devices/);
 });
