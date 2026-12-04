@@ -66,6 +66,7 @@ const files = {
   '/todos.js': ['todos.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
+  '/sync-status.js': ['sync-status.js', 'text/javascript'],
   '/board-feed.js': ['board-feed.js', 'text/javascript'],
   '/reconcile-task-list.js': ['reconcile-task-list.js', 'text/javascript'],
   '/project-collapse.js': ['project-collapse.js', 'text/javascript'],

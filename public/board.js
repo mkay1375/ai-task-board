@@ -1,3 +1,4 @@
+import { createSyncStatus } from './sync-status.js';
 import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
@@ -14,6 +15,12 @@ const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}
 const laneNames = { open: 'Open', later: 'On Hold', resolved: 'Resolved' };
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const times = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const syncStatus = createSyncStatus(({ text, busy }) => {
+  if ($('sync-status').textContent !== text) $('sync-status').textContent = text;
+  $('refresh').disabled = busy;
+  $('refresh').querySelector('svg').classList.toggle('spin', busy);
+  $('refresh').setAttribute('aria-busy', String(busy));
+}, date => times.format(new Date(date)));
 const markdown = markdownIt({ html: false, breaks: true, linkify: true });
 markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
 markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
@@ -74,9 +81,12 @@ function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
 }
 function projectLinksMarkup(projectEntries, name) {
+  return `<span>${html(name)}</span>${projectCodexMarkup(projectEntries, name)}${projectRepositoryMarkup(projectEntries, name)}`;
+}
+function projectCodexMarkup(projectEntries, name) {
   const task = projectTarget(projectEntries);
-  const names = task?.projectOpenUrl ? `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`Open ${name} in ${instanceName(task)} · ${task.mainProjectFolder || task.projectFolder || task.cwd}`)}">${html(name)}</a>` : `<span>${html(name)}</span>`;
-  return `${names}${projectRepositoryMarkup(projectEntries, name)}`;
+  if (!task?.projectOpenUrl) return '';
+  return `<a class="project-codex-link" data-project-open="${html(task.projectOpenUrl)}" target="_blank" rel="noopener noreferrer" title="${html(`New chat in ${name} · ${instanceName(task)} · ${task.mainProjectFolder || task.projectFolder || task.cwd}`)}" aria-label="${html(`Open ${name} in Codex for a new chat`)}">${icon('chatgpt')}</a>`;
 }
 function projectRepositoryMarkup(projectEntries, name) {
   const urls = [...new Set(projectEntries.map(({ task }) => task.repositoryUrl).filter(Boolean))];
@@ -405,7 +415,8 @@ function renderTasks(force = false) {
     $(id).classList.toggle('active', current);
     if (current) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
-  $('project-nav').innerHTML = groupProjects(all).map(project => `<div class="nav-item ${selectedProject === project.key ? 'active' : ''}"><button class="project-select" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span></button>${projectRepositoryMarkup(project.entries, project.name)}<span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></div>`).join('');
+  $('project-nav').innerHTML = groupProjects(all).map(project => `<div class="nav-item ${selectedProject === project.key ? 'active' : ''}"><button class="project-select" data-project="${html(project.key)}" title="${html(project.name)} (${html(project.key)})" aria-label="${html(project.name)}" ${selectedProject === project.key ? 'aria-current="page"' : ''}><span class="project-mark"></span><span class="project-name">${html(project.name)}</span></button>${projectCodexMarkup(project.entries, project.name)}${projectRepositoryMarkup(project.entries, project.name)}<span class="count">${sidebarEntries.filter(e => projectKey(e.task) === project.key).length}</span></div>`).join('');
+  bindProjectLinks($('project-nav'));
   const currentProject = groupProjects(all).find(p => p.key === selectedProject);
   $('page-title').innerHTML = currentProject ? projectLinksMarkup(currentProject.entries, currentProject.name) : 'Task board';
   bindProjectLinks($('page-title'));
@@ -494,9 +505,7 @@ function applyBoard(data) {
   const instance = $('instance-filter').value;
   $('instance-filter').replaceChildren(new Option('All instances', ''), ...board.instances.map(i => new Option(i.name, i.id)));
   $('instance-filter').value = board.instances.some(i => i.id === instance) ? instance : '';
-  $('refresh').disabled = Boolean(board.refreshing);
-  $('refresh').querySelector('svg').classList.toggle('spin', Boolean(board.refreshing));
-  $('sync-status').textContent = board.refreshing ? 'Syncing…' : board.lastSync ? `Synced at ${times.format(new Date(board.lastSync))}` : 'Waiting for first sync';
+  syncStatus.update(board);
   $('load-more').hidden = !board.hasMore;
   showError('issues', Object.values(board.sources || {}).filter(Boolean).join(' '));
   $('instance-summary').innerHTML = board.instances.map(i => `<div class="row"><i class="online ${i.enabled ? '' : 'paused'}"></i><span>${html(i.name)}</span><span>${i.enabled ? 'Sync on' : 'Paused'}</span></div>`).join('');
@@ -762,9 +771,9 @@ $('load-more').addEventListener('click', async () => {
   finally { button.disabled = false; button.innerHTML = `${icon('clock')}Load more history`; }
 });
 $('refresh').addEventListener('click', async () => {
-  $('refresh').disabled = true;
+  syncStatus.startManual();
   try { await request('/api/refresh', { method: 'POST' }); await load(); }
-  catch { $('sync-status').textContent = 'Could not start sync'; $('refresh').disabled = false; }
+  catch { syncStatus.error('Could not start sync'); }
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('button'); if (!target) return;
@@ -905,7 +914,7 @@ const todoUI = setupTodos(request, load, (sent) => {
   selectedProject = ''; attentionOnly = false; mobileLane = sent ? 'open' : 'todo'; $('search').value = ''; $('instance-filter').value = ''; toast(sent ? 'Task queued for Codex.' : 'Task saved to Todo.');
 });
 const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard: applyBoard,
-  onError: () => { $('sync-status').textContent = 'Board disconnected'; $('refresh').disabled = false; } });
+  onError: () => syncStatus.error('Board disconnected') });
 initializeTheme($('theme'));
 setupNavigation();
 $('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());

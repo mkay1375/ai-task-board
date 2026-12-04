@@ -179,7 +179,7 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         assert.equal(boardEntries(waiting)[0].status.attention, true);
         appendFileSync(fixture.rollout, fixture.event('user_message'));
         await next(board => board.tasks[0]?.codexStatus === 'Last recorded turn is in progress');
-        for (const asset of ['/', '/board-feed.js', '/reconcile-task-list.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
+        for (const asset of ['/', '/sync-status.js', '/board-feed.js', '/reconcile-task-list.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
           assert.equal((await fetch(`http://127.0.0.1:${port}${asset}`)).status, 200, asset);
         }
         const settingsUrl = `http://127.0.0.1:${port}/api/settings`;
