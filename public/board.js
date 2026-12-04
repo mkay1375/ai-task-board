@@ -4,6 +4,7 @@ import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
 import { reconcileTaskList } from './reconcile-task-list.js';
+import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
@@ -60,6 +61,7 @@ const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
 const projectCollapsed = setupProjectCollapse($('board'));
+const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo));
 try {
   const savedSort = localStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
@@ -435,6 +437,8 @@ function renderTasks(force = false) {
   for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
   $('mobile-lanes').innerHTML = visibleLanes.map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
   for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
+  columnCollapse.update(visible);
+  $('column-layout').hidden = view !== 'board';
   $('board').hidden = view !== 'board';
   $('mobile-lanes').hidden = view !== 'board';
   $('list-view').hidden = view !== 'list';
