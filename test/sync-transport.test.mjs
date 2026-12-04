@@ -182,6 +182,25 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         for (const asset of ['/', '/sidebar-resize.js', '/sync-status.js', '/board-feed.js', '/reconcile-task-list.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
           assert.equal((await fetch(`http://127.0.0.1:${port}${asset}`)).status, 200, asset);
         }
+        // Exercise the real static allowlist for each browser entry point and
+        // its imports: an omitted module prevents the entire board from loading.
+        const modules = ['/board.js', '/chat.js', '/launch-codex.js'];
+        const fetched = new Set();
+        while (modules.length) {
+          const asset = modules.shift();
+          if (fetched.has(asset)) continue;
+          fetched.add(asset);
+          const response = await fetch(`http://127.0.0.1:${port}${asset}`);
+          assert.equal(response.status, 200, asset);
+          assert.match(response.headers.get('content-type'), /^text\/javascript\b/, asset);
+          const source = await response.text();
+          for (const [, dependency] of source.matchAll(/^\s*import\s+(?:[^'";]+\s+from\s+)?['"]([^'"]+)['"]/gm)) {
+            if (dependency.startsWith('.') || dependency.startsWith('/')) {
+              modules.push(new URL(dependency, `http://127.0.0.1:${port}${asset}`).pathname);
+            }
+          }
+        }
+        assert.ok(fetched.has('/card-click.js'), 'the board card-click preference module was served');
         const settingsUrl = `http://127.0.0.1:${port}/api/settings`;
         const settingsRequest = value => ({ method: 'POST',
           headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` },
