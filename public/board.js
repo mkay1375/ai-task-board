@@ -9,7 +9,7 @@ import { reconcileTaskList } from './reconcile-task-list.js';
 import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
-import { createCardClickPreference, taskClickActions } from './card-click.js';
+import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 
@@ -97,6 +97,9 @@ function taskOpenControl(entry, action, className, content, primary = false) {
   const label = action === 'codex' ? 'Open in Codex' : 'Open details';
   control.title = label;
   control.setAttribute('aria-label', `${label}: ${entry.task.title}`);
+  control.dataset.taskFocusKey = entryKey(entry);
+  control.dataset.taskFocusRole = primary ? className : 'alternate';
+  control.dataset.taskFocusAction = action;
   if (primary) control.dataset.taskOpen = entryKey(entry);
   if (action === 'codex') {
     control.target = '_blank';
@@ -443,8 +446,7 @@ function renderTasks(force = false) {
   const nextMotionContext = JSON.stringify([filters(), view, mobileLane]);
   const positions = nextMotionContext === motionContext ? captureCardPositions() : new Map();
   motionContext = nextMotionContext;
-  const active = document.activeElement;
-  const focusKey = active?.dataset.taskOpen || active?.dataset.detail;
+  const restoreTaskFocus = preserveTaskFocus(document.activeElement);
   const visible = filterEntries(all, filters());
   const base = filterEntries(all, filters({ project: '', attention: false }));
   const sidebarEntries = filterEntries(all, filters({ project: '' }));
@@ -508,7 +510,7 @@ function renderTasks(force = false) {
   animateCardPositions(positions);
   const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
   $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
-  if (focusKey) [...document.querySelectorAll('[data-task-open], [data-detail]')].find(el => (el.dataset.taskOpen || el.dataset.detail) === focusKey && el.getClientRects().length)?.focus({ preventScroll: true });
+  restoreTaskFocus();
 }
 function applyTaskHighlights() {
   for (const element of document.querySelectorAll('.task-card, .list-row')) {
