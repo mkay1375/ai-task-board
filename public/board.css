@@ -46,8 +46,6 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .instances-mini .row{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:9px 0}
 .online{width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block}
 .instances-mini .row span:last-child{margin-left:auto}
-.appearance{display:flex;gap:9px;align-items:center;color:var(--muted);margin:11px 12px 0}
-.appearance select{background:none;border:0;min-height:30px;padding:0 4px;width:137px;font-size:14px}
 .content{grid-column:2;min-width:0}
 .topbar{height:68px;border-bottom:1px solid var(--line);background:var(--rail);display:flex;align-items:center;justify-content:space-between;padding:0 30px}
 .crumb{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}
@@ -355,7 +353,6 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 
-
 /* Production forms, transcript, and live states. */
 body { min-width:280px; }
 .rail { overflow-y:auto; overscroll-behavior:contain; }
@@ -393,9 +390,9 @@ body { min-width:280px; }
 #issues,#action-error { margin-bottom:16px; }
 #todo-error { margin:0 0 12px; }
 .error-close { float:right; color:inherit; }
-#settings-form,#todo-form,#link-form { padding:24px; }
-#settings-form h2,#todo-form h2,#link-form h2 { font-size:20px; font-weight:600; letter-spacing:-.4px; margin:0 0 8px; }
-#settings-form>p,#link-form>p { font-size:14px; line-height:1.65; color:var(--muted); margin:0 0 20px; }
+#todo-form,#link-form { padding:24px; }
+#todo-form h2,#link-form h2 { font-size:20px; font-weight:600; letter-spacing:-.4px; margin:0 0 8px; }
+#link-form>p { font-size:14px; line-height:1.65; color:var(--muted); margin:0 0 20px; }
 #todo-form>label,#link-form>label { display:block; font-size:14px; font-weight:500; margin:17px 0 7px; }
 #todo-form>:is(input,textarea,select),#link-form>input { width:100%; max-width:none; font-size:14px; }
 #todo-prompt { resize:vertical; line-height:1.8; }
@@ -486,20 +483,13 @@ body { min-width:280px; }
   .sidebar-collapsed .rail { width:64px; padding-inline:10px; }
   .sidebar-collapsed .brand { font-size:0; justify-content:center; padding:0; gap:0; }
   .sidebar-collapsed .brand .logo { width:29px; height:29px; }
-  .sidebar-collapsed .workspace,.sidebar-collapsed .section-label,.sidebar-collapsed .instances-mini,.sidebar-collapsed .nav-item .count,.sidebar-collapsed .project-name,.sidebar-collapsed .appearance select { display:none; }
+  .sidebar-collapsed .workspace,.sidebar-collapsed .section-label,.sidebar-collapsed .instances-mini,.sidebar-collapsed .nav-item .count,.sidebar-collapsed .project-name { display:none; }
   .sidebar-collapsed .rail>nav:first-of-type { margin-top:31px; }
   .sidebar-collapsed .project-nav { margin-top:22px; }
   .sidebar-collapsed .nav-item { font-size:0; justify-content:center; padding:10px; gap:0; }
   .sidebar-collapsed .project-select { justify-content:center; }
   .sidebar-collapsed .project-nav .project-codex-link,.sidebar-collapsed .project-nav .project-repo-link { display:none; }
-  .sidebar-collapsed .appearance { margin:13px 0 0; justify-content:center; min-height:30px; }
   body:has(.sidebar-collapsed) .toast { left:calc(50% + 32px); }
-}
-
-.appearance-shortcut { display:none; }
-@media (min-width:761px) {
-  .sidebar-collapsed .appearance { display:none; }
-  .sidebar-collapsed .appearance-shortcut { display:flex; margin:13px auto 0; }
 }
 
 /* Short answers get a cancellable grace period before automatic resolution. */
@@ -537,16 +527,10 @@ body { min-width:280px; }
 .card-motion-ghost{position:fixed!important;margin:0!important;z-index:1000;pointer-events:none;transform-origin:top left;list-style:none;box-shadow:0 12px 32px #0003}
 
 .list-task-row { display:flex; align-items:center; gap:8px; padding-right:12px; }
-.list-head { padding-right:66px; }
+.list-head { padding-right:105px; }
 .list-task-row > .list-row { flex:1; min-width:0; }
 .list-task-row > .icon-btn { flex-shrink:0; color:var(--accent); }
-
-.auto-resolve-settings{border:1px solid var(--line);border-radius:9px;padding:14px;margin:18px 0 24px;display:grid;gap:12px}
-.auto-resolve-settings legend{padding:0 6px;font-size:14px;font-weight:600}
-.auto-resolve-settings label{font-size:13px;color:var(--muted)}
-.auto-resolve-settings .instance-toggle{display:flex;align-items:center;gap:8px;color:var(--ink)}
-#auto-resolve-delay{width:120px;font-size:14px}
-#auto-resolve-help{font-size:12px;line-height:1.6;color:var(--muted);margin:0}
+.list-task-row > .icon-btn:nth-child(2):last-child { margin-left:39px; }
 
 .sidebar-resize{position:fixed;top:0;bottom:0;left:calc(var(--sidebar-size) - 4px);width:8px;cursor:col-resize;touch-action:none;z-index:11}
 .sidebar-resize::after{content:'';position:absolute;inset:0 3px;background:transparent}
@@ -620,7 +604,7 @@ body { min-width:280px; }
 .card-title-row,.detail-title-row{display:flex;align-items:flex-start;gap:4px}
 .card-title-row{margin:0 15px 7px}
 .card-title-row h3{margin:0;min-width:0}
-.task-title-open{padding:0;text-align:left;font:inherit;letter-spacing:inherit;line-height:inherit;overflow-wrap:anywhere}
+.task-title-open{padding:0;text-align:left;color:inherit;font:inherit;letter-spacing:inherit;line-height:inherit;overflow-wrap:anywhere}
 .card-title-row>.icon-btn,.detail-title-row>.icon-btn{width:24px;height:24px;flex-shrink:0}
 .card-title-row>.icon-btn .icon,.detail-title-row>.icon-btn .icon{width:13px;height:13px}
 .task-note-area{margin:0 15px 12px;min-width:0}
@@ -645,3 +629,66 @@ body { min-width:280px; }
 .drawer .task-note-area{margin:8px 0 18px}
 .drawer .task-note{font-size:14px}
 @media(max-width:760px){.task-note{font-size:13px}.task-editor-actions .icon-btn{width:30px;height:32px}}
+
+/* Board preferences use the same choices and sections as the settings preview. */
+#settings-dialog{width:min(590px,calc(100% - 32px))}
+#settings-form{padding:0}
+#settings-form .dialog-head{position:sticky;top:0;z-index:1;background:var(--surface)}
+#settings-form .dialog-head h2{margin:0;font-size:18px;letter-spacing:-.4px;font-weight:600}
+#settings-form .settings-body{padding:24px}
+.card-click-settings{border:0;padding:0;margin:0;min-width:0}
+.card-click-settings legend{padding:0;margin-bottom:7px;font-size:14px;font-weight:600}
+.settings-help{font-size:13px;line-height:1.65;color:var(--muted)}
+.card-click-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:17px 0 13px}
+.card-click-choice{position:relative;display:block;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.card-click-choice:hover{border-color:var(--accent)}
+.card-click-choice:has(input:checked){border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 .5px var(--accent)}
+.card-click-choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+.card-click-choice input{position:absolute;right:14px;top:15px;width:16px;height:16px;min-height:0;padding:0;margin:0;cursor:pointer}
+.card-click-choice input:focus-visible{outline:0}
+.card-click-choice>.icon{display:block;width:22px;height:22px;color:var(--accent);margin-bottom:16px}
+.card-click-choice strong{display:block;font-size:14px;font-weight:600;margin-bottom:5px}
+.card-click-choice small{display:block;color:var(--muted);font-size:12px;line-height:1.65}
+.settings-fallback{display:flex;gap:7px;color:var(--muted);font-size:12px;line-height:1.7}
+.settings-fallback .icon{width:14px;height:14px;margin-top:3px}
+.settings-scope{font-size:12px;line-height:1.65;color:var(--muted);margin-top:8px}
+.settings-sections{margin-top:24px;border-top:1px solid var(--line)}
+.settings-sections>details{border-bottom:1px solid var(--line)}
+.settings-sections>details:last-child{border-bottom:0}
+.settings-sections summary{list-style:none;display:flex;gap:8px;align-items:center;padding:18px 0;font-size:13px;font-weight:500;cursor:pointer}
+.settings-sections summary::-webkit-details-marker{display:none}
+.settings-sections summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.settings-summary{margin-left:auto;font-size:12px;font-weight:400;color:var(--muted);text-align:right}
+.settings-sections summary>.icon{width:14px;height:14px;color:var(--muted)}
+.settings-sections details[open]>summary>.icon{transform:rotate(90deg)}
+.settings-section-body{padding-bottom:18px;min-width:0}
+.auto-resolve-settings{border:0;padding:0;margin:0;display:grid;gap:14px;min-width:0}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0!important;margin:-1px!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.auto-resolve-settings label{font-size:12px;color:var(--muted);line-height:1.6}
+.auto-resolve-settings .instance-toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
+.auto-resolve-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.auto-resolve-fields label{min-width:0}
+.auto-resolve-fields input{display:block;width:100%;font-size:14px;margin-top:7px}
+#auto-resolve-help{font-size:12px;line-height:1.65;color:var(--muted);margin:0}
+#settings-form .instance-row{min-width:0;margin:14px 0}
+#settings-form .instance-row label{min-width:0}
+.settings-appearance{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted)}
+.settings-appearance select{font-size:13px;min-width:160px}
+#settings-form .settings-footer{position:sticky;bottom:0;background:var(--surface);margin:0}
+#settings-error{margin-top:16px}
+.task-title-open,.card-open,.list-task{color:inherit;text-decoration:none}
+@media(max-width:600px){
+  #settings-form .dialog-head{padding:17px 20px}
+  #settings-form .settings-body{padding:20px}
+  .card-click-choices{grid-template-columns:1fr;gap:10px;margin-top:15px}
+  .card-click-choice{padding:13px 40px 13px 48px}
+  .card-click-choice>.icon{position:absolute;left:14px;top:17px;width:20px;height:20px;margin:0}
+  .card-click-choice input{top:17px}
+  .card-click-choice strong{font-size:13px}
+  .settings-sections{margin-top:20px}
+  .settings-sections summary{padding:16px 0}
+  .auto-resolve-fields{grid-template-columns:1fr}
+  #settings-form .settings-footer{padding:15px 20px}
+  .settings-footer .btn{flex:1}
+  #settings-form .instance-row{grid-template-columns:minmax(0,1fr)}
+}

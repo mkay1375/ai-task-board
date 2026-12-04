@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reconcileTaskList } from '../public/reconcile-task-list.js';
+import { preserveTaskFocus } from '../public/card-click.js';
 
 // A small DOM fixture records detachments, which must not happen to unchanged
 // cards or their ancestors when another task changes.
@@ -12,6 +13,8 @@ function element(tagName, dataset = {}, children = []) {
     get childNodes() { return this.children; },
     get innerHTML() { return this.children.map(child => child.outerHTML).join(''); },
     get outerHTML() { return JSON.stringify([this.tagName, this.dataset, this.innerHTML]); },
+    get isConnected() { return this.parent ? this.parent.isConnected : Boolean(this.connectedRoot); },
+    getClientRects() { return this.isConnected ? [{}] : []; },
     insertBefore(child, reference) {
       child.remove();
       child.parent = this;
@@ -95,4 +98,43 @@ test('changed card content and handlers update in place; ordering and removal re
   reconcileTaskList(parent, [card('b', 'Second')]);
   assert.deepEqual(parent.children, [second]);
   assert.equal(original.parent, null);
+});
+
+test('background updates preserve the focused alternate action before and after its card changes', () => {
+  for (const primaryAction of ['codex', 'details']) {
+    for (const changed of [false, true]) {
+      const clicked = [];
+      const root = element('UL');
+      root.connectedRoot = true;
+      const control = (key, role, action, label) => {
+        const node = element(action === 'codex' ? 'A' : 'BUTTON', {
+          taskFocusKey: key, taskFocusRole: role, taskFocusAction: action, label,
+        });
+        node.focus = () => { root.activeElement = node; };
+        node.click = () => clicked.push(action);
+        return node;
+      };
+      const task = (key, title) => element('LI', { highlightKey: key }, [
+        control(key, 'card-open', primaryAction, title),
+        control(key, 'alternate', primaryAction === 'codex' ? 'details' : 'codex', title),
+      ]);
+      const allControls = parent => parent.children.flatMap(child => [
+        ...(child.dataset.taskFocusKey ? [child] : []), ...allControls(child),
+      ]);
+      root.querySelectorAll = () => allControls(root);
+      const original = task('focused', 'Original title');
+      root.replaceChildren(original, task('other', 'Working'));
+      const alternate = original.children[1];
+      alternate.focus();
+      const restore = preserveTaskFocus(root.activeElement);
+      reconcileTaskList(root, [task('focused', changed ? 'Updated title' : 'Original title'), task('other', 'Completed')]);
+      if (!alternate.isConnected) root.activeElement = null;
+      restore(root);
+      assert.equal(root.children[0], original, 'the existing card shell stays connected');
+      assert.equal(root.activeElement, original.children[1], 'focus stays on the alternate icon, not the first primary control');
+      if (!changed) assert.equal(root.activeElement, alternate, 'unchanged controls retain their focus without replacement');
+      root.activeElement.click(); // Enter activates the control that retained focus.
+      assert.deepEqual(clicked, [primaryAction === 'codex' ? 'details' : 'codex']);
+    }
+  }
 });

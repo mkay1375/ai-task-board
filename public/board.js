@@ -9,6 +9,7 @@ import { reconcileTaskList } from './reconcile-task-list.js';
 import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
+import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 
@@ -63,6 +64,8 @@ detailDialog.addEventListener('close', () => cancelTaskEdit());
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
+const cardClick = createCardClickPreference();
+const theme = initializeTheme($('theme'), { deferred: true });
 const projectCollapsed = setupProjectCollapse($('board'));
 const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo), undefined,
   columns => request('/api/column-layout', post({ collapsedColumns: columns })).then(data => data.columnLayout));
@@ -87,6 +90,28 @@ const filters = overrides => ({ project: selectedProject, instance: $('instance-
 function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
 function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
+}
+function taskOpenControl(entry, action, className, content, primary = false) {
+  const control = document.createElement(action === 'codex' ? 'a' : 'button');
+  control.className = className;
+  const label = action === 'codex' ? 'Open in Codex' : 'Open details';
+  control.title = label;
+  control.setAttribute('aria-label', `${label}: ${entry.task.title}`);
+  control.dataset.taskFocusKey = entryKey(entry);
+  control.dataset.taskFocusRole = primary ? className : 'alternate';
+  control.dataset.taskFocusAction = action;
+  if (primary) control.dataset.taskOpen = entryKey(entry);
+  if (action === 'codex') {
+    control.target = '_blank';
+    control.rel = 'noopener noreferrer';
+    bindOpenInCodex(control, entry.task.openUrl);
+  } else control.dataset.detail = entryKey(entry);
+  control.innerHTML = content;
+  return control;
+}
+function alternateTaskControl(entry) {
+  const action = taskClickActions(entry, cardClick.value).alternate;
+  return action ? taskOpenControl(entry, action, `icon-btn ${action === 'codex' ? 'open-codex-link' : 'open-details-button'}`, icon(action === 'codex' ? 'chatgpt' : 'details')) : null;
 }
 function projectLinksMarkup(projectEntries, name) {
   return `<span>${html(name)}</span>${projectCodexMarkup(projectEntries, name)}${projectRepositoryMarkup(projectEntries, name)}`;
@@ -199,22 +224,17 @@ function card(entry) {
   item.dataset.highlightKey = key;
   if (kind === 'todo' && task.threadId) item.dataset.motionAlias = `chat:${task.instanceId}-${task.threadId}`;
   const name = instanceName(task);
-  item.innerHTML = `<button class="card-open" data-detail="${html(key)}" aria-label="View task: ${html(task.title)}"><div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div></button><div class="card-title-row"><h3><button class="task-title-open" data-detail="${html(key)}">${html(task.title)}</button></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
+  const primary = taskClickActions(entry, cardClick.value).primary;
+  const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
+  item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
+  item.prepend(open);
+  item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open', html(task.title), true));
   item.querySelector('.card-title-row').after(noteControl(entry));
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
   actions.className = 'card-actions';
-  if (kind === 'chat' && task.openUrl) {
-    const open = document.createElement('a');
-    open.className = 'icon-btn open-codex-link';
-    open.target = '_blank';
-    open.rel = 'noopener noreferrer';
-    open.title = `Open in Codex (${name})`;
-    open.setAttribute('aria-label', `Open in Codex: ${task.title}`);
-    open.innerHTML = icon('chatgpt');
-    bindOpenInCodex(open, task.openUrl);
-    actions.append(open);
-  }
+  const alternate = alternateTaskControl(entry);
+  if (alternate) actions.append(alternate);
   actions.append(terminalButton(entry));
   if (kind === 'chat' || ['draft', 'uncertain'].includes(task.status)) {
     const rename = document.createElement('button');
@@ -420,14 +440,13 @@ function animateCardPositions(before) {
 function renderTasks(force = false) {
   if (isTaskEditing()) return;
   const all = entries();
-  const key = JSON.stringify([all, filters(), view, mobileLane, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
+  const key = JSON.stringify([all, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
   renderedKey = key;
   const nextMotionContext = JSON.stringify([filters(), view, mobileLane]);
   const positions = nextMotionContext === motionContext ? captureCardPositions() : new Map();
   motionContext = nextMotionContext;
-  const active = document.activeElement;
-  const focusKey = active?.dataset.detail;
+  const restoreTaskFocus = preserveTaskFocus(document.activeElement);
   const visible = filterEntries(all, filters());
   const base = filterEntries(all, filters({ project: '', attention: false }));
   const sidebarEntries = filterEntries(all, filters({ project: '' }));
@@ -468,24 +487,30 @@ function renderTasks(force = false) {
   $('list-view').hidden = view !== 'list';
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
-  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><button class="list-task" data-detail="${html(entryKey(entry))}" aria-label="View task: ${html(entry.task.title)}"><span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span></button><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
   bindProjectLinks($('list-view'));
   $('list-view').querySelectorAll('.list-entry').forEach((row, index) => {
     const actions = document.createElement('div');
     actions.className = 'list-task-row';
     const taskRow = row.querySelector('.list-row');
+    const entry = visible[index];
+    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
+    row.querySelector('.list-task-slot').replaceWith(open);
     taskRow.addEventListener('click', event => {
-      if (!event.target.closest('a, button')) openDetail(entryKey(visible[index]));
+      if (!event.target.closest('a, button')) open.click();
     });
     taskRow.before(actions);
-    actions.append(taskRow, terminalButton(visible[index]));
+    actions.append(taskRow);
+    const alternate = alternateTaskControl(entry);
+    if (alternate) actions.append(alternate);
+    actions.append(terminalButton(entry));
   });
   applyTaskHighlights();
   updateCountdowns();
   animateCardPositions(positions);
   const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
   $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
-  if (focusKey) [...document.querySelectorAll('[data-detail]')].find(el => el.dataset.detail === focusKey && el.getClientRects().length)?.focus({ preventScroll: true });
+  restoreTaskFocus();
 }
 function applyTaskHighlights() {
   for (const element of document.querySelectorAll('.task-card, .list-row')) {
@@ -805,6 +830,10 @@ $('refresh').addEventListener('click', async () => {
   catch { syncStatus.error('Could not start sync'); }
 });
 document.addEventListener('click', event => {
+  if (!event.target.closest('a, button, input, textarea, select, label, form')) {
+    const card = event.target.closest('.task-card');
+    if (card) { card.querySelector('.card-open')?.click(); return; }
+  }
   const target = event.target.closest('button'); if (!target) return;
   if (target.dataset.close) { if (target.dataset.close === 'detail-dialog' && !cancelTaskEdit()) return; $(target.dataset.close).close(); return; }
   if (target.dataset.cancelAuto) { const task = board.tasks.find(t => t.id === target.dataset.cancelAuto); if (task) void cancelAutoResolve(task); return; }
@@ -821,7 +850,6 @@ document.addEventListener('click', event => {
     case 'board-view-button': view = 'board'; renderTasks(); break;
     case 'list-view-button': view = 'list'; renderTasks(); break;
     case 'mobile-menu': setNavigation(matchMedia('(max-width:760px)').matches ? !$('rail').classList.contains('open') : document.querySelector('.app').classList.contains('sidebar-collapsed')); break;
-    case 'appearance-shortcut': setNavigation(true); $('theme').focus(); break;
     case 'nav-backdrop': closeNavigation(); $('mobile-menu').focus(); break;
     case 'detail-link-pr': openEditor(selected.task, target); break;
     case 'detail-older': void loadDetail(true); break;
@@ -849,6 +877,13 @@ document.addEventListener('keydown', event => {
   else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
 const settings = $('settings-dialog');
+let settingsSaving = false;
+function updateSettingsSummaries() {
+  $('auto-resolve-summary').textContent = $('auto-resolve-enabled').checked ? 'On' : 'Off';
+  const enabled = [...$('instances').querySelectorAll('input[type="checkbox"]')].filter(input => input.checked).length;
+  $('instances-summary').textContent = `${enabled} syncing`;
+  $('theme-summary').textContent = $('theme').selectedOptions[0].textContent.replace(' theme', '');
+}
 function instanceRow(instance) {
   const row = document.createElement('fieldset');
   row.className = 'instance-row';
@@ -882,7 +917,7 @@ function instanceRow(instance) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Remove instance';
-    remove.addEventListener('click', () => row.remove());
+    remove.addEventListener('click', () => { row.remove(); updateSettingsSummaries(); });
     row.append(remove);
   }
   return row;
@@ -896,20 +931,42 @@ $('settings').addEventListener('click', () => {
   $('max-user-messages').value = board.autoResolve.maxUserMessages;
   $('auto-resolve-delay').disabled = !board.autoResolve.enabled;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
+  $('settings-form').elements.cardClick.value = cardClick.value;
+  theme.reset();
+  updateSettingsSummaries();
   closeNavigation();
   settings.showModal();
 });
 $('add-instance').addEventListener('click', () => {
   const row = instanceRow({ custom: true, enabled: true });
   $('instances').append(row);
+  $('instances-section').open = true;
+  updateSettingsSummaries();
   row.querySelector('input').focus();
 });
 $('auto-resolve-enabled').addEventListener('change', () => {
   $('auto-resolve-delay').disabled = !$('auto-resolve-enabled').checked;
+  updateSettingsSummaries();
 });
-$('close-settings').addEventListener('click', () => settings.close());
+$('close-settings').addEventListener('click', () => { if (!settingsSaving) settings.close(); });
+$('cancel-settings').addEventListener('click', () => { if (!settingsSaving) settings.close(); });
+settings.addEventListener('cancel', event => { if (settingsSaving) event.preventDefault(); });
+settings.addEventListener('close', () => theme.reset());
+$('settings-form').addEventListener('change', updateSettingsSummaries);
+$('settings-form').addEventListener('invalid', event => {
+  for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) section.open = true;
+}, true);
 $('settings-form').addEventListener('submit', async event => {
   event.preventDefault();
+  if (settingsSaving) return;
+  const clickPreference = $('settings-form').elements.cardClick.value;
+  const themePreference = $('theme').value;
+  const autoResolve = {
+    enabled: $('auto-resolve-enabled').checked,
+    delaySeconds: Number($('auto-resolve-delay').value),
+    shortTaskSeconds: Number($('short-task-seconds').value),
+    maxUserMessages: Number($('max-user-messages').value),
+  };
   const values = [...document.querySelectorAll('.instance-row')].map(row => ({
     id: row.dataset.id,
     name: row.querySelector('[name="name"]').value,
@@ -918,25 +975,34 @@ $('settings-form').addEventListener('submit', async event => {
     socket: row.querySelector('[name="socket"]')?.value,
     enabled: row.querySelector('input[type="checkbox"]').checked,
   }));
-  const submit = event.submitter;
-  submit.disabled = true;
+  const submit = event.submitter || $('settings-form').querySelector('[type="submit"]');
+  settingsSaving = true;
+  submit.disabled = $('close-settings').disabled = $('cancel-settings').disabled = true;
   try {
     await request('/api/instances', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     });
-    await request('/api/settings', post({ autoResolve: {
-      enabled: $('auto-resolve-enabled').checked,
-      delaySeconds: Number($('auto-resolve-delay').value),
-      shortTaskSeconds: Number($('short-task-seconds').value),
-      maxUserMessages: Number($('max-user-messages').value),
-    } }));
+    await request('/api/settings', post({ autoResolve }));
+    const previousClick = cardClick.value;
+    try {
+      if (clickPreference !== cardClick.value) cardClick.save(clickPreference);
+      if (themePreference !== theme.value) theme.save(themePreference);
+    } catch {
+      if (cardClick.value !== previousClick) {
+        try { cardClick.save(previousClick); } catch {}
+      }
+      throw new Error('Could not save browser preferences. Allow browser storage and try again.');
+    }
+    renderTasks(true);
     settings.close();
     await load();
+    toast('Settings saved.');
   } catch (error) {
     $('settings-error').textContent = error.message;
     $('settings-error').hidden = false;
   } finally {
-    submit.disabled = false;
+    settingsSaving = false;
+    submit.disabled = $('close-settings').disabled = $('cancel-settings').disabled = false;
   }
 });
 const todoUI = setupTodos(request, load, (sent) => {
@@ -944,7 +1010,6 @@ const todoUI = setupTodos(request, load, (sent) => {
 });
 const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard: applyBoard,
   onError: () => syncStatus.error('Board disconnected') });
-initializeTheme($('theme'));
 setupNavigation();
 setupSidebarResize(document.querySelector('.app'), $('rail'), $('sidebar-resize'));
 $('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());

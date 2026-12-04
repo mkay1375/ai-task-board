@@ -68,6 +68,7 @@ const files = {
   '/todos.js': ['todos.js', 'text/javascript'],
   '/project-finder.js': ['project-finder.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
+  '/card-click.js': ['card-click.js', 'text/javascript'],
   '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/sidebar-resize.js': ['sidebar-resize.js', 'text/javascript'],
