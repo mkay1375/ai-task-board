@@ -47,9 +47,48 @@ test('status regrouping slides cards; unchanged snapshots stay quiet', () => {
   f.context.animateCardPositions(before);
   assert.equal(f.animations.length, 0);
   f.board.cards = [f.card('chat:a', 'open', 0, 200)];
+  f.board.cards[0].parentElement = { status: 'complete' };
   f.context.animateCardPositions(before);
   assert.equal(f.animations[0].options.duration, 380);
   assert.equal(f.ghosts.length, 0);
+});
+
+test('background updates leave active motion running and ignore temporary rectangle shifts', () => {
+  const f = fixture();
+  const task = f.card('chat:a', 'open', 0, 0);
+  f.board.cards = [task];
+  const before = f.context.captureCardPositions();
+  task.parentElement = { status: 'complete' };
+  task.getBoundingClientRect = () => ({ left: 0, top: 200, width: 300, height: 140 });
+  f.context.animateCardPositions(before);
+  assert.equal(f.animations.length, 1);
+
+  // A refresh arrives partway through the slide. Its visual rectangle differs
+  // from its destination even though its order and group haven't changed.
+  task.getBoundingClientRect = () => ({ left: 0, top: 120, width: 300, height: 140 });
+  const during = f.context.captureCardPositions();
+  task.getBoundingClientRect = () => ({ left: 0, top: 200, width: 300, height: 140 });
+  f.context.animateCardPositions(during);
+  assert.equal(f.animations.length, 1);
+  assert.equal(f.animations[0].cancelled, undefined);
+
+  f.animations[0].onfinish();
+  f.context.animateCardPositions(during);
+  assert.equal(f.animations.length, 1);
+});
+
+test('reordering within a group still slides cards into their new positions', () => {
+  const f = fixture();
+  const first = f.card('chat:a', 'open', 0, 0);
+  const second = f.card('chat:b', 'open', 0, 200);
+  f.board.cards = [first, second];
+  const before = f.context.captureCardPositions();
+  f.board.cards = [second, first];
+  first.getBoundingClientRect = () => ({ left: 0, top: 200, width: 300, height: 140 });
+  second.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 140 });
+  f.context.animateCardPositions(before);
+  assert.equal(f.animations.length, 2);
+  assert.ok(f.animations.every(animation => animation.options.duration === 380));
 });
 
 test('dispatch identity bridges a sent Todo to its chat; hidden and reduced-motion boards stay quiet', () => {

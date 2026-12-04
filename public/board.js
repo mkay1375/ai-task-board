@@ -350,17 +350,35 @@ function clearCardMotion() {
 function captureCardPositions() {
   const positions = new Map();
   if (reducedMotion.matches || $('board').hidden) return positions;
+  let index = 0;
   for (const element of $('board').querySelectorAll('.task-card')) {
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
-    const position = { rect, element, lane: element.closest('.lane').id };
+    const position = { rect, element, lane: element.closest('.lane').id, parent: element.parentElement, index: index++ };
     positions.set(element.dataset.highlightKey, position);
     if (element.dataset.motionAlias) positions.set(element.dataset.motionAlias, position);
   }
   return positions;
 }
 function animateCardPositions(before) {
-  if (reducedMotion.matches || $('board').hidden || !before.size) return;
+  if (reducedMotion.matches || $('board').hidden || !before.size) {
+    clearCardMotion();
+    return;
+  }
+  const elements = [...$('board').querySelectorAll('.task-card')]
+    .filter(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width && rect.height;
+    });
+  // Rectangles include in-flight transforms and temporary layout shifts. Only
+  // a change in card order or grouping should start another movement animation.
+  const layoutChanged = new Set(before.values()).size !== elements.length || elements.some((element, index) => {
+    const previous = before.get(element.dataset.highlightKey);
+    return !previous || previous.index !== index || previous.parent !== element.parentElement
+      || previous.lane !== element.closest('.lane').id;
+  });
+  if (!layoutChanged) return;
+  clearCardMotion();
   const play = (element, frames, duration, ghost) => {
     const animation = element.animate(frames, { duration, easing: 'cubic-bezier(.22,1,.36,1)' });
     const cleanup = () => { animation.cancel(); ghost?.remove(); cardMotion.delete(cleanup); };
@@ -407,7 +425,6 @@ function renderTasks(force = false) {
   renderedKey = key;
   const nextMotionContext = JSON.stringify([filters(), view, mobileLane]);
   const positions = nextMotionContext === motionContext ? captureCardPositions() : new Map();
-  clearCardMotion();
   motionContext = nextMotionContext;
   const active = document.activeElement;
   const focusKey = active?.dataset.detail;
