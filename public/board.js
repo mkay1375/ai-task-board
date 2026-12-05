@@ -353,7 +353,7 @@ function renderLane(lane, visible) {
     empty.className = 'empty';
     empty.textContent = !board ? 'Connecting to Codex…' : attentionOnly ? 'No tasks need attention here.'
       : $('search').value || selectedProject || $('instance-filter').value ? 'No matching tasks. Try changing your filters.'
-      : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Chats awaiting a merge will appear here.' : 'Completed chats will appear here.';
+      : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Active chats will appear here.' : 'Completed chats will appear here.';
     groups.push(empty);
   }
   reconcileTaskList(list, groups);
