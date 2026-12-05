@@ -12,6 +12,8 @@ import { initializeTheme } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
+import { createTaskMarkdown } from './task-markdown.js';
+import { setupDialogDismiss } from './dialog-dismiss.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,13 +28,7 @@ const syncStatus = createSyncStatus(({ text, busy }) => {
   $('refresh').querySelector('svg').classList.toggle('spin', busy);
   $('refresh').setAttribute('aria-busy', String(busy));
 }, date => times.format(new Date(date)));
-const markdown = markdownIt({ html: false, breaks: true, linkify: true });
-markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
-markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
-  tokens[index].attrSet('target', '_blank');
-  tokens[index].attrSet('rel', 'noopener noreferrer');
-  return renderer.renderToken(tokens, index, options);
-};
+const { markdown, renderTitle, renderNote } = createTaskMarkdown(markdownIt);
 let board;
 let serverOffset = 0;
 const pendingAutoCancel = new Set();
@@ -61,6 +57,7 @@ const pendingDone = new Set();
 const detailDialog = $('detail-dialog');
 detailDialog.addEventListener('cancel', event => { if (!cancelTaskEdit()) event.preventDefault(); });
 detailDialog.addEventListener('close', () => cancelTaskEdit());
+document.querySelectorAll('dialog').forEach(setupDialogDismiss);
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
@@ -68,7 +65,7 @@ const cardClick = createCardClickPreference();
 const theme = initializeTheme($('theme'), { deferred: true });
 const projectCollapsed = setupProjectCollapse($('board'));
 const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo), undefined,
-  columns => request('/api/column-layout', post({ collapsedColumns: columns })).then(data => data.columnLayout));
+  (columns, widthMode) => request('/api/column-layout', post({ collapsedColumns: columns, widthMode })).then(data => data.columnLayout));
 try {
   const savedSort = localStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
@@ -228,7 +225,7 @@ function card(entry) {
   const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
   item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
   item.prepend(open);
-  item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open', html(task.title), true));
+  item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
   item.querySelector('.card-title-row').after(noteControl(entry));
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
@@ -490,7 +487,7 @@ function renderTasks(force = false) {
     actions.className = 'list-task-row';
     const taskRow = row.querySelector('.list-row');
     const entry = visible[index];
-    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong>${html(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
+    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title)}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
     row.querySelector('.list-task-slot').replaceWith(open);
     taskRow.addEventListener('click', event => {
       if (!event.target.closest('a, button')) open.click();
@@ -663,10 +660,21 @@ function openRename(entry, trigger) {
 }
 function noteControl(entry) {
   const area = document.createElement('div'); area.className = 'task-note-area';
-  const note = document.createElement('button'); note.className = entry.task.note ? 'task-note' : 'task-note task-note-empty';
-  note.textContent = entry.task.note || 'Add note';
+  const note = document.createElement('div'); note.className = entry.task.note ? 'task-note task-markdown' : 'task-note task-note-empty';
+  note.tabIndex = 0;
+  note.setAttribute('role', 'button');
+  if (entry.task.note) note.innerHTML = renderNote(entry.task.note);
+  else note.innerHTML = `${icon('plus')}<span>Add note</span>`;
   note.setAttribute('aria-label', `${entry.task.note ? 'Edit' : 'Add'} note: ${entry.task.title}`);
-  note.addEventListener('click', () => startTaskEdit(entry, 'note', note, note));
+  note.addEventListener('click', event => {
+    if (!event.target.closest('a')) startTaskEdit(entry, 'note', note, note);
+  });
+  note.addEventListener('keydown', event => {
+    if (event.target === note && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      startTaskEdit(entry, 'note', note, note);
+    }
+  });
   area.append(note);
   if (entry.task.note) {
     const more = document.createElement('button'); more.className = 'task-note-more'; more.textContent = 'Show more';
@@ -682,7 +690,7 @@ function renderDetail() {
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title">${html(task.title)}</h2></div><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;

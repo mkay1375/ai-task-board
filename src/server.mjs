@@ -67,6 +67,7 @@ const files = {
   '/task-actions.js': ['task-actions.js', 'text/javascript'],
   '/todos.js': ['todos.js', 'text/javascript'],
   '/project-finder.js': ['project-finder.js', 'text/javascript'],
+  '/task-markdown.js': ['task-markdown.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
   '/card-click.js': ['card-click.js', 'text/javascript'],
   '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
@@ -78,6 +79,7 @@ const files = {
   '/column-collapse.js': ['column-collapse.js', 'text/javascript'],
   '/project-collapse.js': ['project-collapse.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
+  '/dialog-dismiss.js': ['dialog-dismiss.js', 'text/javascript'],
   '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
   '/open-codex': ['open-codex.html', 'text/html'],
   '/launch-codex.js': ['launch-codex.js', 'text/javascript'],
@@ -133,8 +135,8 @@ const server = createServer(async (req, res) => {
     }
     if (method === 'POST' && path === '/api/column-layout') {
       const value = await readJson(req, 4096);
-      if (!await board.saveColumnLayout(value?.collapsedColumns)) {
-        return json(res, 400, { error: 'Choose valid board columns.' });
+      if (!await board.saveColumnLayout(value?.collapsedColumns, value?.widthMode)) {
+        return json(res, 400, { error: 'Choose valid board columns and width.' });
       }
       return json(res, 200, { columnLayout: board.snapshot().columnLayout });
     }

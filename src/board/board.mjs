@@ -38,7 +38,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   let columnLayout = null;
   try {
     const saved = JSON.parse(await readFile(layoutFile, 'utf8'));
-    if (!validColumns(saved.collapsedColumns) || !Number.isSafeInteger(saved.revision) || saved.revision < 1) throw new Error('Invalid column layout.');
+    if ((saved.widthMode !== undefined && !['full', 'limited'].includes(saved.widthMode)) || !validColumns(saved.collapsedColumns) || !Number.isSafeInteger(saved.revision) || saved.revision < 1) throw new Error('Invalid column layout.');
     columnLayout = saved;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
@@ -372,11 +372,13 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       loadedDays = Math.min(365, loadedDays + 7);
       await refresh();
     },
-    async saveColumnLayout(value) {
-      if (!validColumns(value)) return false;
+    async saveColumnLayout(value, widthMode) {
+      if (!validColumns(value) || (widthMode !== undefined && !['full', 'limited'].includes(widthMode))) return false;
       const columns = [...new Set(value)];
       await commit(async () => {
         const next = { collapsedColumns: columns, revision: (columnLayout?.revision || 0) + 1 };
+        const width = widthMode ?? columnLayout?.widthMode;
+        if (width !== undefined) next.widthMode = width;
         await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
         const tmp = `${layoutFile}.${process.pid}.tmp`;
         await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });

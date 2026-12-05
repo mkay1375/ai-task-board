@@ -3,6 +3,8 @@ export function setupColumnCollapse(root, controls, notify = () => {}, storage =
   const lanes = [...root.querySelectorAll('.lane')];
   const ids = lanes.map(lane => lane.id.replace('lane-', ''));
   let collapsed = new Set(['later', 'resolved']);
+  let widthMode = 'full';
+  const widthButton = controls.querySelector('#column-width');
   let entries = [];
   let revision = 0;
   let remote;
@@ -73,12 +75,16 @@ export function setupColumnCollapse(root, controls, notify = () => {}, storage =
     const visible = lanes.filter(lane => !lane.hidden);
     const count = visible.filter(lane => collapsed.has(lane.id.replace('lane-', ''))).length;
     controls.querySelector('#focus-open').setAttribute('aria-pressed', String(count === visible.length - 1 && !collapsed.has('open')));
-    const layout = count ? `${count} ${count === 1 ? 'column' : 'columns'} collapsed` : 'All columns expanded';
-    let saveStatus = persist ? 'Loading shared layout…' : 'Layout saved on this device';
-    if (persist && received) saveStatus = 'Layout shared across devices';
-    if (failed) saveStatus = 'Layout not saved. Change layout to retry.';
-    if (pending) saveStatus = 'Saving layout…';
-    controls.querySelector('[role="status"]').textContent = `${layout} · ${saveStatus}`;
+    root.classList.toggle('limited-width', widthMode === 'limited');
+    for (const lane of lanes) {
+      lane.classList.toggle('first-visible', lane === visible[0]);
+      lane.classList.toggle('last-visible', lane === visible.at(-1));
+    }
+    if (widthButton) {
+      widthButton.setAttribute('aria-pressed', String(widthMode === 'limited'));
+      widthButton.querySelector('span').textContent = widthMode === 'limited' ? 'Limited width' : 'Full width';
+      widthButton.title = widthMode === 'limited' ? 'Use full width' : 'Center columns and limit each to 560 px';
+    }
   }
   function cache() { try { storage().setItem(key, JSON.stringify([...collapsed])); } catch {} }
   function receive(value) {
@@ -92,6 +98,7 @@ export function setupColumnCollapse(root, controls, notify = () => {}, storage =
         if (!remote || value.revision > remote.revision) remote = value;
       } else {
         revision = value.revision;
+        widthMode = value.widthMode === 'limited' ? 'limited' : 'full';
         collapsed = new Set(value.collapsedColumns.filter(id => ids.includes(id)));
         cache(); failed = false;
       }
@@ -102,11 +109,12 @@ export function setupColumnCollapse(root, controls, notify = () => {}, storage =
     cache();
     if (!persist) return;
     const columns = [...collapsed];
+    const width = widthMode;
     pending += 1;
     failed = false;
     saves = saves.then(async () => {
       try {
-        const saved = await persist(columns);
+        const saved = await persist(columns, width);
         revision = Math.max(revision, saved.revision);
         failed = false;
       } catch {
@@ -130,6 +138,10 @@ export function setupColumnCollapse(root, controls, notify = () => {}, storage =
     root.querySelector('#lane-open').scrollIntoView({ block: 'nearest', inline: 'start' });
   });
   controls.querySelector('#expand-columns').addEventListener('click', () => change(new Set(), 'All columns expanded.'));
+  widthButton?.addEventListener('click', () => {
+    widthMode = widthMode === 'full' ? 'limited' : 'full';
+    save(); update();
+  });
   update();
   return { update, receive, whenSaved: () => saves };
 }

@@ -30,3 +30,19 @@ test('shared layout persists across server restarts, emits updates, and preserve
   snapshot.columnLayout.collapsedColumns.push('open');
   assert.deepEqual(restored.snapshot().columnLayout.collapsedColumns, ['later']);
 });
+
+
+test('column width persists across restarts and legacy clients preserve it', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'board-column-width-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const create = () => createBoard(join(directory, 'tasks.json'), 14, { publicList: () => [], all: () => [] }, async () => []);
+  const board = await create();
+  assert.equal(await board.saveColumnLayout(['later'], 'limited'), true);
+  const restored = await create();
+  assert.equal(restored.snapshot().columnLayout.widthMode, 'limited');
+  await restored.saveColumnLayout([]);
+  assert.equal((await create()).snapshot().columnLayout.widthMode, 'limited');
+  assert.equal(await restored.saveColumnLayout([], 'invalid'), false);
+  await restored.saveColumnLayout([], 'full');
+  assert.equal((await create()).snapshot().columnLayout.widthMode, 'full');
+});

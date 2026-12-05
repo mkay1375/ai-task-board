@@ -41,6 +41,7 @@ function fixture(t, saved = null, unavailable = false, persist) {
   const root = new Element();
   const controls = new Element();
   for (const id of ['focus-open', 'expand-columns']) controls.append(new Element('button', '', id));
+  const width = new Element('button', '', 'column-width'); width.append(new Element('span')); controls.append(width);
   const status = new Element(); status.attributes.role = 'status'; controls.append(status);
   for (const [id, name] of [['open', 'Open'], ['later', 'On Hold'], ['resolved', 'Resolved']]) {
     const lane = new Element('section', 'lane', `lane-${id}`);
@@ -52,11 +53,12 @@ function fixture(t, saved = null, unavailable = false, persist) {
   }
   globalThis.document = { createElement: tag => new Element(tag) };
   let undo;
-  const controller = setupColumnCollapse(root, controls, (message, action) => { undo = action; }, () => {
+  let notification;
+  const controller = setupColumnCollapse(root, controls, (message, action) => { undo = action; notification = message; }, () => {
     if (unavailable) throw new Error('Storage disabled');
     return { getItem: () => saved, setItem: (key, value) => { saved = value; } };
   }, persist);
-  return { root, controls, controller, saved: () => saved, undo: () => undo(),
+  return { root, controls, controller, saved: () => saved, notification: () => notification, undo: () => undo(),
     button: id => root.querySelector(`#lane-${id}`).querySelector('.column-toggle'),
     body: id => root.querySelector(`#lane-${id}-body`) };
 }
@@ -141,9 +143,30 @@ test('initial layout migration and failed saves report their actual status', asy
   fail = true;
   f.button('open').click();
   await f.controller.whenSaved();
-  assert.match(f.controls.querySelector('[role="status"]').textContent, /Layout not saved/);
+  assert.match(f.notification(), /Could not save column layout/);
   fail = false;
   f.controls.querySelector('#expand-columns').click();
   await f.controller.whenSaved();
-  assert.match(f.controls.querySelector('[role="status"]').textContent, /shared across devices/);
+  assert.equal(f.body('open').hidden, false);
+});
+
+
+test('width choice is sent to the backend and restored from shared snapshots', async t => {
+  const requests = [];
+  const f = fixture(t, '[]', false, async (columns, widthMode) => {
+    requests.push({ columns, widthMode });
+    return { revision: requests.length + 1 };
+  });
+  f.controller.receive({ revision: 1, collapsedColumns: [], widthMode: 'limited' });
+  const button = f.controls.querySelector('#column-width');
+  assert.equal(button.attributes['aria-pressed'], 'true');
+  assert.ok(f.root.className.includes('limited-width'));
+  button.click();
+  await f.controller.whenSaved();
+  assert.equal(requests[0].widthMode, 'full');
+  f.controller.receive({ revision: 3, collapsedColumns: ['later'], widthMode: 'limited' });
+  assert.equal(button.attributes['aria-pressed'], 'true');
+  f.button('open').click();
+  await f.controller.whenSaved();
+  assert.equal(requests[1].widthMode, 'limited');
 });
