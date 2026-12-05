@@ -473,12 +473,8 @@ function renderTasks(force = false) {
   $('project-folder').textContent = folder || '';
   $('project-folder').title = folder || '';
   $('board-description').hidden = !$('project-folder').hidden;
-  const showLater = visible.some(entry => entry.lane === 'later');
-  $('lane-later').hidden = !showLater;
-  const visibleLanes = Object.entries(laneNames).filter(([lane]) => lane !== 'later' || showLater);
-  if (!showLater && mobileLane === 'later') mobileLane = 'open';
   for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
-  $('mobile-lanes').innerHTML = visibleLanes.map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
+  $('mobile-lanes').innerHTML = Object.entries(laneNames).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
   for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
   columnCollapse.update(visible);
   $('column-layout').hidden = view !== 'board';

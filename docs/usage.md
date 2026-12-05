@@ -26,7 +26,7 @@ The board checks for a GitHub PR attached to the chat, then looks for a unique P
 
 ## Lanes and manual completion
 
-**On Hold** holds open tasks you want to revisit and appears only when it has visible tasks. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
+**On Hold** holds open tasks you want to revisit and stays visible even when empty. Collapse it into a rail when you want more room for other columns. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
 
 Click a column header to collapse it into a narrow vertical rail. Its name, task count, and attention count stay visible while the other columns share the freed width. Click the rail to reopen it. **Focus Open** collapses the other columns; **Expand all** restores them. Column layout is saved on the board server and shared across browsers and devices, including other open boards. The latest saved change wins. On the first visit after upgrading, the first browser seeds the shared layout from its existing preference; otherwise On Hold and Resolved start collapsed. On smaller screens, scroll the columns horizontally.
 

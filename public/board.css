@@ -96,7 +96,6 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .sort .icon{width:13px}
 .sort select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:5px;max-width:175px;min-height:32px}
 .board{--lane-count:3;display:grid;grid-template-columns:repeat(var(--lane-count),minmax(0,1fr));gap:20px;align-items:start}
-.board:has(#lane-later[hidden]){--lane-count:2}
 .lane{min-width:0}
 .lane-header{height:45px;display:flex;align-items:center;justify-content:space-between;padding:0 1px 12px;border-bottom:2px solid var(--line);margin-bottom:18px}
 .lane-heading{display:flex;align-items:center;gap:8px}
