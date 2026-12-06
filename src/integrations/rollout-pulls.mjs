@@ -28,9 +28,11 @@ function createsPull(command) {
   }
   if (quote) return false;
   flush();
-  const last = commands.filter(words => words.length).at(-1) || [];
-  return last[0] === 'gh' && last[1] === 'pr' && last[2] === 'create' &&
-    !last.some(word => ['--help', '-h', '--web', '--dry-run'].includes(word.split('=')[0]));
+  const operations = commands.filter(words => words.length);
+  const last = operations.at(-1) || [];
+  const creates = words => words[0] === 'gh' && words[1] === 'pr' && ['create', 'new'].includes(words[2]);
+  return creates(last) && operations.filter(creates).length === 1 &&
+    !last.some(word => ['--help', '-h', '--web', '-w', '--dry-run'].includes(word.split('=')[0]));
 }
 
 // Flat literal arguments cover ordinary tool calls without interpreting JavaScript.
@@ -147,7 +149,13 @@ export function readRolloutPulls(path) {
         continue;
       }
       if (result.exit_code !== 0) continue;
-      const url = accumulated.trim().split('\n').at(-1)?.trim();
+      const lines = accumulated.trim().split('\n').map(line => line.trim());
+      const urls = lines.filter(line => {
+        const pull = parsePullUrl(line);
+        return pull && line === pullUrl(pull);
+      });
+      if (urls.length !== 1) continue;
+      const url = lines.at(-1);
       const pull = parsePullUrl(url);
       if (pull && url === pullUrl(pull)) pulls.set(`${repoKey(pull)}/${pull.number}`, pull);
     }

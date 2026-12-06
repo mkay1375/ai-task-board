@@ -19,7 +19,7 @@ function fixture(run) {
 }
 
 test('requires a correlated successful PR creation, including passive session polling', () => fixture(path => {
-  writeFileSync(path, call('create', "git push origin feature && gh pr create --title 'Demo PR' --body-file /tmp/body") +
+  writeFileSync(path, call('create', "cd /workspace/demo-project && git push origin feature && gh pr create --title 'Demo PR' --body-file /tmp/body") +
     output('create', { session_id: 17, output: 'Pushing…' }) +
     record({ type: 'custom_tool_call', call_id: 'poll', name: 'exec', input: 'text(await tools.write_stdin({session_id:17,chars:""}));' }) +
     output('poll', { exit_code: 0, output: `Pushed\n${url}\n` }));
@@ -38,7 +38,7 @@ test('does not turn mentions, inspection, failures, or fabricated shell output i
   const commands = [
     `echo 'gh pr create'`, 'gh pr view 42', 'cat /tmp/transcript',
     `gh pr create --fill; echo '${url}'`, `echo 'gh pr create; ${url}'`,
-    'gh pr create --help', 'gh pr create --fill || echo fallback',
+    'gh pr create --help', 'gh pr create -w', 'gh pr create --web=true', 'gh pr create --fill || echo fallback',
     "printf '%s' \"$(gh pr create --fill)\"",
   ];
   writeFileSync(path, commands.map((cmd, i) => call(String(i), cmd) + output(String(i), { exit_code: 0, output: url })).join('') +
@@ -56,6 +56,21 @@ test('dry-run previews ending in an existing PR URL never establish ownership', 
       output('preview', { exit_code: 0, output: `Would have created a Pull Request with:\n${url}\n` }));
     assert.deepEqual(readRolloutPulls(path).pulls, [], flag);
   }
+}));
+
+test('multiple PR creations in one command cannot masquerade as unique ownership', () => fixture(path => {
+  const otherUrl = 'https://github.com/acme/other/pull/9';
+  for (const separator of [' && ', '; ', '\n']) {
+    writeFileSync(path, call('multiple', `gh pr create --repo acme/widget --fill${separator}gh pr create --repo acme/other --fill`) +
+      output('multiple', { exit_code: 0, output: `${url}\n${otherUrl}\n` }));
+    assert.deepEqual(readRolloutPulls(path).pulls, [], separator);
+  }
+  writeFileSync(path, call('alias', 'gh pr new --repo acme/widget --fill && gh pr create --repo acme/other --fill') +
+    output('alias', { exit_code: 0, output: otherUrl }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [], 'creation aliases are counted even when earlier stdout is absent');
+  writeFileSync(path, call('ambiguous', 'gh pr create --fill') +
+    output('ambiguous', { exit_code: 0, output: `${url}\n${otherUrl}\n` }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [], 'multiple canonical PR URLs are ambiguous');
 }));
 
 test('invalidates cached tails on append, truncation, and replacement', () => fixture(path => {
