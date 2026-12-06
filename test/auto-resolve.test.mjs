@@ -432,3 +432,35 @@ test('a stale cancellation cannot cancel a later closure of the same PR', async 
   assert.equal(await restored.cancelAutoResolve('test-chat', oldTurnId), false);
   assert.equal(f.task(restored).autoResolve.state, 'pending');
 });
+
+
+for (const status of ['Codex running', 'Waiting for input', 'Waiting for approval']) {
+  test(`PR countdown cannot resolve a chat already ${status}`, async t => {
+    const f = await fixture(t);
+    f.activity({ status });
+    await f.board.refreshLocal();
+    const saved = JSON.parse(await readFile(f.file));
+    saved[0].pullState = 'closed';
+    reconcileClosedPull(saved[0], { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
+    await writeFile(f.file, JSON.stringify(saved));
+    const restored = await f.create();
+    f.advance(30001);
+    await restored.refreshLocal();
+    assert.equal(f.task(restored).autoResolve.state, 'cancelled');
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  });
+}
+
+test('PR merged while disabled stays open when resolution is re-enabled', async t => {
+  const f = await fixture(t);
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 30, resolvePulls: false });
+  const task = { id: 'test-chat', threadId: 'chat', instanceId: 'test', pullState: 'merged',
+    updatedAt: Date.now() / 1000 };
+  reconcileClosedPull(task, { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
+  await writeFile(f.file, JSON.stringify([task]));
+  const restored = await f.create();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, resolvePulls: true });
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  assert.equal(boardEntries((await f.create()).snapshot())[0].lane, 'open');
+});

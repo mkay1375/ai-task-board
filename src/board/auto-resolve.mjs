@@ -7,7 +7,8 @@ export const autoResolveDelayMs = 30000;
 export function reconcileAutoResolve(task, previous, now = Date.now(), settings = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 }) {
   if ((task.autoResolve?.reason === 'merge' && task.pullState === 'merged') ||
       (task.autoResolve?.reason === 'close' && task.pullState === 'closed')) {
-    if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false)) {
+    if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false ||
+        /in progress|Codex running|Waiting for (approval|input)/.test(task.codexStatus || ''))) {
       task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
       task.reopened = true;
     }
@@ -56,7 +57,11 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
 // A newly confirmed PR closure gets its own countdown, even without turn timing.
 export function reconcileClosedPull(task, previous, now, settings) {
   if (!['merged', 'closed'].includes(task.pullState) || previous?.pullState === task.pullState ||
-      task.manualDone || task.later || !settings.enabled || settings.resolvePulls === false) return;
+      task.manualDone || task.later) return;
+  if (!settings.enabled || settings.resolvePulls === false) {
+    task.reopened = true;
+    return;
+  }
   const delayMs = settings.delaySeconds * 1000;
   const reason = task.pullState === 'merged' ? 'merge' : 'close';
   task.autoResolve = { reason, turnId: `${reason}:${randomUUID()}`,
