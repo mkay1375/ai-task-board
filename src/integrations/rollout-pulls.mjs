@@ -10,6 +10,16 @@ const tailBytes = 64 * 1024;
 // Deliberately recognize a small static command subset, never evaluate shell or JS.
 // A quoted mention, PR inspection, or command after creation cannot prove ownership.
 function createsPull(command) {
+  // A quoted heredoc writes an inert PR body before the actual creation command.
+  // Unquoted delimiters, substitutions and additional shell syntax stay rejected.
+  if (typeof command === 'string') {
+    const body = command.match(/^cat[ \t]+>[ \t]*\/[A-Za-z0-9_./-]+[ \t]+<<[ \t]*'([A-Za-z_][A-Za-z0-9_]*)'[ \t]*\n/);
+    if (body) {
+      const end = command.indexOf(`\n${body[1]}\n`, body[0].length - 1);
+      if (end === -1) return false;
+      command = command.slice(end + body[1].length + 2);
+    }
+  }
   if (typeof command !== 'string' || /[$`<>|]/.test(command)) return false;
   const commands = [[]];
   let word = '';
@@ -44,11 +54,16 @@ function literalArguments(node) {
   if (node?.type !== 'ObjectExpression') return null;
   const args = Object.create(null);
   for (const property of node.properties) {
-    if (property.type !== 'Property' || property.computed || property.method || property.kind !== 'init' ||
-        property.value.type !== 'Literal') return null;
+    if (property.type !== 'Property' || property.computed || property.method || property.kind !== 'init') return null;
     const key = property.key.name ?? property.key.value;
     if (typeof key !== 'string' || Object.hasOwn(args, key)) return null;
-    args[key] = property.value.value;
+    if (property.value.type === 'Literal') args[key] = property.value.value;
+    // Approval prefixes are static metadata on real exec_command calls. Accept
+    // only string literals here; never expand spreads or evaluate expressions.
+    else if (key === 'prefix_rule' && property.value.type === 'ArrayExpression' &&
+        property.value.elements.every(element => element?.type === 'Literal' && typeof element.value === 'string')) {
+      args[key] = property.value.elements.map(element => element.value);
+    } else return null;
   }
   return args;
 }
@@ -56,8 +71,8 @@ function literalArguments(node) {
 function toolCommand(name, args) {
   if (!args) return null;
   if (name === 'exec_command') return { create: createsPull(args.cmd) };
-  if (name === 'write_stdin' && (args.chars === undefined || args.chars === '') && Number.isSafeInteger(args.session_id)) {
-    return { session: args.session_id };
+  if (name === 'write_stdin' && (args.chars === undefined || typeof args.chars === 'string') && Number.isSafeInteger(args.session_id)) {
+    return { session: args.session_id, input: Boolean(args.chars) };
   }
   return null;
 }
@@ -72,13 +87,14 @@ function commandCalls(item) {
       // JSON.parse alone accepts duplicate keys; the AST check rejects them.
       const ast = parse(`(${item.arguments})`, { ecmaVersion: 'latest' });
       const command = toolCommand(name, literalArguments(ast.body[0]?.expression));
-      return command ? [command] : null;
+      return command ? { calls: [command], inputs: command.input ? [command.session] : [] } : null;
     }
     if (item.type !== 'custom_tool_call' || item.name !== 'exec' || typeof item.input !== 'string') return null;
     if (!/\btools\.(?:exec_command|write_stdin)\s*\(/.test(item.input)) return null;
     const program = parse(item.input, { ecmaVersion: 'latest', sourceType: 'module' });
     const variables = new Map();
     const printed = [];
+    const inputs = new Set();
     const member = (node, object, property) => node?.type === 'MemberExpression' && !node.computed &&
       node.object.type === 'Identifier' && node.object.name === object && node.property.name === property;
     function value(node) {
@@ -86,7 +102,11 @@ function commandCalls(item) {
       if (node?.type === 'Identifier') return variables.get(node.name);
       if (node?.type !== 'CallExpression' || node.arguments.length !== 1) return null;
       for (const name of ['exec_command', 'write_stdin']) {
-        if (member(node.callee, 'tools', name)) return toolCommand(name, literalArguments(node.arguments[0]));
+        if (member(node.callee, 'tools', name)) {
+          const command = toolCommand(name, literalArguments(node.arguments[0]));
+          if (command?.input) inputs.add(command.session);
+          return command;
+        }
       }
       if (['all', 'allSettled'].some(name => member(node.callee, 'Promise', name)) && node.arguments[0].type === 'ArrayExpression') {
         const entries = node.arguments[0].elements.map(value);
@@ -131,7 +151,7 @@ function commandCalls(item) {
       }
       return node.type === 'EmptyStatement';
     }
-    return program.body.every(statement) ? printed : null;
+    return program.body.every(statement) ? { calls: printed, inputs: [...inputs] } : null;
   } catch { return null; }
 }
 
@@ -170,14 +190,21 @@ function processRecord(line, state) {
   }
   if (['function_call', 'custom_tool_call'].includes(item.type)) remember(state.calls, item.call_id, commandCalls(item));
   if (!['function_call_output', 'custom_tool_call_output'].includes(item.type)) return;
-  const calls = state.calls.get(item.call_id);
-  if (!calls) return;
+  const commands = state.calls.get(item.call_id);
+  if (!commands) return;
+  const { calls, inputs } = commands;
+  // Execution and printing can have different orders. Conservatively invalidate
+  // every session receiving input in this wrapper, even if its result is unprinted.
+  for (const session of inputs) state.sessions.delete(session);
   const output = results(item.output);
   // Printed results have a known static order, including unrelated tool commands.
   if (output.length !== calls.length) return;
   state.calls.delete(item.call_id);
   for (let index = 0; index < calls.length; index++) {
     const call = calls[index];
+    // Keep result positions for active input in a mixed batch, but invalidate its
+    // session: typed commands can no longer prove the original PR creation.
+    if (call.input || inputs.includes(call.session) || inputs.includes(output[index].session_id)) continue;
     const session = state.sessions.get(call.session);
     if (!call.create && !session) continue;
     const result = output[index];

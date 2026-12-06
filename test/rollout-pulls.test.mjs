@@ -248,3 +248,94 @@ test('shares in-flight same-path reads without racing cached parser state', () =
   assert.ok(results.every(result => result === results[0]));
   assert.deepEqual(results[0], { pulls: [pull], messages: ['Complete'] });
 }));
+
+test('accepts static approval prefixes on wrapped and direct creation calls with passive polling', () => fixture(async path => {
+  for (const direct of [false, true]) {
+    const args = { cmd: 'gh pr create --fill', prefix_rule: ['gh', 'pr', 'create'], sandbox_permissions: 'require_escalated' };
+    writeFileSync(path, record(direct
+      ? { type: 'function_call', call_id: 'create', name: 'exec_command', arguments: JSON.stringify(args) }
+      : { type: 'custom_tool_call', call_id: 'create', name: 'exec', input: `text(await tools.exec_command(${JSON.stringify(args)}));` }) +
+      output('create', { session_id: 29, output: '' }) +
+      record({ type: 'custom_tool_call', call_id: 'poll', name: 'exec',
+        input: 'text(await tools.write_stdin({session_id:29,chars:""}));' }) +
+      output('poll', { exit_code: 0, output: url }));
+    assert.deepEqual((await readRolloutPulls(path)).pulls, [pull]);
+  }
+}));
+
+test('approval metadata does not relax command validation or permit dynamic arguments', () => fixture(async path => {
+  const args = [
+    'cmd:"gh pr create",prefix_rule:[prefix]',
+    'cmd:"gh pr create",prefix_rule:[...prefix]',
+    'cmd:"gh pr create",prefix_rule:[,"gh"]',
+    'cmd:"gh pr create",prefix_rule:[["gh"]]',
+    'cmd:"gh pr create",prefix_rule:[42]',
+    'cmd:"gh pr create",prefix_rule:["gh"],prefix_rule:["pr"]',
+    'cmd:"gh pr create",other:["gh"]',
+    'cmd:"gh pr view 42",prefix_rule:["gh","pr","create"]',
+    'cmd:"echo gh pr create",prefix_rule:["gh"]',
+  ];
+  writeFileSync(path, args.map((args, index) => record({ type: 'custom_tool_call', call_id: String(index), name: 'exec',
+    input: `text(await tools.exec_command({${args}}));` }) + output(String(index), { exit_code: 0, output: url })).join('') +
+    record({ type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: `See ${url}` }] }));
+  assert.deepEqual((await readRolloutPulls(path)).pulls, []);
+  assert.deepEqual((await readRolloutPulls(path)).messages, [`See ${url}`]);
+}));
+
+test('correlates a creation poll beside inspection and active input to another session', () => fixture(async path => {
+  writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { session_id: 17, output: '' }) +
+    record({ type: 'custom_tool_call', call_id: 'batch', name: 'exec', input: `
+text(await tools.write_stdin({session_id:17,chars:""}));
+text(await tools.exec_command({cmd:"gh pr view 42",prefix_rule:["gh","pr"]}));
+text(await tools.write_stdin({session_id:99,chars:"\\u0003"}));` }) +
+    record({ type: 'custom_tool_call_output', call_id: 'batch', output: [
+      { text: JSON.stringify({ exit_code: 0, output: url }) },
+      { text: JSON.stringify({ exit_code: 0, output: url }) },
+      { text: JSON.stringify({ exit_code: 130, output: '' }) },
+    ] }));
+  assert.deepEqual((await readRolloutPulls(path)).pulls, [pull]);
+}));
+
+test('active session input retires pending creation evidence', () => fixture(async path => {
+  const poll = (id, chars) => record({ type: 'custom_tool_call', call_id: id, name: 'exec',
+    input: `text(await tools.write_stdin({session_id:17,chars:${JSON.stringify(chars)}}));` });
+  writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { session_id: 17, output: '' }) +
+    poll('input', 'echo fake\n') + output('input', { session_id: 17, output: '' }) +
+    poll('poll', '') + output('poll', { exit_code: 0, output: url }));
+  assert.deepEqual((await readRolloutPulls(path)).pulls, []);
+}));
+
+test('accepts a literal PR body heredoc followed by creation without trusting body mentions', () => fixture(async path => {
+  const body = "cat > /tmp/pr-body.md <<'EOF'\nText with `code`, $variables, > and a quoted PR mention.\nEOF\n";
+  writeFileSync(path, call('create', body + 'gh pr create --body-file /tmp/pr-body.md') + output('create', { exit_code: 0, output: url }));
+  assert.deepEqual((await readRolloutPulls(path)).pulls, [pull]);
+  for (const command of [
+    body + 'gh pr view 42', body + `echo '${url}'`,
+    body + `gh pr create --fill; echo '${url}'`,
+    "cat > /tmp/body <<EOF\n$(gh pr create)\nEOF\ngh pr create --fill",
+    "cat > /tmp/body <<'EOF'\nMention gh pr create\nEOF\n",
+    "cat > /tmp/body <<'EOF'\nEOF\n# gh pr create",
+  ]) {
+    writeFileSync(path, call('bad', command) + output('bad', { exit_code: 0, output: url }));
+    assert.deepEqual((await readRolloutPulls(path)).pulls, [], command);
+  }
+}));
+
+test('active input invalidates evidence even when unprinted or printed out of execution order', () => fixture(async path => {
+  const active = 'await tools.write_stdin({session_id:17,chars:"echo fake\\n"})';
+  const passive = 'await tools.write_stdin({session_id:17,chars:""})';
+  const pending = { session_id: 17, output: '' };
+  const done = { exit_code: 0, output: url };
+  for (const [input, values] of [
+    [`${active}; text(${passive});`, [done]],
+    [`const input = ${active}; const poll = ${passive}; text(poll); text(input);`, [done, pending]],
+    [`const poll = ${passive}; text(${active}); text(poll);`, [pending, done]],
+    [`${active};`, []],
+  ]) {
+    writeFileSync(path, call('create', 'gh pr create --fill') + output('create', pending) +
+      record({ type: 'custom_tool_call', call_id: 'batch', name: 'exec', input }) +
+      record({ type: 'custom_tool_call_output', call_id: 'batch', output: values.map(value => ({ text: JSON.stringify(value) })) }) +
+      record({ type: 'custom_tool_call', call_id: 'later', name: 'exec', input: `text(${passive});` }) + output('later', done));
+    assert.deepEqual((await readRolloutPulls(path)).pulls, [], input);
+  }
+}));
