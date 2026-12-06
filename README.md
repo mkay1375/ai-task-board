@@ -7,6 +7,7 @@ A local board for Codex chats and GitHub pull requests. Track ongoing work, defe
 ## Features
 
 - 📋 **Task tracking** — View Codex chats by project in Open, On Hold, and Resolved lanes.
+- ↔️ **Drag and drop** — Press and hold anywhere on a card to pick it up, then drag the card between lanes, including collapsed lanes. Short clicks keep opening chats and task actions. On a keyboard, press Enter or Space to pick up, arrow keys to choose a lane, and Enter or Space to drop; Escape cancels. Undo restores the previous lane. Cards keep their automatic sort order.
 - 🖥️ **Multiple Codex instances** — Track chats across instances and open each chat in its matching Codex instance directly from the board.
 - ⚡ **Live updates** — See running tasks, completed turns, failures, and requests for input as they change.
 - 🔗 **GitHub PRs** — Automatically match pull requests to chats or link them manually.
