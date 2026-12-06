@@ -68,7 +68,7 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
       positionCard();
       updatePointerTarget();
       frame = viewport.requestAnimationFrame(scroll);
-    } else drag.card.focus({ preventScroll: true });
+    } else drag.handle.focus({ preventScroll: true });
     announce(`Picked up ${drag.entry.task.title}. Choose a lane; Escape cancels.`);
   }
   function begin(card, pointer) {
@@ -76,7 +76,7 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     const entry = getEntry(card.dataset.dragTask);
     if (!entry || entry.kind !== 'chat' || !canDrag(entry)) return false;
     const rect = card.getBoundingClientRect();
-    drag = { card, entry, key: card.dataset.dragTask, sourceLane: card.closest('.lane'),
+    drag = { card, handle: card.querySelector('.card-drag-handle'), entry, key: card.dataset.dragTask, sourceLane: card.closest('.lane'),
       offsetX: pointer ? pointer.x - rect.left : rect.width / 2,
       offsetY: pointer ? pointer.y - rect.top : rect.height / 2, ...pointer };
     return true;
@@ -103,7 +103,7 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     root.classList.remove('card-dragging');
     document.documentElement.classList.remove('whole-card-dragging');
     // Put focus on the restored card before rendering replaces its descendants.
-    previous.card.focus({ preventScroll: true });
+    previous.handle.focus({ preventScroll: true });
     onActiveChange(false);
     if (shouldMove) void move(entry, destination);
     else announce('Move cancelled.');
@@ -112,10 +112,9 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     if (event.isPrimary === false || (drag?.pointerId !== undefined && drag.pointerId !== event.pointerId)) return;
     if (drag) finish();
     swallowClick = false;
-    const card = event.target.closest('.task-card[data-drag-task]');
+    const handle = event.target.closest('.card-drag-handle');
+    const card = handle?.closest('.task-card[data-drag-task]');
     if (!card || !root.contains(card) || event.button !== 0 || event.isPrimary === false || event.ctrlKey || event.metaKey || event.altKey) return;
-    const control = event.target.closest('button, a, input, select, textarea, summary, [contenteditable], [role="button"], [role="link"]');
-    if (control && card.contains(control)) return;
     if (!begin(card, { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY })) return;
     drag.timer = viewport.setTimeout(activate, holdDelay);
   });
@@ -152,7 +151,7 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     event.preventDefault(); event.stopImmediatePropagation();
   }, true);
   document.addEventListener('dragstart', event => {
-    if (event.target.closest('.task-card[data-drag-task]')) event.preventDefault();
+    if (event.target.closest('.card-drag-handle')) event.preventDefault();
   });
   document.addEventListener('contextmenu', event => {
     if (drag?.active) { event.preventDefault(); return; }
@@ -163,8 +162,9 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); }
       finish(); return;
     }
-    const card = event.target.closest('.task-card[data-drag-task]');
-    if (!card || card !== event.target || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const handle = event.target.closest('.card-drag-handle');
+    const card = handle?.closest('.task-card[data-drag-task]');
+    if (!card || handle !== event.target || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if ([' ', 'Enter'].includes(event.key)) {
       event.preventDefault();
       if (drag?.pointerId !== undefined) return;

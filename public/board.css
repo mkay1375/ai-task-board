@@ -154,7 +154,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .status-group-header{color:var(--muted);font-size:12px;font-weight:500;margin:0 3px 8px}
 .task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--card-shadow);margin-bottom:10px;overflow:hidden;cursor:default}
 .task-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-.task-card[data-drag-task]{cursor:default;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.task-card[data-drag-task]{cursor:default;touch-action:auto;user-select:text;-webkit-user-select:text}
 .task-card[data-drag-task]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .board.card-dragging{user-select:none}
 .board>.lane.card-drop-target{background:color-mix(in srgb,var(--accent) 4%,var(--bg));border-radius:10px}
@@ -934,3 +934,22 @@ body { min-width:280px; }
  .status-chip{min-height:32px}
  .compact-toolbar .sort{margin:0 auto 0 0}
 }
+
+/* Compact drag grip beside the date. */
+.card-top-row{display:flex;align-items:flex-start;padding-right:10px}
+.card-top-row>.card-open{flex:1;min-width:0;padding-right:8px}
+.card-top-row time{white-space:nowrap}
+.card-drag-handle{
+  display:flex;align-items:center;justify-content:center;flex:0 0 25px;
+  width:25px;height:20px;margin-top:13px;padding:0 0 0 7px;
+  border:0;border-radius:4px;
+  background:transparent;color:var(--muted);cursor:grab;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  transition:background .15s,color .15s;
+}
+.card-drag-handle:hover,.card-drag-handle:focus-visible{color:var(--accent);background:var(--tint)}
+.card-drag-handle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grip-icon{display:block;width:12px;height:14px;fill:currentColor;flex-shrink:0}
+.card-is-dragging .card-drag-handle{color:var(--accent);background:var(--tint)}
+
+@media(max-width:760px){.card-drag-handle{flex-basis:30px;width:30px;height:28px;margin-top:9px}}
