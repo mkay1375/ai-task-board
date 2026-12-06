@@ -89,8 +89,51 @@ test('polling preserves creation evidence until completion and then retires the 
   const poll = id => record({ type: 'function_call', name: 'write_stdin', call_id: id,
     arguments: JSON.stringify({ session_id: 19, chars: '' }) });
   writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { session_id: 19, output: '' }) +
-    poll('one') + output('one', { session_id: 19, output: 'Working' }) +
+    poll('one') + output('one', { session_id: 19, output: 'Working\n' }) +
     poll('two') + output('two', { exit_code: 0, output: url }) +
     poll('stale') + output('stale', { exit_code: 0, output: 'https://github.com/acme/widget/pull/99' }));
   assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+}));
+
+test('accepts native rendered results only with their full command-result header', () => fixture(path => {
+  const nativeOutput = (id, value) => record({ type: 'function_call_output', call_id: id, output: value });
+  const direct = (id, cmd) => record({ type: 'function_call', name: 'exec_command', call_id: id,
+    arguments: JSON.stringify({ cmd }) });
+  const header = 'Chunk ID: b8d3f2\nWall time: 0.321 seconds\nProcess exited with code 0\nFinal output:\n';
+  writeFileSync(path, direct('view', 'gh pr view 42') + nativeOutput('view', header + url) +
+    direct('quoted', 'gh pr create --fill') + nativeOutput('quoted', 'Example result:\n' + header + url));
+  assert.deepEqual(readRolloutPulls(path).pulls, []);
+  appendFileSync(path, direct('create', 'gh pr create --fill') + nativeOutput('create', header + url + '\n'));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+}));
+
+test('preserves pending URLs and split chunks until successful completion', () => fixture(path => {
+  const poll = id => record({ type: 'function_call', name: 'write_stdin', call_id: id,
+    arguments: JSON.stringify({ session_id: 23, chars: '' }) });
+  writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { session_id: 23, output: url }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [], 'A URL without successful completion is not ownership');
+  appendFileSync(path, poll('done') + output('done', { exit_code: 0, output: '' }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+  writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { session_id: 23, output: url.slice(0, 20) }) +
+    poll('middle') + output('middle', { session_id: 23, output: url.slice(20, 35) }) +
+    poll('done') + output('done', { exit_code: 0, output: url.slice(35) + '\n' }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+}));
+
+test('native pending output is accumulated and failed sessions cannot be reused', () => fixture(path => {
+  const native = (id, status, text) => record({ type: 'function_call_output', call_id: id,
+    output: `Chunk ID: a1b2c3\nWall time: 1.001 seconds\n${status}\nOriginal token count: 15\nOutput:\n${text}` });
+  const direct = (id, name, args) => record({ type: 'function_call', name, call_id: id, arguments: JSON.stringify(args) });
+  writeFileSync(path, direct('create', 'exec_command', { cmd: 'gh pr create --fill' }) +
+    native('create', 'Process running with session ID 29', url.slice(0, 25)) +
+    direct('middle', 'write_stdin', { session_id: 29, chars: '' }) +
+    native('middle', 'Process running with session ID 29', url.slice(25)) +
+    direct('done', 'write_stdin', { session_id: 29, chars: '' }) +
+    native('done', 'Process exited with code 0', ''));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+  writeFileSync(path, direct('create', 'exec_command', { cmd: 'gh pr create --fill' }) +
+    native('create', 'Process running with session ID 29', url) +
+    direct('fail', 'write_stdin', { session_id: 29, chars: '' }) + native('fail', 'Process exited with code 1', '') +
+    direct('stale', 'write_stdin', { session_id: 29, chars: '' }) + native('stale', 'Process exited with code 0', url));
+  assert.deepEqual(readRolloutPulls(path).pulls, []);
 }));

@@ -82,7 +82,14 @@ function results(output) {
     try {
       const parsed = JSON.parse(value);
       return parsed?.status === 'fulfilled' ? [parsed.value] : [parsed];
-    } catch { return []; }
+    } catch {
+      // Native exec_command/write_stdin render metadata before stdout. Anchor the
+      // complete header so quoted metadata in arbitrary output is not evidence.
+      const native = value.match(/^Chunk ID: [^\n]+\nWall time: \d+(?:\.\d+)? seconds\n(?:Process exited with code (-?\d+)| ?Process running with session ID (\d+))\n(?:Original token count: \d+\n)?(?:Final output|Output):\n([\s\S]*)$/);
+      if (!native) return [];
+      return [{ output: native[3], ...(native[1] !== undefined
+        ? { exit_code: Number(native[1]) } : { session_id: Number(native[2]) }) }];
+    }
   }).filter(value => value && typeof value === 'object');
 }
 
@@ -120,16 +127,27 @@ export function readRolloutPulls(path) {
       if (!['function_call_output', 'custom_tool_call_output'].includes(item.type)) continue;
       const call = calls.get(item.call_id);
       if (!call) continue;
-      const create = call.create || sessions.get(call.session);
-      if (!create) continue;
+      const session = sessions.get(call.session);
+      if (!call.create && !session) continue;
       const output = results(item.output);
       // Multiple returned operations cannot be reliably associated with one command.
       if (output.length !== 1) continue;
       const result = output[0];
-      if (result.exit_code != null && call.session !== undefined) sessions.delete(call.session);
-      if (result.session_id !== undefined && result.exit_code == null) sessions.set(result.session_id, true);
-      if (result.exit_code !== 0 || typeof result.output !== 'string') continue;
-      const url = result.output.trim().split('\n').at(-1)?.trim();
+      if (result.exit_code != null) {
+        if (call.session !== undefined) sessions.delete(call.session);
+        if (result.session_id !== undefined) sessions.delete(result.session_id);
+      }
+      if (typeof result.output !== 'string') continue;
+      // Poll output contains only newly emitted bytes. Keep a bounded suffix until
+      // successful completion, including URLs split across multiple chunks.
+      const accumulated = Buffer.from((session?.output || '') + result.output).subarray(-tailBytes).toString('utf8');
+      if (result.exit_code == null) {
+        const sessionId = result.session_id ?? call.session;
+        if (Number.isSafeInteger(sessionId)) sessions.set(sessionId, { output: accumulated });
+        continue;
+      }
+      if (result.exit_code !== 0) continue;
+      const url = accumulated.trim().split('\n').at(-1)?.trim();
       const pull = parsePullUrl(url);
       if (pull && url === pullUrl(pull)) pulls.set(`${repoKey(pull)}/${pull.number}`, pull);
     }
