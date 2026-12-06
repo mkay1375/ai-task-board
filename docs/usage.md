@@ -80,6 +80,17 @@ Local chat and status changes use native file notifications and are pushed to op
 
 ### Task notes and titles
 
+Chats without a name or preview show a one-line shimmer in cards, List, and task
+details. The placeholder uses the same height as one line of title text. A title
+or preview arriving from Codex replaces it through the existing card title
+animation; a board-specific rename also replaces it immediately. The shimmer
+settles to a static placeholder after four sweeps and stays static when reduced
+motion is enabled. Restart the board and reload the page after updating; no
+connector restart or installer rerun is needed.
+
+Screenshots with synthetic tasks: [light appearance](images/title-shimmer-light.jpg)
+and [dark appearance](images/title-shimmer-dark.jpg).
+
 Use the small pencil beside a task title to rename it in place. The tick saves
 and the cross cancels; Enter saves a title and Escape cancels an edit.
 Click the note icon beside the rename pencil, or click an existing note, to edit

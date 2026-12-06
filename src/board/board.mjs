@@ -7,7 +7,7 @@ import { isDone, taskStatus } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
-const localFields = ['title', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount', 'pullSuggestions'];
+const localFields = ['title', 'titlePending', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount', 'pullSuggestions'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const statusKey = task => [task.codexStatus ?? null, task.pullState ?? null, taskStatus(task).label,
@@ -144,9 +144,11 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           projectFolders.set(thread.cwd, mainProjectFolder(thread.cwd));
         }
         const mainFolder = thread.mainProjectFolder || await projectFolders.get(thread.cwd) || null;
+        const title = thread.name?.trim() || thread.preview?.trim();
         const task = {
           ...previous, id, threadId: thread.id, instanceId: instance.id,
-          title: (thread.name?.trim() || thread.preview?.trim() || 'Untitled Codex chat').slice(0, 240),
+          title: (title || 'Untitled Codex chat').slice(0, 240),
+          titlePending: !title,
           project: basename(mainFolder || thread.cwd || '') || 'Codex',
           projectFolder: thread.cwd || null,
           mainProjectFolder: mainFolder,
@@ -438,6 +440,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
           ...task, resolvePulls: autoResolve.resolvePulls, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
+          titlePending: !task.customTitle && Boolean(task.titlePending),
           repositoryUrl: repo ? `https://${repo.host}/${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
           pullSuggestions: (task.pullSuggestions || []).map(pull => ({ url: pullUrl(pull), number: pull.number,

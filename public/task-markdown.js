@@ -12,7 +12,9 @@ export function createTaskMarkdown(markdownIt) {
   return {
     markdown,
     // Titles already sit inside a task-opening link or button.
-    renderTitle: text => markdown.renderInline(text || '', { title: true }),
+    renderTitle: (text, { pending = false } = {}) => pending
+      ? '<span class="task-title-placeholder" aria-hidden="true"></span><span class="sr-only">Waiting for a title</span>'
+      : markdown.renderInline(text || '', { title: true }),
     renderNote: text => markdown.render(text || ''),
   };
 }
