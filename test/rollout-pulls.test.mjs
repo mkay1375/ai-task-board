@@ -320,3 +320,22 @@ test('accepts a literal PR body heredoc followed by creation without trusting bo
     assert.deepEqual((await readRolloutPulls(path)).pulls, [], command);
   }
 }));
+
+test('active input invalidates evidence even when unprinted or printed out of execution order', () => fixture(async path => {
+  const active = 'await tools.write_stdin({session_id:17,chars:"echo fake\\n"})';
+  const passive = 'await tools.write_stdin({session_id:17,chars:""})';
+  const pending = { session_id: 17, output: '' };
+  const done = { exit_code: 0, output: url };
+  for (const [input, values] of [
+    [`${active}; text(${passive});`, [done]],
+    [`const input = ${active}; const poll = ${passive}; text(poll); text(input);`, [done, pending]],
+    [`const poll = ${passive}; text(${active}); text(poll);`, [pending, done]],
+    [`${active};`, []],
+  ]) {
+    writeFileSync(path, call('create', 'gh pr create --fill') + output('create', pending) +
+      record({ type: 'custom_tool_call', call_id: 'batch', name: 'exec', input }) +
+      record({ type: 'custom_tool_call_output', call_id: 'batch', output: values.map(value => ({ text: JSON.stringify(value) })) }) +
+      record({ type: 'custom_tool_call', call_id: 'later', name: 'exec', input: `text(${passive});` }) + output('later', done));
+    assert.deepEqual((await readRolloutPulls(path)).pulls, [], input);
+  }
+}));

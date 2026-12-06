@@ -87,13 +87,14 @@ function commandCalls(item) {
       // JSON.parse alone accepts duplicate keys; the AST check rejects them.
       const ast = parse(`(${item.arguments})`, { ecmaVersion: 'latest' });
       const command = toolCommand(name, literalArguments(ast.body[0]?.expression));
-      return command ? [command] : null;
+      return command ? { calls: [command], inputs: command.input ? [command.session] : [] } : null;
     }
     if (item.type !== 'custom_tool_call' || item.name !== 'exec' || typeof item.input !== 'string') return null;
     if (!/\btools\.(?:exec_command|write_stdin)\s*\(/.test(item.input)) return null;
     const program = parse(item.input, { ecmaVersion: 'latest', sourceType: 'module' });
     const variables = new Map();
     const printed = [];
+    const inputs = new Set();
     const member = (node, object, property) => node?.type === 'MemberExpression' && !node.computed &&
       node.object.type === 'Identifier' && node.object.name === object && node.property.name === property;
     function value(node) {
@@ -101,7 +102,11 @@ function commandCalls(item) {
       if (node?.type === 'Identifier') return variables.get(node.name);
       if (node?.type !== 'CallExpression' || node.arguments.length !== 1) return null;
       for (const name of ['exec_command', 'write_stdin']) {
-        if (member(node.callee, 'tools', name)) return toolCommand(name, literalArguments(node.arguments[0]));
+        if (member(node.callee, 'tools', name)) {
+          const command = toolCommand(name, literalArguments(node.arguments[0]));
+          if (command?.input) inputs.add(command.session);
+          return command;
+        }
       }
       if (['all', 'allSettled'].some(name => member(node.callee, 'Promise', name)) && node.arguments[0].type === 'ArrayExpression') {
         const entries = node.arguments[0].elements.map(value);
@@ -146,7 +151,7 @@ function commandCalls(item) {
       }
       return node.type === 'EmptyStatement';
     }
-    return program.body.every(statement) ? printed : null;
+    return program.body.every(statement) ? { calls: printed, inputs: [...inputs] } : null;
   } catch { return null; }
 }
 
@@ -185,8 +190,12 @@ function processRecord(line, state) {
   }
   if (['function_call', 'custom_tool_call'].includes(item.type)) remember(state.calls, item.call_id, commandCalls(item));
   if (!['function_call_output', 'custom_tool_call_output'].includes(item.type)) return;
-  const calls = state.calls.get(item.call_id);
-  if (!calls) return;
+  const commands = state.calls.get(item.call_id);
+  if (!commands) return;
+  const { calls, inputs } = commands;
+  // Execution and printing can have different orders. Conservatively invalidate
+  // every session receiving input in this wrapper, even if its result is unprinted.
+  for (const session of inputs) state.sessions.delete(session);
   const output = results(item.output);
   // Printed results have a known static order, including unrelated tool commands.
   if (output.length !== calls.length) return;
@@ -195,7 +204,7 @@ function processRecord(line, state) {
     const call = calls[index];
     // Keep result positions for active input in a mixed batch, but invalidate its
     // session: typed commands can no longer prove the original PR creation.
-    if (call.input) { state.sessions.delete(call.session); continue; }
+    if (call.input || inputs.includes(call.session) || inputs.includes(output[index].session_id)) continue;
     const session = state.sessions.get(call.session);
     if (!call.create && !session) continue;
     const result = output[index];
