@@ -30,6 +30,7 @@ test('empty and filtered On Hold stays available and keeps the selected mobile l
     captureCardPositions: () => new Map(), bindProjectLinks() {}, projectTarget: () => null,
     html: String, projectCodexMarkup: () => '', projectRepositoryMarkup: () => '',
     renderLane() {}, columnCollapse: { update() {} }, applyTaskHighlights() {},
+    statusFilter: { active: false, update() {} },
     updateCountdowns() {}, animateCardPositions() {},
   });
   vm.runInContext(render, context);
