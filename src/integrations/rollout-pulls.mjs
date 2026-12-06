@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { parse } from 'acorn';
 import { parsePullUrl, pullUrl, repoKey } from './github.mjs';
 
 const cache = new Map();
@@ -35,46 +36,101 @@ function createsPull(command) {
     !last.some(word => ['--help', '-h', '--web', '-w', '--dry-run'].includes(word.split('=')[0]));
 }
 
-// Flat literal arguments cover ordinary tool calls without interpreting JavaScript.
-// Reject duplicate keys, spreads, nested values, getters, and computed expressions.
-function literalArguments(source) {
+// Parse a conservative straight-line subset without executing rollout source. Tool
+// results can be printed directly, stored first, or printed from a static batch.
+function literalArguments(node) {
+  if (node?.type !== 'ObjectExpression') return null;
   const args = Object.create(null);
-  const entry = /\s*(?:"((?:\\.|[^"\\])*)"|([A-Za-z_$][\w$]*))\s*:\s*("(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?|true|false|null)\s*(,|$)/y;
-  let offset = 0;
-  while (source.slice(offset).trim()) {
-    entry.lastIndex = offset;
-    const match = entry.exec(source);
-    if (!match) return null;
-    const key = match[1] === undefined ? match[2] : JSON.parse(`"${match[1]}"`);
-    if (Object.hasOwn(args, key)) return null;
-    args[key] = JSON.parse(match[3]);
-    offset = entry.lastIndex;
+  for (const property of node.properties) {
+    if (property.type !== 'Property' || property.computed || property.method || property.kind !== 'init' ||
+        property.value.type !== 'Literal') return null;
+    const key = property.key.name ?? property.key.value;
+    if (typeof key !== 'string' || Object.hasOwn(args, key)) return null;
+    args[key] = property.value.value;
   }
   return args;
 }
 
-function commandCall(item) {
-  let name;
-  let args;
-  try {
-    if (item.type === 'function_call') {
-      name = item.name?.split('.').at(-1);
-      const source = item.arguments?.trim();
-      if (!source?.startsWith('{') || !source.endsWith('}')) return null;
-      args = literalArguments(source.slice(1, -1));
-    } else if (item.type === 'custom_tool_call' && item.name === 'exec' && typeof item.input === 'string') {
-      const match = item.input.match(/^\s*(?:text\(\s*)?await tools\.(exec_command|write_stdin)\(\s*\{([\s\S]*)\}\s*\)\s*\)?;?\s*$/);
-      if (!match) return null;
-      name = match[1];
-      args = literalArguments(match[2]);
-    }
-  } catch { return null; }
+function toolCommand(name, args) {
   if (!args) return null;
   if (name === 'exec_command') return { create: createsPull(args.cmd) };
   if (name === 'write_stdin' && (args.chars === undefined || args.chars === '') && Number.isSafeInteger(args.session_id)) {
     return { session: args.session_id };
   }
   return null;
+}
+
+function commandCalls(item) {
+  try {
+    if (item.type === 'function_call') {
+      const name = item.name?.split('.').at(-1);
+      if (!['exec_command', 'write_stdin'].includes(name)) return null;
+      const args = JSON.parse(item.arguments);
+      if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
+      // JSON.parse alone accepts duplicate keys; the AST check rejects them.
+      const ast = parse(`(${item.arguments})`, { ecmaVersion: 'latest' });
+      const command = toolCommand(name, literalArguments(ast.body[0]?.expression));
+      return command ? [command] : null;
+    }
+    if (item.type !== 'custom_tool_call' || item.name !== 'exec' || typeof item.input !== 'string') return null;
+    if (!/\btools\.(?:exec_command|write_stdin)\s*\(/.test(item.input)) return null;
+    const program = parse(item.input, { ecmaVersion: 'latest', sourceType: 'module' });
+    const variables = new Map();
+    const printed = [];
+    const member = (node, object, property) => node?.type === 'MemberExpression' && !node.computed &&
+      node.object.type === 'Identifier' && node.object.name === object && node.property.name === property;
+    function value(node) {
+      if (node?.type === 'AwaitExpression') return value(node.argument);
+      if (node?.type === 'Identifier') return variables.get(node.name);
+      if (node?.type !== 'CallExpression' || node.arguments.length !== 1) return null;
+      for (const name of ['exec_command', 'write_stdin']) {
+        if (member(node.callee, 'tools', name)) return toolCommand(name, literalArguments(node.arguments[0]));
+      }
+      if (['all', 'allSettled'].some(name => member(node.callee, 'Promise', name)) && node.arguments[0].type === 'ArrayExpression') {
+        const entries = node.arguments[0].elements.map(value);
+        return entries.every(entry => entry && !Array.isArray(entry)) ? entries : null;
+      }
+      return null;
+    }
+    function statement(node) {
+      if (node.type === 'VariableDeclaration' && node.kind === 'const') {
+        for (const declaration of node.declarations) {
+          if (declaration.id.type !== 'Identifier' || variables.has(declaration.id.name) ||
+              ['tools', 'text', 'Promise'].includes(declaration.id.name)) return false;
+          const result = value(declaration.init);
+          if (!result) return false;
+          variables.set(declaration.id.name, result);
+        }
+        return true;
+      }
+      if (node.type === 'ExpressionStatement') {
+        const expression = node.expression;
+        if (expression.type === 'CallExpression' && expression.callee.type === 'Identifier' &&
+            expression.callee.name === 'text' && expression.arguments.length === 1) {
+          const result = value(expression.arguments[0]);
+          if (!result || Array.isArray(result)) return false;
+          printed.push(result);
+          return true;
+        }
+        return Boolean(value(expression));
+      }
+      if (node.type === 'ForOfStatement' && !node.await && node.left.type === 'VariableDeclaration' &&
+          node.left.kind === 'const' && node.left.declarations.length === 1) {
+        const id = node.left.declarations[0].id;
+        const entries = value(node.right);
+        if (id.type !== 'Identifier' || variables.has(id.name) || ['tools', 'text', 'Promise'].includes(id.name) || !Array.isArray(entries)) return false;
+        for (const entry of entries) {
+          variables.set(id.name, entry);
+          const body = node.body.type === 'BlockStatement' ? node.body.body : [node.body];
+          if (!body.every(statement)) return false;
+          variables.delete(id.name);
+        }
+        return true;
+      }
+      return node.type === 'EmptyStatement';
+    }
+    return program.body.every(statement) ? printed : null;
+  } catch { return null; }
 }
 
 function results(output) {
@@ -95,6 +151,60 @@ function results(output) {
   }).filter(value => value && typeof value === 'object');
 }
 
+function remember(map, key, value, limit = 512) {
+  if (!map.has(key) && map.size >= limit) map.delete(map.keys().next().value);
+  map.set(key, value);
+}
+
+function processRecord(line, state) {
+  let event;
+  try { event = JSON.parse(line); } catch { return; }
+  const item = event.payload;
+  const message = text => { if (text) { state.messages.delete(text); remember(state.messages, text, text, 3); } };
+  if (event.type === 'event_msg' && item?.type === 'task_complete') message(item.last_agent_message);
+  if (event.type !== 'response_item' || !item) return;
+  if (item.type === 'message' && item.role === 'assistant' && item.phase === 'final_answer') {
+    message((item.content || []).map(part => part.text || '').join('\n'));
+  }
+  if (['function_call', 'custom_tool_call'].includes(item.type)) remember(state.calls, item.call_id, commandCalls(item));
+  if (!['function_call_output', 'custom_tool_call_output'].includes(item.type)) return;
+  const calls = state.calls.get(item.call_id);
+  if (!calls) return;
+  const output = results(item.output);
+  // Printed results have a known static order, including unrelated tool commands.
+  if (output.length !== calls.length) return;
+  state.calls.delete(item.call_id);
+  for (let index = 0; index < calls.length; index++) {
+    const call = calls[index];
+    const session = state.sessions.get(call.session);
+    if (!call.create && !session) continue;
+    const result = output[index];
+    if (result.exit_code != null) {
+      if (call.session !== undefined) state.sessions.delete(call.session);
+      if (result.session_id !== undefined) state.sessions.delete(result.session_id);
+    }
+    if (typeof result.output !== 'string') continue;
+    const accumulated = Buffer.from((session?.output || '') + result.output).subarray(-tailBytes).toString('utf8');
+    if (result.exit_code == null) {
+      const sessionId = result.session_id ?? call.session;
+      if (Number.isSafeInteger(sessionId)) remember(state.sessions, sessionId, { output: accumulated });
+      continue;
+    }
+    if (result.exit_code !== 0) continue;
+    const lines = accumulated.trim().split('\n').map(line => line.trim());
+    const urls = lines.filter(line => {
+      const pull = parsePullUrl(line);
+      return pull && line === pullUrl(pull);
+    });
+    if (urls.length !== 1) continue;
+    const url = lines.at(-1);
+    const pull = parsePullUrl(url);
+    if (pull && url === pullUrl(pull)) remember(state.pulls, `${repoKey(pull)}/${pull.number}`, pull);
+  }
+}
+
+// Read complete records in bounded chunks once, then only appended bytes. Ownership
+// survives later review output instead of disappearing outside a 64KB tail window.
 export function readRolloutPulls(path) {
   const empty = { pulls: [], messages: [] };
   if (!path) return empty;
@@ -105,66 +215,40 @@ export function readRolloutPulls(path) {
     const previous = cache.get(path);
     if (previous?.version === version) return previous.result;
     const size = Number(info.size);
-    const length = Math.min(size, tailBytes);
-    const buffer = Buffer.allocUnsafe(length);
     fd = openSync(path, 'r');
-    const count = readSync(fd, buffer, 0, length, size - length);
-    const lines = buffer.toString('utf8', 0, count).split('\n');
-    if (size > length) lines.shift(); // Never parse a partial first record.
-    const calls = new Map();
-    const sessions = new Map();
-    const pulls = new Map();
-    const messages = [];
-    for (const line of lines) {
-      let event;
-      try { event = JSON.parse(line); } catch { continue; }
-      const item = event.payload;
-      if (event.type === 'event_msg' && item?.type === 'task_complete' && item.last_agent_message) messages.push(item.last_agent_message);
-      if (event.type !== 'response_item' || !item) continue;
-      if (item.type === 'message' && item.role === 'assistant' && item.phase === 'final_answer') {
-        const text = (item.content || []).map(part => part.text || '').join('\n');
-        if (text) messages.push(text);
+    let state = previous;
+    if (state && info.ino === state.ino && size > state.offset) {
+      const checkpoint = Buffer.alloc(state.checkpoint.length);
+      readSync(fd, checkpoint, 0, checkpoint.length, state.offset - checkpoint.length);
+      if (!checkpoint.equals(state.checkpoint)) state = null;
+    } else state = null;
+    if (!state) state = { ino: info.ino, offset: 0, remainder: Buffer.alloc(0), skipping: false,
+      calls: new Map(), sessions: new Map(), pulls: new Map(), messages: new Map() };
+    const buffer = Buffer.allocUnsafe(tailBytes);
+    while (state.offset < size) {
+      const count = readSync(fd, buffer, 0, Math.min(buffer.length, size - state.offset), state.offset);
+      if (!count) break;
+      state.offset += count;
+      // Buffer records until newline so multibyte UTF-8 cannot be split by reads.
+      const data = Buffer.concat([state.remainder, buffer.subarray(0, count)]);
+      let start = 0;
+      for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, start)) {
+        if (!state.skipping && end - start <= 1024 * 1024) processRecord(data.toString('utf8', start, end), state);
+        state.skipping = false;
+        start = end + 1;
       }
-      if (['function_call', 'custom_tool_call'].includes(item.type)) calls.set(item.call_id, commandCall(item));
-      if (!['function_call_output', 'custom_tool_call_output'].includes(item.type)) continue;
-      const call = calls.get(item.call_id);
-      if (!call) continue;
-      const session = sessions.get(call.session);
-      if (!call.create && !session) continue;
-      const output = results(item.output);
-      // Multiple returned operations cannot be reliably associated with one command.
-      if (output.length !== 1) continue;
-      const result = output[0];
-      if (result.exit_code != null) {
-        if (call.session !== undefined) sessions.delete(call.session);
-        if (result.session_id !== undefined) sessions.delete(result.session_id);
-      }
-      if (typeof result.output !== 'string') continue;
-      // Poll output contains only newly emitted bytes. Keep a bounded suffix until
-      // successful completion, including URLs split across multiple chunks.
-      const accumulated = Buffer.from((session?.output || '') + result.output).subarray(-tailBytes).toString('utf8');
-      if (result.exit_code == null) {
-        const sessionId = result.session_id ?? call.session;
-        if (Number.isSafeInteger(sessionId)) sessions.set(sessionId, { output: accumulated });
-        continue;
-      }
-      if (result.exit_code !== 0) continue;
-      const lines = accumulated.trim().split('\n').map(line => line.trim());
-      const urls = lines.filter(line => {
-        const pull = parsePullUrl(line);
-        return pull && line === pullUrl(pull);
-      });
-      if (urls.length !== 1) continue;
-      const url = lines.at(-1);
-      const pull = parsePullUrl(url);
-      if (pull && url === pullUrl(pull)) pulls.set(`${repoKey(pull)}/${pull.number}`, pull);
+      const remainder = data.subarray(start);
+      state.skipping ||= remainder.length > 1024 * 1024;
+      state.remainder = state.skipping ? Buffer.alloc(0) : Buffer.from(remainder);
     }
-    const result = { pulls: [...pulls.values()], messages: [...new Set(messages)].reverse().slice(0, 3) };
-    // Bound lifetime memory independently of the number of sessions ever visited.
-    if (cache.size >= 512) cache.delete(cache.keys().next().value);
-    cache.set(path, { version, result });
-    return result;
+    state.checkpoint = Buffer.alloc(Math.min(state.offset, 128));
+    readSync(fd, state.checkpoint, 0, state.checkpoint.length, state.offset - state.checkpoint.length);
+    state.version = version;
+    state.result = { pulls: [...state.pulls.values()], messages: [...state.messages.values()].reverse() };
+    remember(cache, path, state);
+    return state.result;
   } catch {
+    cache.delete(path);
     return empty;
   } finally {
     if (fd !== undefined) closeSync(fd);

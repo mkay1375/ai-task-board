@@ -73,7 +73,7 @@ test('multiple PR creations in one command cannot masquerade as unique ownership
   assert.deepEqual(readRolloutPulls(path).pulls, [], 'multiple canonical PR URLs are ambiguous');
 }));
 
-test('invalidates cached tails on append, truncation, and replacement', () => fixture(path => {
+test('invalidates cached results on append, truncation, and replacement', () => fixture(path => {
   writeFileSync(path, call('create', 'gh pr create --fill'));
   assert.deepEqual(readRolloutPulls(path).pulls, []);
   appendFileSync(path, output('create', { exit_code: 0, output: url }));
@@ -84,10 +84,10 @@ test('invalidates cached tails on append, truncation, and replacement', () => fi
   assert.deepEqual(readRolloutPulls(path), { pulls: [], messages: [] });
 }));
 
-test('bounds reads and safely ignores incomplete records or uncorrelated results beyond its window', () => fixture(path => {
+test('keeps correlated creations across large logs and ignores incomplete records', () => fixture(path => {
   const padding = JSON.stringify({ type: 'unrelated', text: 'x'.repeat(70000) }) + '\n';
   writeFileSync(path, call('old', 'gh pr create --fill') + padding + output('old', { exit_code: 0, output: url }));
-  assert.deepEqual(readRolloutPulls(path).pulls, []);
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
   appendFileSync(path, call('recent', 'gh pr create --fill') + output('recent', { exit_code: 0, output: url }) + '{partial');
   assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
 }));
@@ -159,4 +159,64 @@ test('native pending output is accumulated and failed sessions cannot be reused'
     direct('fail', 'write_stdin', { session_id: 29, chars: '' }) + native('fail', 'Process exited with code 1', '') +
     direct('stale', 'write_stdin', { session_id: 29, chars: '' }) + native('stale', 'Process exited with code 0', url));
   assert.deepEqual(readRolloutPulls(path).pulls, []);
+}));
+
+
+test('recognizes ordinary variable wrappers and static result batches', () => fixture(path => {
+  const wrapped = input => record({ type: 'custom_tool_call', call_id: 'wrapper', name: 'exec', input });
+  for (const input of [
+    'const result = await tools.exec_command({cmd:"gh pr create --fill"}); text(result);',
+    '// @exec: {"yield_time_ms":1000}\nconst result = await tools.exec_command({cmd:"gh pr create --fill"}); text(result);',
+    'const results = await Promise.allSettled([tools.exec_command({cmd:"gh pr create --fill"})]); for (const result of results) text(result);',
+  ]) {
+    writeFileSync(path, wrapped(input) + output('wrapper', { exit_code: 0, output: url }));
+    assert.deepEqual(readRolloutPulls(path).pulls, [pull], input);
+  }
+  writeFileSync(path, wrapped('const results = await Promise.allSettled([tools.exec_command({cmd:"gh pr view 9"}), tools.exec_command({cmd:"gh pr create --fill"})]); for (const result of results) text(result);') +
+    record({ type: 'custom_tool_call_output', call_id: 'wrapper', output: [
+      { type: 'input_text', text: JSON.stringify({ status: 'fulfilled', value: { exit_code: 0, output: 'https://github.com/acme/widget/pull/9' } }) },
+      { type: 'input_text', text: JSON.stringify({ status: 'fulfilled', value: { exit_code: 0, output: url } }) },
+    ] }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull], 'static settled results preserve command association');
+  writeFileSync(path, wrapped('text(await tools.exec_command({cmd:"gh pr view 9"})); text(await tools.exec_command({cmd:"gh pr create --fill"}));') +
+    record({ type: 'custom_tool_call_output', call_id: 'wrapper', output: [
+      { type: 'input_text', text: JSON.stringify({ exit_code: 0, output: 'https://github.com/acme/widget/pull/9' }) },
+      { type: 'input_text', text: JSON.stringify({ exit_code: 0, output: url }) },
+    ] }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull], 'only the matching creation result establishes ownership');
+}));
+
+test('does not infer execution from dead code, dynamic wrappers, or fabricated results', () => fixture(path => {
+  const sources = [
+    'if (false) text(await tools.exec_command({cmd:"gh pr create --fill"}));',
+    'const run = () => tools.exec_command({cmd:"gh pr create --fill"});',
+    'text({exit_code:0,output:"https://github.com/acme/widget/pull/42"});',
+    'const result = await tools.exec_command({cmd:"gh pr view 42"}); text(result);',
+    'const result = await tools.exec_command({cmd:"gh pr create --fill"}); result.output="fake"; text(result);',
+    'const text = console.log; text(await tools.exec_command({cmd:"gh pr create --fill"}));',
+  ];
+  for (const input of sources) {
+    writeFileSync(path, record({ type: 'custom_tool_call', call_id: 'wrapper', name: 'exec', input }) +
+      output('wrapper', { exit_code: 0, output: url }));
+    assert.deepEqual(readRolloutPulls(path).pulls, [], input);
+  }
+}));
+
+test('preserves ownership after a large append and parses split records incrementally', () => fixture(path => {
+  writeFileSync(path, call('create', 'gh pr create --fill') + output('create', { exit_code: 0, output: url }));
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+  appendFileSync(path, JSON.stringify({ type: 'unrelated', text: 'x'.repeat(2 * 1024 * 1024) }) + '\n');
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+  const completed = record({ type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: 'Synthetic review complete ✓' }] });
+  const bytes = Buffer.from(completed);
+  const split = bytes.indexOf(Buffer.from('✓')) + 1;
+  appendFileSync(path, bytes.subarray(0, split));
+  assert.deepEqual(readRolloutPulls(path).messages, []);
+  appendFileSync(path, bytes.subarray(split));
+  assert.deepEqual(readRolloutPulls(path), { pulls: [pull], messages: ['Synthetic review complete ✓'] });
+  // Reopening a previously unseen path proves the initial scan also keeps old evidence.
+  const copy = path + '.copy';
+  writeFileSync(copy, call('create', 'gh pr create --fill') + output('create', { exit_code: 0, output: url }) +
+    JSON.stringify({ type: 'unrelated', text: 'x'.repeat(2 * 1024 * 1024) }) + '\n' + completed);
+  assert.deepEqual(readRolloutPulls(copy), { pulls: [pull], messages: ['Synthetic review complete ✓'] });
 }));
