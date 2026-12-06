@@ -10,7 +10,8 @@ body{margin:0;background:var(--bg);color:var(--ink)}
 button,input,textarea,select{font:inherit;color:inherit}
 button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
-button:disabled{cursor:wait;opacity:.6}
+button:disabled{cursor:not-allowed;opacity:.6}
+button:disabled[aria-busy=true],[aria-busy=true] button:disabled{cursor:wait}
 a{color:var(--accent);text-decoration:none}
 button{border:0;background:none}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -124,7 +125,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .status-group+.status-group{margin-top:16px}
 .status-group>ul{list-style:none;padding:0;margin:0}
 .status-group-header{color:var(--muted);font-size:12px;font-weight:500;margin:0 3px 8px}
-.task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--card-shadow);margin-bottom:10px;overflow:hidden}
+.task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--card-shadow);margin-bottom:10px;overflow:hidden;cursor:pointer}
 .task-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .card-open{display:block;width:100%;text-align:left;padding:15px 15px 12px}
 .card-context{display:flex;align-items:center;justify-content:space-between;gap:7px;font-size:12px;color:var(--muted);margin-bottom:10px}
@@ -161,7 +162,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .mobile-lanes{display:none}
 .list-head,.list-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 140px 90px;gap:15px;align-items:center;padding:13px 15px}
 .list-head{font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
-.list-row{width:100%;border-bottom:1px solid var(--line);font-size:14px;text-align:left;background:var(--surface)}
+.list-row{width:100%;border-bottom:1px solid var(--line);font-size:14px;text-align:left;background:var(--surface);cursor:pointer}
 .list-row:hover{background:var(--hover)}
 .list-task{display:flex;align-items:center;gap:12px;min-width:0;padding:0;text-align:left}
 .list-task strong{font-size:14px;font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -643,8 +644,8 @@ body { min-width:280px; }
 .task-text-ghost{position:absolute!important;z-index:30;pointer-events:none;user-select:none;margin:0!important;overflow:hidden;box-sizing:border-box}
 .task-note-more{font-size:11px;color:var(--accent);padding:4px 0 0}
 .task-note-area:has(.task-inline-editor) .task-note-more{display:none}
-.task-inline-editor{min-width:0;flex:1;margin:0}
-.task-inline-editor textarea{display:block;width:100%;min-height:72px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:transparent;resize:vertical}
+.task-inline-editor{min-width:0;flex:1;margin:0;cursor:default}
+.task-inline-editor textarea{display:block;width:100%;min-height:72px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:transparent;resize:vertical;cursor:text}
 .task-inline-editor textarea:focus{outline:none;border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 .task-title-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:start}
 .task-title-editor textarea{min-height:24px;resize:none;overflow:hidden;padding:1px 0 2px;border:0;border-bottom:1px solid var(--line);border-radius:0}

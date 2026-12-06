@@ -49,11 +49,12 @@ export function editTaskField({ entry, field, target, request, apply, refresh, t
     const value = input.value.trim();
     if (field === 'title' && !value) { error.textContent = 'Enter a task title.'; error.hidden = false; input.focus(); return; }
     state.pending = true; save.disabled = cancel.disabled = input.disabled = true; error.hidden = true;
+    form.setAttribute('aria-busy', 'true');
     try {
       const data = await request(`/api/${entry.kind === 'todo' ? 'todos' : 'tasks'}/${encodeURIComponent(entry.task.id)}/${field === 'title' ? 'rename' : 'note'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: value }) });
       active = null; apply(data); refresh(); focusControl();
     } catch (failure) { error.textContent = failure.message; error.hidden = false; }
-    finally { state.pending = false; save.disabled = cancel.disabled = input.disabled = false; if (active === state) input.focus(); }
+    finally { state.pending = false; save.disabled = cancel.disabled = input.disabled = false; form.removeAttribute('aria-busy'); if (active === state) input.focus(); }
   });
   grow(); input.focus(); if (field === 'title') input.select();
 }

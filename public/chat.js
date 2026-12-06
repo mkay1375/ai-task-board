@@ -20,6 +20,7 @@ markdown.renderer.rules.link_open = (tokens, index, options, _env, renderer) => 
 
 async function loadMessages() {
   older.disabled = true;
+  older.setAttribute('aria-busy', 'true');
   try {
     const query = cursor ? `?${new URLSearchParams({ before: cursor })}` : '';
     const response = await fetch(`/api/chats/${chatId}${query}`);
@@ -52,6 +53,7 @@ async function loadMessages() {
     state.textContent = error.message || 'The chat could not be loaded.';
   } finally {
     older.disabled = false;
+    older.removeAttribute('aria-busy');
   }
 }
 
