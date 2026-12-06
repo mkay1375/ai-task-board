@@ -209,3 +209,35 @@ test('counts full session user messages, appended records, and rewritten rollout
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('recovers creation evidence and missing final replies from a bounded rollout tail', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'task-board-pull-evidence-'));
+  const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
+  const history = new DatabaseSync(join(directory, 'thread_history_1.sqlite'));
+  let store;
+  try {
+    state.exec(`CREATE TABLE threads (id, cwd, name, preview, first_user_message, title, created_at INTEGER,
+      updated_at INTEGER, git_branch, git_origin_url, archived, source, thread_source, rollout_path);
+      CREATE TABLE thread_attachments (thread_id, attachment_type, identity_key, payload);`);
+    history.exec(`CREATE TABLE thread_turns (thread_id, status, rollout_ordinal, final_agent_item_id);
+      CREATE TABLE thread_items (thread_id, item_id, item_json, rollout_ordinal, item_type);
+      INSERT INTO thread_turns VALUES ('chat', 'completed', 1, NULL);`);
+    const path = join(directory, 'chat.jsonl');
+    const url = 'https://github.com/acme/widget/pull/42';
+    const record = payload => JSON.stringify({ type: 'response_item', payload }) + '\n';
+    writeFileSync(path, record({ type: 'function_call', name: 'exec_command', call_id: 'create',
+      arguments: JSON.stringify({ cmd: 'gh pr create --fill' }) }) +
+      record({ type: 'function_call_output', call_id: 'create', output: JSON.stringify({ exit_code: 0, output: url }) }) +
+      record({ type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: `Created ${url}` }] }));
+    state.prepare('INSERT INTO threads (id, rollout_path) VALUES (?, ?)').run('chat', path);
+    store = openCodexStore(directory, { live: true });
+    assert.deepEqual(store.createdPulls('chat'), [{ host: 'github.com', owner: 'acme', name: 'widget', number: 42 }]);
+    assert.deepEqual([...store.finalMessages('chat')], [`Created ${url}`]);
+    assert.deepEqual(store.createdPulls('unknown'), []);
+    assert.deepEqual([...store.finalMessages('unknown')], []);
+  } finally {
+    store?.close();
+    history.close(); state.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { chatMessage, turnActivity } from './chat.mjs';
+import { readRolloutPulls } from './rollout-pulls.mjs';
 
 let cacheDirectory;
 const snapshots = new Map();
@@ -213,6 +214,8 @@ export function openCodexStore(directory, { live = false } = {}) {
         AND COALESCE(thread_source, 'user') = 'user'
       ORDER BY updated_at DESC
     `);
+    const rollout = hasRollout ? state.prepare('SELECT rollout_path FROM threads WHERE id = ?') : null;
+    const threadRollout = threadId => rollout?.get(threadId)?.rollout_path;
     const attachments = state.prepare(`
       SELECT identity_key AS identityKey, payload FROM thread_attachments
       WHERE thread_id = ? AND attachment_type = 'pull_request'
@@ -246,11 +249,16 @@ export function openCodexStore(directory, { live = false } = {}) {
       attachments(threadId) {
         return attachments.all(threadId).map(row => ({ ...row, payload: JSON.parse(row.payload) }));
       },
+      createdPulls(threadId) {
+        return readRolloutPulls(threadRollout(threadId)).pulls;
+      },
       *finalMessages(threadId) {
+        let found = false;
         for (const { item_json } of replies?.all(threadId) || []) {
           const message = item_json && JSON.parse(item_json);
-          if (message?.type === 'agentMessage' && message.text) yield message.text;
+          if (message?.type === 'agentMessage' && message.text) { found = true; yield message.text; }
         }
+        if (!found) yield* readRolloutPulls(threadRollout(threadId)).messages;
       },
       activity(thread) {
         const turn = latest?.get(thread.id);

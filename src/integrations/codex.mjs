@@ -249,6 +249,7 @@ export async function openThreadStore({ id, store: storePath, home, socket, viaH
         }
       },
       attachments: threadId => fallback ? fallback.attachments(threadId) : rows.get(threadId).attachments,
+      createdPulls: threadId => fallback ? fallback.createdPulls(threadId) : rows.get(threadId).createdPulls || [],
       finalMessages: threadId => fallback ? fallback.finalMessages(threadId) : rows.get(threadId).messages,
       activity: thread => fallback ? fallback.activity(thread) : rows.get(thread.id).activity,
       conversation: (threadId, cursor) => host('conversation', { instanceId: id, threadId, cursor }),
@@ -272,6 +273,7 @@ export async function openThreadStore({ id, store: storePath, home, socket, viaH
   return {
     threads: since => recentThreads(codex, since),
     attachments: id => pullAttachments(codex, id),
+    createdPulls: () => [],
     finalMessages: id => recentFinalMessages(codex, id),
     activity: thread => chatActivity(codex, thread),
     conversation: (id, cursor) => chatConversation(codex, id, cursor),
