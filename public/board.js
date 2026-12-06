@@ -474,7 +474,6 @@ function renderTasks(force = false) {
   $('project-folder').hidden = !selectedProject || !folder;
   $('project-folder').textContent = folder || '';
   $('project-folder').title = folder || '';
-  $('board-description').hidden = !$('project-folder').hidden;
   for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
   $('mobile-lanes').innerHTML = Object.entries(laneNames).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
   for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
@@ -490,6 +489,7 @@ function renderTasks(force = false) {
   }
   columnCollapse.update(visible);
   $('column-layout').hidden = view !== 'board';
+  $('display-settings').hidden = view !== 'board';
   $('board').hidden = view !== 'board';
   $('mobile-lanes').hidden = view !== 'board';
   $('list-view').hidden = view !== 'list';
@@ -1068,8 +1068,19 @@ const feed = createBoardFeed({ fetchBoard: () => request('/api/board'), onBoard:
   onError: () => syncStatus.error('Board disconnected') });
 setupNavigation();
 setupSidebarResize(document.querySelector('.app'), $('rail'), $('sidebar-resize'));
-$('board-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
-$('board-date').dateTime = new Date().toISOString().slice(0, 10);
+const displaySettings = $('display-settings');
+document.addEventListener('click', event => {
+  if (!displaySettings.contains(event.target)) displaySettings.open = false;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && displaySettings.open) {
+    displaySettings.open = false;
+    displaySettings.querySelector('summary').focus();
+  }
+});
+displaySettings.addEventListener('focusout', event => {
+  if (!displaySettings.contains(event.relatedTarget)) displaySettings.open = false;
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
 renderTasks();
