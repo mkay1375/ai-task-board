@@ -7,7 +7,7 @@ export function projectName(value = '') {
       : word[0].toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(' ');
 }
 
-export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && !task.reopened && task.autoResolve?.state !== 'pending'));
+export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened && task.autoResolve?.state !== 'pending'));
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 
@@ -22,7 +22,7 @@ export function projectTarget(entries) {
 export function taskStatus(task) {
   if (task.autoResolve?.state === 'resolved') return { kind: 'complete', label: 'Auto-resolved', icon: 'check' };
   if (task.manualDone) return { kind: 'complete', label: 'Marked resolved', icon: 'check' };
-  if (task.pullState === 'merged' && !task.reopened) return { kind: 'complete', label: 'PR merged', icon: 'check' };
+  if (task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened) return { kind: 'complete', label: 'PR merged', icon: 'check' };
   if (/in progress|Codex running/.test(task.codexStatus || '')) return { kind: 'progress', label: 'Codex running', icon: 'clock' };
   if (/Waiting for (approval|input)/.test(task.codexStatus || '')) return { kind: 'warning', label: task.codexStatus, icon: 'clock', attention: true };
   let warning = task.githubError ? 'GitHub check failed'
@@ -32,6 +32,20 @@ export function taskStatus(task) {
   if (task.pullState === 'open') return { kind: 'open', label: 'PR open', icon: 'pr' };
   if (task.codexStatus === 'Last turn completed') return { kind: 'complete', label: 'Turn completed', icon: 'check' };
   return { kind: 'unknown', label: task.codexStatus || 'Activity unavailable', icon: 'clock' };
+}
+
+export function runningStartedAt(task) {
+  return taskStatus(task).kind === 'progress' && Number.isFinite(task.turn?.startedAt)
+    && task.turn.startedAt > 0 && !Number.isFinite(task.turn.completedAt) ? task.turn.startedAt : null;
+}
+
+export function formatRunningTime(startedAt, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
 }
 
 export function todoStatus(todo) {

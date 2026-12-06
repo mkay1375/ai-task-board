@@ -144,6 +144,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px}
 .status{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.5;color:var(--muted)}
 .status .icon{height:12px;width:12px}
+.running-time{white-space:nowrap;font-variant-numeric:tabular-nums}
 .status.running{color:var(--blue)}
 .status.waiting{color:var(--amber)}
 .status.merged,.status.complete{color:var(--green)}

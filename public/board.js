@@ -13,7 +13,7 @@ import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { setupCardDrag } from './card-drag.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupDialogDismiss } from './dialog-dismiss.js';
@@ -151,8 +151,18 @@ function toast(message, action) {
   $('toast').hidden = false;
   toastTimer = setTimeout(() => { $('toast').hidden = true; undo = null; }, action ? 10000 : 4500);
 }
-function statusMarkup(status) {
-  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span></span>`;
+function statusMarkup(status, task) {
+  const startedAt = task && runningStartedAt(task);
+  const runtime = startedAt ? `<span class="running-time" data-running-start="${startedAt}" title="Elapsed time since this turn started">· ${formatRunningTime(startedAt, Date.now() + serverOffset)}</span>` : '';
+  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime}</span>`;
+}
+
+function updateRunningTimes() {
+  const now = Date.now() + serverOffset;
+  document.querySelectorAll('[data-running-start]').forEach(element => {
+    const text = `· ${formatRunningTime(Number(element.dataset.runningStart), now)}`;
+    if (element.textContent !== text) element.textContent = text;
+  });
 }
 function attentionMarkup(task, kind, status) {
   if (!status.attention) return '';
@@ -173,7 +183,7 @@ function autoResolveMarkup(task) {
   const auto = task.autoResolve;
   if (auto?.state !== 'pending') return '';
   const delayMs = auto.delayMs || 30000; // Preserve countdowns saved before configurable delays.
-  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>${auto.reason === 'merge' ? 'PR merged' : 'Quick answer'} · moves to Resolved when the bar fills</p></div>`;
+  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>${auto.reason === 'merge' ? 'PR merged' : auto.reason === 'close' ? 'PR closed' : 'Quick answer'} · moves to Resolved when the bar fills</p></div>`;
 }
 function updateCountdowns() {
   document.querySelectorAll('[data-auto-deadline]').forEach(panel => {
@@ -241,7 +251,7 @@ function card(entry) {
   const name = instanceName(task);
   const primary = taskClickActions(entry, cardClick.value).primary;
   const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
-  item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
+  item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status, task)}</div>`;
   item.prepend(open);
   if (kind === 'chat') {
     const handle = document.createElement('button');
@@ -523,7 +533,7 @@ function renderTasks(force = false) {
   $('list-view').hidden = view !== 'list';
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
-  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status, entry.task)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
   bindProjectLinks($('list-view'));
   $('list-view').querySelectorAll('.list-entry').forEach((row, index) => {
     const actions = document.createElement('div');
@@ -762,7 +772,7 @@ function renderDetail() {
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status, task)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
@@ -1002,6 +1012,7 @@ $('settings').addEventListener('click', () => {
   if (!board) return;
   $('settings-error').hidden = true;
   $('auto-resolve-enabled').checked = board.autoResolve.enabled;
+  $('resolve-pulls').checked = board.autoResolve.resolvePulls;
   $('auto-resolve-delay').value = board.autoResolve.delaySeconds;
   $('short-task-seconds').value = board.autoResolve.shortTaskSeconds;
   $('max-user-messages').value = board.autoResolve.maxUserMessages;
@@ -1039,6 +1050,7 @@ $('settings-form').addEventListener('submit', async event => {
   const themePreference = $('theme').value;
   const autoResolve = {
     enabled: $('auto-resolve-enabled').checked,
+    resolvePulls: $('resolve-pulls').checked,
     delaySeconds: Number($('auto-resolve-delay').value),
     shortTaskSeconds: Number($('short-task-seconds').value),
     maxUserMessages: Number($('max-user-messages').value),
@@ -1103,5 +1115,6 @@ displaySettings.addEventListener('focusout', event => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
+setInterval(updateRunningTimes, 1000);
 renderTasks();
 void load();

@@ -1,13 +1,23 @@
+import { randomUUID } from 'node:crypto';
+
 export const autoResolveDelayMs = 30000;
 
 // Called only after a successful local lifecycle read. Never infer duration from
 // chat creation/update times: resumed chats can contain many separate requests.
 export function reconcileAutoResolve(task, previous, now = Date.now(), settings = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 }) {
-  if (task.autoResolve?.reason === 'merge' && task.pullState === 'merged') {
+  if ((task.autoResolve?.reason === 'merge' && task.pullState === 'merged') ||
+      (task.autoResolve?.reason === 'close' && (task.pullState === 'closed' || task.autoResolve.state === 'cancelled'))) {
+    if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false ||
+        /in progress|Codex running|Waiting for (approval|input)/.test(task.codexStatus || ''))) {
+      task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+      task.reopened = true;
+    }
     if (task.autoResolve.state === 'pending' && now >= task.autoResolve.deadline) {
       task.autoResolve = { ...task.autoResolve, state: 'resolved' };
     }
-    return;
+    const newTurnAfterCancellation = task.autoResolve.reason === 'close' &&
+      task.autoResolve.state === 'cancelled' && task.turn?.id && task.turn.id !== task.autoResolve.sourceTurnId;
+    if (!newTurnAfterCancellation) return;
   }
   const turn = task.turn;
   const completed = task.codexStatus === 'Last turn completed';
@@ -20,7 +30,7 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
     else if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;
   }
-  if (!settings.enabled || task.later || !completed || !turn) {
+  if (!settings.enabled || (settings.resolvePulls === false && ['merged', 'closed'].includes(task.pullState)) || task.later || !completed || !turn) {
     if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;
   }
@@ -46,11 +56,21 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
     ...(eligible ? { deadline: now + delayMs, delayMs } : {}) };
 }
 
-// A newly confirmed merge gets its own countdown, even without turn timing.
-export function reconcileMergedPull(task, previous, now, settings) {
-  if (task.pullState !== 'merged' || previous?.pullState === 'merged' ||
-      task.manualDone || task.later || !settings.enabled) return;
+// A newly confirmed PR closure gets its own countdown, even without turn timing.
+export function reconcileClosedPull(task, previous, now, settings) {
+  if (task.pullState === 'open' && task.autoResolve?.reason === 'close' &&
+      ['pending', 'resolved'].includes(task.autoResolve.state)) {
+    task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+    task.reopened = true;
+  }
+  if (!['merged', 'closed'].includes(task.pullState) || previous?.pullState === task.pullState ||
+      task.manualDone || task.later) return;
+  if (!settings.enabled || settings.resolvePulls === false) {
+    task.reopened = true;
+    return;
+  }
   const delayMs = settings.delaySeconds * 1000;
-  task.autoResolve = { reason: 'merge', turnId: `merge:${task.mergedAt}:${task.pull?.number}`,
+  const reason = task.pullState === 'merged' ? 'merge' : 'close';
+  task.autoResolve = { reason, turnId: `${reason}:${randomUUID()}`, sourceTurnId: task.turn?.id ?? null,
     state: 'pending', deadline: now + delayMs, delayMs };
 }

@@ -146,7 +146,7 @@ const server = createServer(async (req, res) => {
     if (method === 'POST' && path === '/api/settings') {
       const value = await readJson(req, 4096);
       if (!await board.saveAutoResolve(value?.autoResolve)) {
-        return json(res, 400, { error: 'Choose an auto-resolve delay between 1 and 3600 seconds, a short-task limit between 1 and 86400 seconds, a maximum user-message count between 0 and 1000000, and an enabled or disabled state.' });
+        return json(res, 400, { error: 'Choose an auto-resolve delay between 1 and 3600 seconds, a short-task limit between 1 and 86400 seconds, a maximum user-message count between 0 and 1000000, and boolean enabled and PR auto-resolve states.' });
       }
       return json(res, 200, snapshot());
     }

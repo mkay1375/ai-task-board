@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { loadInstances } from '../src/integrations/instances.mjs';
 import { createBoard } from '../src/board/board.mjs';
+import { boardEntries } from '../public/board-model.js';
 import { parsePullUrl } from '../src/integrations/github.mjs';
 
-test('discovers chats and only moves a task to Resolved after a confirmed merge', async () => {
+test('discovers chats and controls automatic resolution for closed and merged PRs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'task-board-test-'));
   const bin = join(root, 'bin');
   const flag = join(root, 'merged');
@@ -83,6 +84,16 @@ console.log(JSON.stringify(result));
     assert.equal(card('attachment').pullState, 'merged');
     assert.equal(card('branch').pullState, 'closed');
     await board.link('local-untied', parsePullUrl(`${repo}/pull/6`));
+    assert.equal(card('attachment').autoResolve.reason, 'merge');
+    assert.equal(card('branch').autoResolve.reason, 'close');
+    assert.equal(card('branch').autoResolve.state, 'pending');
+    await board.saveAutoResolve({ ...board.snapshot().autoResolve, resolvePulls: false });
+    assert.equal(card('attachment').autoResolve.state, 'cancelled');
+    assert.equal(card('branch').autoResolve.state, 'cancelled');
+    await board.refresh();
+    assert.equal(boardEntries(board.snapshot()).find(entry => entry.task.id === 'local-attachment').lane, 'open');
+    await board.link('local-untied', parsePullUrl(`${repo}/pull/6`));
+    assert.notEqual(card('untied').autoResolve?.state, 'pending');
     await instances.save([{ id: 'local', name: 'Test instance', enabled: false }]);
     const persisted = await loadInstances(settings);
     assert.deepEqual(persisted.publicList(), [{ id: 'local', name: 'Test instance', enabled: false, home: root,
