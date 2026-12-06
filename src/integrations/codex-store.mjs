@@ -249,16 +249,16 @@ export function openCodexStore(directory, { live = false } = {}) {
       attachments(threadId) {
         return attachments.all(threadId).map(row => ({ ...row, payload: JSON.parse(row.payload) }));
       },
-      createdPulls(threadId) {
-        return readRolloutPulls(threadRollout(threadId)).pulls;
+      async createdPulls(threadId) {
+        return (await readRolloutPulls(threadRollout(threadId))).pulls;
       },
-      *finalMessages(threadId) {
+      async *finalMessages(threadId) {
         let found = false;
         for (const { item_json } of replies?.all(threadId) || []) {
           const message = item_json && JSON.parse(item_json);
           if (message?.type === 'agentMessage' && message.text) { found = true; yield message.text; }
         }
-        if (!found) yield* readRolloutPulls(threadRollout(threadId)).messages;
+        if (!found) yield* (await readRolloutPulls(threadRollout(threadId))).messages;
       },
       activity(thread) {
         const turn = latest?.get(thread.id);
