@@ -486,3 +486,22 @@ test('cancelling a PR closure keeps its old answer open but permits a new quick 
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
 });
+
+
+for (const state of ['pending', 'resolved']) {
+  test(`reopening a PR cancels its ${state} closure state without reliable turn timing`, async t => {
+    const f = await fixture(t);
+    const task = { id: 'test-chat', threadId: 'chat', instanceId: 'test', pullState: 'open',
+      updatedAt: Date.now() / 1000, autoResolve: { reason: 'close', turnId: 'closure', sourceTurnId: null,
+        state, deadline: Date.now() - 1 } };
+    reconcileClosedPull(task, { pullState: 'closed' }, Date.now(), f.board.snapshot().autoResolve);
+    assert.equal(task.autoResolve.state, 'cancelled');
+    await writeFile(f.file, JSON.stringify([task]));
+    const restored = await f.create();
+    f.activity({ status: 'Last turn completed', userMessageCount: 100 });
+    await restored.refreshLocal();
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+    await restored.markDone('test-chat', true);
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+  });
+}

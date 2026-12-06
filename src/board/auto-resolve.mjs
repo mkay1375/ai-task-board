@@ -6,7 +6,7 @@ export const autoResolveDelayMs = 30000;
 // chat creation/update times: resumed chats can contain many separate requests.
 export function reconcileAutoResolve(task, previous, now = Date.now(), settings = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 }) {
   if ((task.autoResolve?.reason === 'merge' && task.pullState === 'merged') ||
-      (task.autoResolve?.reason === 'close' && task.pullState === 'closed')) {
+      (task.autoResolve?.reason === 'close' && (task.pullState === 'closed' || task.autoResolve.state === 'cancelled'))) {
     if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false ||
         /in progress|Codex running|Waiting for (approval|input)/.test(task.codexStatus || ''))) {
       task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
@@ -58,6 +58,11 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
 
 // A newly confirmed PR closure gets its own countdown, even without turn timing.
 export function reconcileClosedPull(task, previous, now, settings) {
+  if (task.pullState === 'open' && task.autoResolve?.reason === 'close' &&
+      ['pending', 'resolved'].includes(task.autoResolve.state)) {
+    task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+    task.reopened = true;
+  }
   if (!['merged', 'closed'].includes(task.pullState) || previous?.pullState === task.pullState ||
       task.manualDone || task.later) return;
   if (!settings.enabled || settings.resolvePulls === false) {
