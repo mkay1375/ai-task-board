@@ -40,6 +40,12 @@ Within each project, cards are ordered by latest status change, newest first, wi
 
 ## Filters, views, and history
 
+The board title, Board/List switch, filters, sorting, and **Display** share one row when there is enough space, with no divider below the controls. They wrap on narrower screens or when longer project names and attention indicators need room. Open **Display** for **Focus Open**, **Expand all**, and the column width setting. Reload the page after updating; no connector restart or installer rerun is needed.
+
+![Single-row board header in light appearance](images/single-row-header-light.png)
+
+[View the header in dark appearance](images/single-row-header-dark.png).
+
 Use **Status** to select any combination of **Needs attention**, **Turn completed**, **Running**, **PR open**, **Resolved**, and **Other activity**. Changes apply immediately in both Board and List. A task matches any selected status and must also match your project, instance, search, date, and attention filters. Counts in the picker reflect those other filters. **Resolved** includes every task in that lane; other choices follow the displayed activity, including tasks in On Hold. A completed turn with a **PR open** activity badge is included under **PR open**.
 
 Remove individual selections with the chips below the toolbar, or choose **Reset** / **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Clear all filters** also turns off Today only to include loaded history. This browser remembers your status selection across reloads. Use Tab and Space to select statuses, and Escape or Done to close the picker.
