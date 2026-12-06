@@ -20,7 +20,7 @@ export function setupSettingsSections(root) {
       section.open = expanded;
       reveal.style.removeProperty('overflow');
       reveal.style.removeProperty('height');
-      reveal.inert = !expanded;
+      reveal.inert = false;
     }
 
     function setExpanded(next, immediate = false) {
@@ -51,6 +51,9 @@ export function setupSettingsSections(root) {
       animation.onfinish = settle;
     }
 
+    section.addEventListener('toggle', () => {
+      if (!animation && section.open !== expanded) setExpanded(section.open, true);
+    });
     summary.addEventListener('click', event => {
       event.preventDefault();
       setExpanded(!expanded);

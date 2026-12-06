@@ -12,7 +12,7 @@ function fixture(reduce = false) {
     getBoundingClientRect: () => ({ height: 100 }), animate(frames) {
       const a = { frames, cancel() { this.cancelled = true; } }; animations.push(a); return a;
     } };
-  const section = { id: 'example', open: false, dataset: {}, querySelector: selector => selector === 'summary' ? summary : content };
+  const section = { id: 'example', open: false, dataset: {}, addEventListener(_, fn) { this.toggle = fn; }, querySelector: selector => selector === 'summary' ? summary : content };
   const media = { matches: reduce, addEventListener(_, fn) { this.change = fn; } };
   const document = { createElement: () => reveal, activeElement: content };
   const context = vm.createContext({ document, matchMedia: () => media, getComputedStyle: () => ({ opacity: '.5' }), ResizeObserver: class { observe() {} } });
@@ -61,4 +61,18 @@ test('validation opens immediately and reduced motion settles active animations'
   reduced.click();
   assert.equal(reduced.animations.length, 0);
   assert.equal(reduced.section.open, true);
+});
+
+test('settled sections remain searchable and native expansion updates state', () => {
+  const f = fixture();
+  assert.equal(f.reveal.inert, false);
+  f.section.open = true;
+  f.section.toggle();
+  assert.equal(f.summary.attrs['aria-expanded'], 'true');
+  assert.equal(f.section.dataset.expanded, 'true');
+  f.click();
+  assert.equal(f.reveal.inert, true);
+  f.animations.at(-1).onfinish();
+  assert.equal(f.reveal.inert, false);
+  assert.equal(f.section.open, false);
 });
