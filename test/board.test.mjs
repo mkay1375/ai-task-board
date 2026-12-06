@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -76,9 +76,11 @@ console.log(JSON.stringify(result));
     assert.equal(card('attachment').repositoryUrl, repo);
     assert.equal(card('branch').pullState, 'closed');
     assert.equal(card('branch').linkSource, 'branch');
-    assert.equal(card('chat').linkSource, 'chat');
+    assert.equal(card('chat').pull, null);
+    assert.equal(card('chat').pullSuggestions[0].number, 5);
     assert.equal(card('ambiguous').pull, null);
-    assert.match(card('ambiguous').match, /Multiple/);
+    assert.equal(card('ambiguous').match, null);
+    assert.equal(card('ambiguous').pullSuggestions.length, 2);
     await writeFile(flag, '');
     await board.refresh();
     assert.equal(card('attachment').pullState, 'merged');
@@ -111,11 +113,100 @@ console.log(JSON.stringify(result));
     assert.equal(card('chat', restarted).openUrl, 'codex://threads/chat');
     assert.equal(card('untied', restarted).pullState, 'merged');
     assert.equal(card('untied', restarted).linkSource, 'manual');
-    assert.equal(card('chat', restarted).pull.url, `${repo}/pull/5`);
+    assert.equal(card('chat', restarted).pull, null);
+    assert.equal(card('chat', restarted).pullSuggestions[0].url, `${repo}/pull/5`);
+    await restarted.link('local-chat', parsePullUrl(`${repo}/pull/5`));
+    assert.equal(card('chat', restarted).linkSource, 'manual');
   } finally {
     process.env.PATH = previous;
     if (previousHome === undefined) delete process.env.AI_BOARD_CODEX_HOME;
     else process.env.AI_BOARD_CODEX_HOME = previousHome;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('migrates text-derived ownership without losing manual decisions or hidden tasks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'board-pr-migration-'));
+  const store = join(root, 'tasks.json');
+  const pull = parsePullUrl('https://github.com/acme/widget/pull/5');
+  const now = Math.floor(Date.now() / 1000);
+  const common = { instanceId: 'demo', updatedAt: now, createdAt: now - 60, pull,
+    pullState: 'merged', mergedAt: new Date().toISOString(), pullTitle: 'Example change',
+    codexStatus: 'Last turn completed' };
+  const saved = [
+    { ...common, id: 'legacy', threadId: 'legacy', linkSource: 'chat',
+      autoResolve: { reason: 'merge', state: 'resolved', turnId: 'merge:old' } },
+    { ...common, id: 'manual-done', threadId: 'manual-done', linkSource: 'chat', manualDone: true },
+    { ...common, id: 'hidden', threadId: 'hidden', linkSource: 'chat', updatedAt: 1,
+      autoResolve: { reason: 'close', state: 'pending', turnId: 'close:old' } },
+    ...['manual', 'attachment', 'branch', 'creation'].map(source => ({ ...common,
+      id: source, threadId: source, linkSource: source })),
+  ];
+  const instances = { legacyId: 'demo', all: () => [{ id: 'demo', enabled: true }],
+    get: () => ({ enabled: true }), publicList: () => [], link: () => null };
+  try {
+    await writeFile(store, JSON.stringify(saved));
+    const board = await createBoard(store, 14, instances);
+    const card = id => board.snapshot().tasks.find(t => t.id === `demo-${id}`);
+    assert.equal(card('legacy').pull, null);
+    assert.equal(card('legacy').pullState, null);
+    assert.equal(card('legacy').autoResolve.state, 'cancelled');
+    assert.equal(card('legacy').reopened, true);
+    assert.equal(card('legacy').pullSuggestions[0].number, 5);
+    assert.equal(boardEntries(board.snapshot()).find(e => e.task.id === 'demo-legacy').lane, 'open');
+    assert.equal(card('manual-done').manualDone, true);
+    for (const source of ['manual', 'attachment', 'branch', 'creation']) {
+      assert.equal(card(source).pull.number, 5);
+      assert.equal(card(source).linkSource, source);
+    }
+    const persisted = JSON.parse(await readFile(store, 'utf8'));
+    assert.equal(persisted.find(t => t.threadId === 'hidden').pull, null);
+    assert.equal(persisted.find(t => t.threadId === 'hidden').autoResolve.state, 'cancelled');
+    const restarted = await createBoard(store, 14, instances);
+    assert.equal(restarted.snapshot().tasks.find(t => t.id === 'demo-legacy').pullSuggestions.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('only confirmed creation results establish ownership and shared branches stay unlinked', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'board-pr-evidence-'));
+  const now = Math.floor(Date.now() / 1000);
+  const pull = parsePullUrl('https://github.com/acme/widget/pull/5');
+  const previousPath = process.env.PATH;
+  const calls = join(root, 'calls');
+  await writeFile(join(root, 'gh'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const endpoint = process.argv[7];
+fs.appendFileSync(${JSON.stringify(calls)}, endpoint + '\\n');
+console.log(JSON.stringify(endpoint.endsWith('/pulls/5') ? { state: 'open' } : { default_branch: 'main' }));
+`, { mode: 0o700 });
+  process.env.PATH = `${root}:${previousPath}`;
+  const instance = { id: 'demo', enabled: true, viaHost: true };
+  const instances = { legacyId: 'demo', all: () => [instance], get: () => instance,
+    publicList: () => [], link: () => null };
+  const host = async () => ['creator', 'investigation', 'shared-a', 'shared-b'].map(id => ({
+    thread: { id, cwd: '/workspace/demo-project', name: id, createdAt: now - 60, updatedAt: now,
+      gitInfo: { originUrl: 'https://github.com/acme/widget', branch: id.startsWith('shared') ? 'feature/shared' : 'main' } },
+    activity: { status: 'Last turn completed' }, attachments: [],
+    createdPulls: id === 'creator' ? [pull] : [],
+    messages: id === 'investigation' ? ['Investigated https://github.com/acme/widget/pull/5'] : [],
+  }));
+  try {
+    const board = await createBoard(join(root, 'tasks.json'), 14, instances, host);
+    await board.refreshLocal();
+    const card = id => board.snapshot().tasks.find(t => t.id === `demo-${id}`);
+    assert.equal(card('creator').pull?.number, 5);
+    assert.equal(card('creator').linkSource, 'creation');
+    assert.equal(card('investigation').pull, null);
+    assert.equal(card('investigation').pullSuggestions[0].number, 5);
+    // Shared feature branches are deliberately skipped before any GitHub request.
+    await board.refreshGithub();
+    assert.equal(card('shared-a').pull, null);
+    assert.equal(card('shared-b').pull, null);
+    assert.doesNotMatch(await readFile(calls, 'utf8'), /head=/);
+  } finally {
+    process.env.PATH = previousPath;
     await rm(root, { recursive: true, force: true });
   }
 });

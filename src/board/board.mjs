@@ -7,7 +7,7 @@ import { isDone, taskStatus } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
-const localFields = ['title', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount'];
+const localFields = ['title', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount', 'pullSuggestions'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const statusKey = task => [task.codexStatus ?? null, task.pullState ?? null, taskStatus(task).label,
@@ -74,7 +74,6 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   let writes = Promise.resolve();
   const listeners = new Set();
   const emit = () => { for (const listener of listeners) listener(); };
-  const reportedPulls = new Map();
   const nextDiscovery = new Map();
   const repoCache = new Map();
   const defaultBranches = new Map();
@@ -107,7 +106,25 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     return operation;
   }
 
-  async function getThreads(instance, updated, reportedPulls) {
+  // Old chat-text matches prove a mention, not ownership. Revalidate them once
+  // before serving a snapshot, including tasks outside the current history window.
+  await commit(current => {
+    for (const [id, task] of current) {
+      if (task.linkSource !== 'chat') continue;
+      const suggestions = new Map((task.pullSuggestions || []).map(pull => [`${repoKey(pull)}/${pull.number}`, pull]));
+      if (task.pull) suggestions.set(`${repoKey(task.pull)}/${task.pull.number}`, task.pull);
+      const migrated = { ...task, pull: null, linkSource: null, pullState: null,
+        mergedAt: null, pullTitle: null, githubError: false, match: null,
+        pullSuggestions: [...suggestions.values()] };
+      if (['merge', 'close'].includes(task.autoResolve?.reason)) {
+        migrated.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+        migrated.reopened = true;
+      }
+      current.set(id, migrated);
+    }
+  });
+
+  async function getThreads(instance, updated) {
     const codex = await openThreadStore(instance, host);
     try {
       const since = historySince();
@@ -156,13 +173,24 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         }
         if (task.pull || task.match) return;
         try {
-          for await (const message of codex.finalMessages(thread.id)) {
-            const mentioned = mentionedPulls(message, task.repo);
-            if (!mentioned.length) continue;
-            if (mentioned.length === 1) reportedPulls.set(task.id, mentioned[0]);
-            else task.match = 'Multiple PR links in chat';
-            break;
+          const created = await codex.createdPulls?.(thread.id) || [];
+          if (created.length === 1) {
+            task.pull = created[0];
+            task.linkSource = 'creation';
+            return;
           }
+          if (created.length > 1) task.match = 'Multiple PRs created in chat';
+        } catch {
+          // Older connectors may not expose creation evidence yet.
+        }
+        try {
+          const suggestions = new Map((task.pullSuggestions || []).map(pull => [`${repoKey(pull)}/${pull.number}`, pull]));
+          for await (const message of codex.finalMessages(thread.id)) {
+            for (const pull of mentionedPulls(message, task.repo)) {
+              suggestions.set(`${repoKey(pull)}/${pull.number}`, pull);
+            }
+          }
+          task.pullSuggestions = [...suggestions.values()];
         } catch {
           // Older Codex versions may only support listing thread metadata.
         }
@@ -176,7 +204,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     try {
       const before = new Map([...tasks].filter(([, task]) => task.instanceId === instance.id));
       const updated = new Map([...before].map(([id, task]) => [id, { ...task }]));
-      await getThreads(instance, updated, reportedPulls);
+      await getThreads(instance, updated);
       // Commit each instance as soon as it is ready, without waiting for another
       // instance or a GitHub request. Merge only the fields this reader owns.
       await commit(current => {
@@ -228,7 +256,6 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   async function synchronizeGithub() {
     const before = new Map(tasks);
     const updated = new Map([...before].map(([id, task]) => [id, { ...task }]));
-    const reported = new Map(reportedPulls);
     const status = { github: null };
     const enabled = instances.all().filter(instance => instance.enabled);
     const enabledIds = new Set(enabled.map(instance => instance.id));
@@ -253,15 +280,6 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
             (!sources.codex || task.repo)) {
           const recent = Date.now() - task.updatedAt * 1000 < 20 * 60 * 1000;
           nextDiscovery.set(task.id, Date.now() + (recent ? 60000 : refreshDiscoveryMs));
-          const mentioned = reported.get(task.id);
-          if (mentioned) {
-            const candidate = await readPull(mentioned);
-            if (candidate.state === 'open' || Date.parse(candidate.closed_at) >= task.createdAt * 1000) {
-              task.pull = mentioned;
-              task.linkSource = 'chat';
-              result = candidate;
-            }
-          }
           if (!task.pull && !task.match && task.repo && task.branch) {
             if (branchCounts.get(`${repoKey(task.repo)}:${task.branch}`) === 1) {
               const matches = await findPull(task.repo, task.branch, task.createdAt, defaultBranches);
@@ -421,6 +439,8 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           ...task, resolvePulls: autoResolve.resolvePulls, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
           repositoryUrl: repo ? `https://${repo.host}/${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
+          pullSuggestions: (task.pullSuggestions || []).map(pull => ({ url: pullUrl(pull), number: pull.number,
+            repository: `${pull.owner}/${pull.name}` })),
         })),
       };
     },
