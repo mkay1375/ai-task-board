@@ -1068,10 +1068,8 @@ document.addEventListener('keydown', event => {
     displaySettings.querySelector('summary').focus();
   }
 });
-displaySettings.addEventListener('focusout', () => {
-  queueMicrotask(() => {
-    if (!displaySettings.contains(document.activeElement)) displaySettings.open = false;
-  });
+displaySettings.addEventListener('focusout', event => {
+  if (!displaySettings.contains(event.relatedTarget)) displaySettings.open = false;
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
