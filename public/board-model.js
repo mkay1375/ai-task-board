@@ -70,18 +70,41 @@ export function boardEntries(board) {
     ...(board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) }))];
 }
 
-export function filterEntries(entries, { project = '', instance = '', today = true, search = '', attention = false, sort = 'status' } = {}, now = new Date()) {
+export const taskStatusFilters = [
+  { id: 'attention', label: 'Needs attention', icon: 'attention' },
+  { id: 'completed', label: 'Turn completed', icon: 'check' },
+  { id: 'running', label: 'Running', icon: 'clock' },
+  { id: 'pr', label: 'PR open', icon: 'pr' },
+  { id: 'resolved', label: 'Resolved', icon: 'check-all' },
+  { id: 'other', label: 'Other activity', icon: 'clock' },
+];
+
+// Match the displayed activity, with resolved lane membership taking precedence.
+export function entryStatusKey(entry) {
+  if (entry.lane === 'resolved') return 'resolved';
+  if (entry.status.attention) return 'attention';
+  if (entry.status.kind === 'progress') return 'running';
+  if (entry.status.kind === 'open') return 'pr';
+  if (entry.status.kind === 'complete') return 'completed';
+  return 'other';
+}
+
+export function filterEntries(entries, { project = '', instance = '', today = true, search = '', attention = false, statuses = null, sort = 'status' } = {}, now = new Date()) {
   const day = date => new Date(date).toDateString();
   const sortTime = task => (sort === 'created' ? null : task.statusChangedAt) ?? task.createdAt ?? task.updatedAt ?? 0;
   const query = search.trim().toLocaleLowerCase();
-  return entries.filter(({ task, kind, status }) => (!project || projectKey(task) === project)
-    && (!instance || task.instanceId === instance)
-    && (!attention || status.attention)
-    // Saved Todos have no activity timestamp and remain available on every day.
-    && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
-      && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
-    && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
-      .filter(Boolean).join(' ').toLocaleLowerCase().includes(query)))
+  return entries.filter(entry => {
+    const { task, kind, status } = entry;
+    return (!project || projectKey(task) === project)
+      && (!instance || task.instanceId === instance)
+      && (!attention || status.attention)
+      && (statuses === null || statuses.includes(entryStatusKey(entry)))
+      // Saved Todos have no activity timestamp and remain available on every day.
+      && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
+        && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
+      && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
+        .filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
+  })
     .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order
       : sortTime(b.task) - sortTime(a.task)
         || (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0));

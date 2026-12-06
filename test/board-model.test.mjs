@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, entryStatusKey, taskStatusFilters } from '../public/board-model.js';
 
 test('selects one canonical main-folder link regardless of chat order or instance', () => {
   const legacy = { instanceId: 'a', projectOpenUrl: 'codex://new?path=worktree' };
@@ -116,4 +116,55 @@ test('sorts chats by latest status change, falls back to creation, and preserves
   assert.deepEqual(filterEntries(entries, { today: false, sort: 'created' })
     .filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
   ['legacy', 'newer-chat', 'same-change-newer', 'changed', 'missing-date']);
+});
+
+test('status categories follow displayed activity and resolved lane precedence', () => {
+  const entries = boardEntries({ tasks: [
+    { id: 'input', codexStatus: 'Waiting for input', pullState: 'open' },
+    { id: 'approval', codexStatus: 'Waiting for approval' },
+    { id: 'error', githubError: 'Unavailable', codexStatus: 'Last turn completed' },
+    { id: 'running', codexStatus: 'Codex running', pullState: 'open' },
+    { id: 'completed', codexStatus: 'Last turn completed', later: true },
+    { id: 'pr', codexStatus: 'Last turn completed', pullState: 'open' },
+    { id: 'merged', pullState: 'merged', codexStatus: 'Codex running' },
+    { id: 'manual', manualDone: true, codexStatus: 'Waiting for input' },
+    { id: 'automatic', autoResolve: { state: 'resolved' } },
+    { id: 'reopened', pullState: 'merged', reopened: true },
+    { id: 'unknown' },
+  ] });
+  assert.deepEqual(entries.map(entryStatusKey), [
+    'attention', 'attention', 'attention', 'running', 'completed', 'pr',
+    'resolved', 'resolved', 'resolved', 'other', 'other',
+  ]);
+  assert.ok(entries.every(entry => taskStatusFilters.some(status => status.id === entryStatusKey(entry))));
+});
+
+test('status choices combine with other filters, preserve sorting, and distinguish none from all', () => {
+  const now = new Date(2026, 11, 6, 12);
+  const today = now.getTime() / 1000;
+  const entries = boardEntries({ tasks: [
+    { id: 'new', title: 'Review table', project: 'demo', instanceId: 'desktop', codexStatus: 'Waiting for input', updatedAt: today, statusChangedAt: 300 },
+    { id: 'held', title: 'Review table later', project: 'demo', instanceId: 'desktop', codexStatus: 'Last turn completed', later: true, updatedAt: today - 86400, statusChangedAt: 200 },
+    { id: 'old', title: 'Review table', project: 'demo', instanceId: 'desktop', codexStatus: 'Last turn completed', updatedAt: today - 86400 },
+    { id: 'other-instance', title: 'Review table', project: 'demo', instanceId: 'laptop', codexStatus: 'Last turn completed', updatedAt: today },
+    { id: 'other-project', title: 'Review table', project: 'other', instanceId: 'desktop', codexStatus: 'Last turn completed', updatedAt: today },
+    { id: 'running', title: 'Review table', project: 'demo', instanceId: 'desktop', codexStatus: 'Codex running', updatedAt: today, statusChangedAt: 100 },
+  ] });
+  const options = { project: 'demo', instance: 'desktop', search: 'table', statuses: ['attention', 'completed'] };
+  const ids = filters => filterEntries(entries, filters, now).map(entry => entry.task.id);
+  assert.deepEqual(ids(options), ['new', 'held']);
+  assert.deepEqual(ids({ ...options, attention: true }), ['new']);
+  assert.deepEqual(ids({ ...options, statuses: [] }), []);
+  assert.deepEqual(ids({ ...options, statuses: null }), ['new', 'held', 'running']);
+  assert.deepEqual(ids({ ...options, statuses: taskStatusFilters.map(status => status.id) }), ids({ ...options, statuses: null }));
+  assert.deepEqual(ids({ ...options, statuses: ['invalid'] }), []);
+});
+
+test('status filtering responds to new activity and manual lane changes in feed snapshots', () => {
+  const task = { id: 'demo', codexStatus: 'Codex running' };
+  const matching = task => filterEntries(boardEntries({ tasks: [task] }), { today: false, statuses: ['running'] });
+  assert.equal(matching(task).length, 1);
+  assert.equal(matching({ ...task, codexStatus: 'Last turn completed' }).length, 0);
+  assert.equal(matching({ ...task, manualDone: true }).length, 0);
+  assert.equal(matching({ ...task, later: true }).length, 1);
 });
