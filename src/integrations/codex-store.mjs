@@ -148,6 +148,10 @@ function currentRolloutStatus(path) {
         if (type === 'user_message') hasUserReply = true;
         if (!status) {
           status = { task_started: 'inProgress', task_complete: 'completed', turn_aborted: 'interrupted' }[type];
+          if (status === 'inProgress') {
+            startedAt = Date.parse(event.timestamp);
+            turnId = event.payload.turn_id;
+          }
           if (status && status !== 'completed') break;
           if (status === 'completed') {
             completedAt = Date.parse(event.timestamp);
@@ -166,8 +170,10 @@ function currentRolloutStatus(path) {
       if (status && status !== 'completed') break;
     }
     if (hasQuestion && (status === 'inProgress' || status === 'completed')) status = 'waitingForInput';
-    const activity = { status, ...(status === 'completed' && Number.isFinite(startedAt) && Number.isFinite(completedAt) && hasFinalAnswer
-      ? { turn: { id: turnId || String(startedAt), startedAt, completedAt } } : {}) };
+    const activity = { status, ...(status === 'inProgress' && Number.isFinite(startedAt)
+      ? { turn: { id: turnId || String(startedAt), startedAt } }
+      : status === 'completed' && Number.isFinite(startedAt) && Number.isFinite(completedAt) && hasFinalAnswer
+        ? { turn: { id: turnId || String(startedAt), startedAt, completedAt } } : {}) };
     rolloutActivity.set(path, { size: info.size, mtime: info.mtimeMs, activity });
     return activity;
   } catch {
@@ -257,6 +263,9 @@ export function openCodexStore(directory, { live = false } = {}) {
         activity.userMessageCount = rolloutCount === null ? historyCount ?? null : Math.max(rolloutCount, historyCount ?? 0);
         // Lifecycle events override stale history rows, including their timing.
         if (rollout?.status) return { ...activity, ...(rollout.turn ? { turn: rollout.turn } : {}) };
+        if (turn?.status === 'inProgress' && Number.isFinite(turn.started_at)) {
+          activity.turn = { id: turn.turn_id || String(turn.rollout_ordinal), startedAt: turn.started_at * 1000 };
+        }
         if (turn?.status === 'completed' && message?.text?.trim() &&
             Number.isFinite(turn.started_at) && Number.isFinite(turn.completed_at)) {
           activity.turn = { id: turn.turn_id || String(turn.rollout_ordinal),

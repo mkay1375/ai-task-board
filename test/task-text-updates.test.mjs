@@ -20,7 +20,7 @@ function fixture(t) {
   };
   function field(innerHTML, height, selector) {
     return {
-      innerHTML, selector, style: {}, attributes: new Map([['id', 'original']]),
+      innerHTML, textContent: innerHTML, selector, style: {}, attributes: new Map([['id', 'original']]),
       classList: { add() {} },
       getBoundingClientRect: () => ({ left: 30, top: 40, width: 280, height }),
       cloneNode() { return field(this.innerHTML, height, selector); },
@@ -86,6 +86,19 @@ test('unchanged snapshots retain in-flight animations and unchanged fields stay 
   assert.equal(f.animations.length, 2);
   assert.ok(f.animations.every(animation => !animation.cancelled));
   assert.ok(f.ghosts.every(ghost => !ghost.removed));
+});
+
+test('unchanged title text skips animation when its control or markup changes', t => {
+  const f = fixture(t);
+  const card = f.card('<a href="/old">Same title</a>');
+  const next = f.card('<button><strong>Same title</strong></button>', '<p>Updated note</p>');
+  card.querySelector(titleSelector).textContent = 'Same title';
+  next.querySelector(titleSelector).textContent = 'Same title';
+  f.animator.update(card, next);
+  assert.equal(card.querySelector(titleSelector), next.querySelector(titleSelector), 'latest title control is installed');
+  assert.equal(f.animations.length, 2, 'only the changed note animates');
+  assert.ok(f.animations.every(animation => animation.target.selector === noteSelector));
+  assert.equal(f.ghosts.length, 1);
 });
 
 test('multiline text shrinks back to a single line and rapid updates clean up superseded layers', t => {

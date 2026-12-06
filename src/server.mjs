@@ -71,6 +71,7 @@ const files = {
   '/task-markdown.js': ['task-markdown.js', 'text/javascript'],
   '/board.js': ['board.js', 'text/javascript'],
   '/card-click.js': ['card-click.js', 'text/javascript'],
+  '/card-drag.js': ['card-drag.js', 'text/javascript'],
   '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/status-filter.js': ['status-filter.js', 'text/javascript'],

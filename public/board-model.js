@@ -34,6 +34,20 @@ export function taskStatus(task) {
   return { kind: 'unknown', label: task.codexStatus || 'Activity unavailable', icon: 'clock' };
 }
 
+export function runningStartedAt(task) {
+  return taskStatus(task).kind === 'progress' && Number.isFinite(task.turn?.startedAt)
+    && task.turn.startedAt > 0 && !Number.isFinite(task.turn.completedAt) ? task.turn.startedAt : null;
+}
+
+export function formatRunningTime(startedAt, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
+
 export function todoStatus(todo) {
   return { kind: todo.error || todo.status === 'uncertain' ? 'warning' : todo.status === 'sending' ? 'progress' : 'unknown',
     label: todo.status === 'uncertain' ? 'Dispatch unconfirmed' : todo.error ? 'Send failed'
