@@ -30,7 +30,7 @@ function createsPull(command) {
   flush();
   const last = commands.filter(words => words.length).at(-1) || [];
   return last[0] === 'gh' && last[1] === 'pr' && last[2] === 'create' &&
-    !last.some(word => ['--help', '-h', '--web'].includes(word));
+    !last.some(word => ['--help', '-h', '--web', '--dry-run'].includes(word.split('=')[0]));
 }
 
 // Flat literal arguments cover ordinary tool calls without interpreting JavaScript.

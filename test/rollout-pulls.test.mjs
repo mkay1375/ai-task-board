@@ -50,6 +50,14 @@ test('does not turn mentions, inspection, failures, or fabricated shell output i
   assert.deepEqual(readRolloutPulls(path).messages, [`Investigated ${url}`]);
 }));
 
+test('dry-run previews ending in an existing PR URL never establish ownership', () => fixture(path => {
+  for (const flag of ['--dry-run', '--dry-run=true']) {
+    writeFileSync(path, call('preview', `gh pr create ${flag} --title 'Demo PR' --body '${url}'`) +
+      output('preview', { exit_code: 0, output: `Would have created a Pull Request with:\n${url}\n` }));
+    assert.deepEqual(readRolloutPulls(path).pulls, [], flag);
+  }
+}));
+
 test('invalidates cached tails on append, truncation, and replacement', () => fixture(path => {
   writeFileSync(path, call('create', 'gh pr create --fill'));
   assert.deepEqual(readRolloutPulls(path).pulls, []);
