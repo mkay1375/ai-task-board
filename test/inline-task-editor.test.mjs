@@ -9,6 +9,7 @@ function fixture(t, kind = 'chat', note = '') {
   const element = () => ({
     style: {}, attributes: {}, children: [], handlers: {},
     setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
     addEventListener(name, handler) { this.handlers[name] = handler; },
     append(...children) { this.children.push(...children); },
     replaceWith(node) { this.replacement = node; },
@@ -60,5 +61,6 @@ for (const kind of ['chat', 'todo']) {
     assert.equal(isTaskEditing(), false);
     assert.equal(f.refreshed(), true);
     assert.equal(f.document.activeElement, f.noteAction);
+    assert.equal(f.form.attributes['aria-busy'], undefined);
   });
 }
