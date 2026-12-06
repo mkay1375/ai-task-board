@@ -641,10 +641,12 @@ body { min-width:280px; }
 /* Task text keeps its typography while edited. */
 .card-title-row,.detail-title-row{display:flex;align-items:flex-start;gap:4px}
 .card-title-row{margin:0 15px 7px}
-.card-title-row h3{margin:0;min-width:0}
+.card-title-row h3{margin:0;min-width:0;flex:1}
 .task-title-open{padding:0;text-align:left;color:inherit;font:inherit;letter-spacing:inherit;line-height:inherit;overflow-wrap:anywhere}
 .card-title-row>.icon-btn,.detail-title-row>.icon-btn{width:24px;height:24px;flex-shrink:0}
 .card-title-row>.icon-btn .icon,.detail-title-row>.icon-btn .icon{width:13px;height:13px}
+.task-note-toggle.has-note{color:var(--accent)}
+.task-note-toggle:hover,.task-note-toggle[aria-expanded=true]{background:var(--tint);color:var(--accent)}
 .task-note-area{margin:0 15px 12px;min-width:0}
 .task-note{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding:0;text-align:left;color:var(--ink);font-size:12px;line-height:1.65;overflow-wrap:anywhere;width:100%}
 .task-note-empty{display:flex;align-items:center;gap:5px;color:var(--muted);width:fit-content;max-width:100%}
@@ -668,7 +670,7 @@ body { min-width:280px; }
 .task-editor-error{grid-column:1/-1;color:var(--amber);font-size:12px;margin-top:6px}
 .drawer .task-note-area{margin:8px 0 18px}
 .drawer .task-note{font-size:14px}
-@media(max-width:760px){.task-note{font-size:13px}.task-editor-actions .icon-btn{width:30px;height:32px}}
+@media(max-width:760px){.task-note{font-size:13px}.task-editor-actions .icon-btn{width:30px;height:32px}.card-title-row>.icon-btn{width:30px;height:30px}.card-title-row>.icon-btn .icon{width:15px;height:15px}}
 
 /* Board preferences use the same choices and sections as the settings preview. */
 #settings-dialog{width:min(590px,calc(100% - 32px))}
