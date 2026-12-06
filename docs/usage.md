@@ -40,6 +40,12 @@ Within each project, cards are ordered by latest status change, newest first, wi
 
 ## Filters, views, and history
 
+Use **Status** to select any combination of **Needs attention**, **Turn completed**, **Running**, **PR open**, **Resolved**, and **Other activity**. Changes apply immediately in both Board and List. A task matches any selected status and must also match your project, instance, search, date, and attention filters. Counts in the picker reflect those other filters. **Resolved** includes every task in that lane; other choices follow the displayed activity, including tasks in On Hold. A completed turn with a **PR open** activity badge is included under **PR open**.
+
+Remove individual selections with the chips below the toolbar, or choose **Reset** / **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Clear all filters** also turns off Today only to include loaded history. This browser remembers your status selection across reloads. Use Tab and Space to select statuses, and Escape or Done to close the picker.
+
+![Task status filter in dark mode](images/status-filter-dark.png)
+
 Running tasks show elapsed time for the current turn beside **Codex running**, for example **2m 5s**. It updates every second in Board, List, and task details, and survives page refreshes. The timer disappears while waiting for input or approval and after the turn ends; a new turn starts a new timer. Timing is shown only when Codex supplies the current turn's start time. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating to load the timing changes, then reload the page.
 
 **Today only** is on by default. It shows chats last updated today in your browser’s time zone, including chats in Resolved. Use **Load more** to fetch seven additional days of history and show older chats.
