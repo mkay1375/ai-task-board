@@ -1,10 +1,12 @@
 const laneNames = { open: 'Open', later: 'On Hold', resolved: 'Resolved' };
 
-// Delegate from the board so cards can be reconciled between interactions.
+// Move the original element; the source keeps only an empty layout placeholder.
 export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiveChange }, viewport = window) {
   const document = root.ownerDocument;
+  const holdDelay = 180;
   let drag;
   let frame;
+  let swallowClick = false;
 
   const laneId = lane => lane?.id.replace('lane-', '');
   const lanes = () => [...root.querySelectorAll('.lane')].filter(lane => !lane.hidden && laneNames[laneId(lane)]);
@@ -19,6 +21,10 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     const lane = document.elementFromPoint(drag.x, drag.y)?.closest('.lane');
     target(lanes().includes(lane) && laneId(lane) !== drag.entry.lane ? lane : null);
   }
+  function positionCard() {
+    drag.card.style.left = `${drag.x - drag.offsetX}px`;
+    drag.card.style.top = `${drag.y - drag.offsetY}px`;
+  }
   function scroll() {
     if (!drag?.active || drag.pointerId === undefined) return;
     const rect = root.getBoundingClientRect();
@@ -29,32 +35,41 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     frame = viewport.requestAnimationFrame(scroll);
   }
   function activate() {
+    if (!drag || drag.active || !drag.card.isConnected || !canDrag(drag.entry)) return;
+    viewport.clearTimeout(drag.timer);
     drag.active = true;
-    drag.card.classList.add('card-drag-source');
+    onActiveChange(true);
+    const rect = drag.card.getBoundingClientRect();
+    const placeholder = document.createElement('li');
+    placeholder.className = 'card-drag-placeholder';
+    placeholder.setAttribute('aria-hidden', 'true');
+    placeholder.style.height = `${rect.height}px`;
+    placeholder.style.marginBottom = viewport.getComputedStyle(drag.card).marginBottom;
+    drag.card.before(placeholder);
+    drag.placeholder = placeholder;
+    drag.originalStyle = drag.card.getAttribute('style');
+    drag.card.classList.add('card-is-dragging');
+    Object.assign(drag.card.style, { position: 'fixed', width: `${rect.width}px`, height: `${rect.height}px`,
+      left: `${rect.left}px`, top: `${rect.top}px`, margin: '0' });
+    document.body.append(drag.card);
     root.classList.add('card-dragging');
-    drag.handle.setAttribute('aria-pressed', 'true');
+    document.documentElement.classList.add('whole-card-dragging');
     if (drag.pointerId !== undefined) {
-      const ghost = drag.card.cloneNode(true);
-      ghost.classList.remove('card-drag-source');
-      ghost.classList.add('card-drag-preview');
-      ghost.setAttribute('aria-hidden', 'true');
-      ghost.inert = true;
-      ghost.removeAttribute('id');
-      ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
-      ghost.style.width = `${Math.min(340, drag.card.getBoundingClientRect().width)}px`;
-      document.body.append(ghost);
-      drag.ghost = ghost;
+      drag.card.setPointerCapture(drag.pointerId);
+      positionCard();
+      updatePointerTarget();
       frame = viewport.requestAnimationFrame(scroll);
-    }
+    } else drag.card.focus({ preventScroll: true });
     announce(`Picked up ${drag.entry.task.title}. Choose a lane; Escape cancels.`);
   }
-  function begin(handle, pointer) {
-    if (drag || handle.disabled) return false;
-    const entry = getEntry(handle.dataset.dragTask);
+  function begin(card, pointer) {
+    if (drag) return false;
+    const entry = getEntry(card.dataset.dragTask);
     if (!entry || entry.kind !== 'chat' || !canDrag(entry)) return false;
-    drag = { handle, entry, key: handle.dataset.dragTask, card: handle.closest('.task-card'), ...pointer };
-    onActiveChange(true);
-    handle.focus({ preventScroll: true });
+    const rect = card.getBoundingClientRect();
+    drag = { card, entry, key: card.dataset.dragTask, sourceLane: card.closest('.lane'),
+      offsetX: pointer ? pointer.x - rect.left : rect.width / 2,
+      offsetY: pointer ? pointer.y - rect.top : rect.height / 2, ...pointer };
     return true;
   }
   function finish(drop = false) {
@@ -62,84 +77,98 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     const previous = drag;
     const entry = getEntry(previous.key);
     const destination = laneId(previous.target);
-    const shouldMove = drop && destination && entry && canDrag(entry) && entry.lane !== destination;
+    const shouldMove = previous.active && drop && destination && entry && canDrag(entry) && entry.lane !== destination;
     drag = null;
+    viewport.clearTimeout(previous.timer);
     viewport.cancelAnimationFrame(frame);
-    previous.ghost?.remove();
-    previous.target?.classList.remove('card-drop-target');
-    previous.card.classList.remove('card-drag-source');
-    previous.handle.setAttribute('aria-pressed', 'false');
-    root.classList.remove('card-dragging');
-    if (previous.pointerId !== undefined && previous.handle.hasPointerCapture(previous.pointerId)) {
-      previous.handle.releasePointerCapture(previous.pointerId);
+    if (!previous.active) return;
+    if (previous.pointerId !== undefined) {
+      swallowClick = true;
+      if (previous.card.hasPointerCapture(previous.pointerId)) previous.card.releasePointerCapture(previous.pointerId);
     }
+    previous.target?.classList.remove('card-drop-target');
+    previous.card.classList.remove('card-is-dragging');
+    if (previous.originalStyle === null) previous.card.removeAttribute('style');
+    else previous.card.setAttribute('style', previous.originalStyle);
+    previous.placeholder.replaceWith(previous.card);
+    root.classList.remove('card-dragging');
+    document.documentElement.classList.remove('whole-card-dragging');
+    // Put focus on the restored card before rendering replaces its descendants.
+    previous.card.focus({ preventScroll: true });
     onActiveChange(false);
     if (shouldMove) void move(entry, destination);
-    else if (previous.active) announce('Move cancelled.');
+    else announce('Move cancelled.');
   }
-  root.addEventListener('pointerdown', event => {
-    const handle = event.target.closest('[data-drag-task]');
-    if (!handle || event.button !== 0 || event.isPrimary === false || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!begin(handle, { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY })) return;
-    event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
+  document.addEventListener('pointerdown', event => {
+    if (event.isPrimary === false || (drag?.pointerId !== undefined && drag.pointerId !== event.pointerId)) return;
+    if (drag) finish();
+    swallowClick = false;
+    const card = event.target.closest('.task-card[data-drag-task]');
+    if (!card || !root.contains(card) || event.button !== 0 || event.isPrimary === false || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!begin(card, { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY })) return;
+    drag.timer = viewport.setTimeout(activate, holdDelay);
   });
-  root.addEventListener('pointermove', event => {
+  document.addEventListener('pointermove', event => {
     if (!drag || drag.pointerId !== event.pointerId) return;
     drag.x = event.clientX; drag.y = event.clientY;
-    if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
-    if (!drag.active) activate();
+    if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 6) activate();
+    if (!drag?.active) return;
     event.preventDefault();
-    drag.ghost.style.left = `${Math.min(drag.x + 12, viewport.innerWidth - drag.ghost.offsetWidth - 8)}px`;
-    drag.ghost.style.top = `${drag.y + 12}px`;
+    positionCard();
     updatePointerTarget();
-  });
-  root.addEventListener('pointerup', event => {
+  }, { passive: false });
+  document.addEventListener('pointerup', event => {
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.active) {
       drag.x = event.clientX; drag.y = event.clientY;
-      updatePointerTarget();
+      positionCard(); updatePointerTarget();
     }
     finish(Boolean(drag.active));
   });
-  for (const type of ['pointercancel', 'lostpointercapture']) root.addEventListener(type, event => {
-    if (drag?.pointerId === event.pointerId) finish();
+  for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, event => {
+    if (drag && drag.pointerId === event.pointerId) finish();
   });
-  // The handle never opens a chat, including the click generated after a drag.
-  root.addEventListener('click', event => {
-    if (event.target.closest('[data-drag-task]')) { event.preventDefault(); event.stopPropagation(); }
+  // Capture the release click even though the actual card moved outside the board.
+  document.addEventListener('click', event => {
+    if (!swallowClick || event.detail === 0) return;
+    swallowClick = false;
+    event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('dragstart', event => {
+    if (event.target.closest('.task-card[data-drag-task]')) event.preventDefault();
   });
-  root.addEventListener('dragstart', event => {
-    if (event.target.closest('[data-drag-task]')) event.preventDefault();
-  });
-  document.addEventListener('pointerdown', () => {
-    if (drag && drag.pointerId === undefined) finish();
+  document.addEventListener('contextmenu', event => {
+    if (drag?.active) { event.preventDefault(); return; }
+    if (drag) finish();
   });
   document.addEventListener('keydown', event => {
     if (drag && ['Escape', 'Tab'].includes(event.key)) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); }
-      finish();
-      return;
+      finish(); return;
     }
-    const handle = event.target.closest('[data-drag-task]');
-    if (!handle || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const card = event.target.closest('.task-card[data-drag-task]');
+    if (!card || card !== event.target || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if ([' ', 'Enter'].includes(event.key)) {
       event.preventDefault();
       if (drag?.pointerId !== undefined) return;
       if (drag) finish(true);
-      else if (begin(handle)) activate();
+      else if (begin(card)) activate();
     } else if (drag && drag.pointerId === undefined && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
       event.preventDefault();
       const available = lanes();
-      const current = available.indexOf(drag.target || drag.card.closest('.lane'));
+      const current = available.indexOf(drag.target || drag.sourceLane);
       const step = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
       let next = (current + step + available.length) % available.length;
       if (laneId(available[next]) === drag.entry.lane) next = (next + step + available.length) % available.length;
       target(available[next]);
       drag.target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const rect = drag.target.getBoundingClientRect();
+      const width = drag.card.getBoundingClientRect().width;
+      drag.card.style.left = `${Math.max(8, Math.min(rect.left, viewport.innerWidth - width - 8))}px`;
+      drag.card.style.top = `${Math.max(8, rect.top + 85)}px`;
     }
   });
   viewport.addEventListener('blur', () => finish());
   document.addEventListener('visibilitychange', () => { if (document.hidden) finish(); });
-  return { get active() { return Boolean(drag); } };
+  return { get active() { return Boolean(drag?.active); } };
 }

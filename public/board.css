@@ -127,15 +127,16 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .status-group-header{color:var(--muted);font-size:12px;font-weight:500;margin:0 3px 8px}
 .task-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--card-shadow);margin-bottom:10px;overflow:hidden}
 .task-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-.task-card:has(.card-drag-handle) .card-context{margin-right:28px}
-.task-card>.card-drag-handle{position:absolute;top:7px;right:7px;width:32px;height:32px;cursor:grab;touch-action:none;user-select:none}
-.task-card>.card-drag-handle:active{cursor:grabbing}
-.card-drag-handle .icon{width:17px;height:17px}
-.card-drag-source{opacity:.4}
+.task-card[data-drag-task]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.task-card[data-drag-task] button,.task-card[data-drag-task] a{cursor:inherit}
+.task-card[data-drag-task]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .board.card-dragging{user-select:none}
 .board>.lane.card-drop-target{background:var(--tint);outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
 .card-drop-target .column-name{color:var(--accent)}
-.card-drag-preview{position:fixed;z-index:1000;pointer-events:none;list-style:none;box-shadow:var(--shadow);opacity:.9;transform:rotate(2deg)}
+.card-is-dragging{z-index:1000;pointer-events:none!important;list-style:none;border-color:var(--accent);box-shadow:0 18px 45px #0003;opacity:1;animation:none!important}
+.card-is-dragging *{pointer-events:none!important}
+.card-drag-placeholder{list-style:none;box-sizing:border-box;border:1px dashed color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--tint) 35%,transparent)}
+.whole-card-dragging,.whole-card-dragging *{cursor:grabbing!important;user-select:none!important}
 .card-open{display:block;width:100%;text-align:left;padding:15px 15px 12px}
 .card-context{display:flex;align-items:center;justify-content:space-between;gap:7px;font-size:12px;color:var(--muted);margin-bottom:10px}
 .instance{display:flex;align-items:center;gap:5px;font-size:12px}

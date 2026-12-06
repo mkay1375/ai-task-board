@@ -95,7 +95,7 @@ setupCardDrag($('board'), {
   announce: message => { $('card-drag-status').textContent = message; },
   onActiveChange: active => {
     cardDragging = active;
-    if (active) clearCardMotion();
+    if (active) { clearCardMotion(); taskTextUpdates.clear(); }
     else renderTasks(true);
   },
 });
@@ -254,19 +254,16 @@ function card(entry) {
   item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status, task)}</div>`;
   item.prepend(open);
   if (kind === 'chat') {
-    const handle = document.createElement('button');
-    handle.type = 'button';
-    handle.className = 'icon-btn card-drag-handle';
-    handle.dataset.dragTask = key;
-    handle.dataset.taskFocusKey = key;
-    handle.dataset.taskFocusRole = 'drag';
-    handle.setAttribute('aria-label', `Move task: ${task.title}`);
-    handle.setAttribute('aria-describedby', 'card-drag-help');
-    handle.setAttribute('aria-pressed', 'false');
-    handle.title = 'Drag to move · Enter or Space to pick up';
-    handle.disabled = pendingDone.has(task.id);
-    handle.innerHTML = icon('grip');
-    item.append(handle);
+    item.dataset.dragTask = key;
+    item.dataset.taskFocusKey = key;
+    item.dataset.taskFocusRole = 'drag';
+    item.tabIndex = 0;
+    item.setAttribute('role', 'group');
+    item.setAttribute('aria-roledescription', 'draggable task');
+    item.setAttribute('aria-describedby', 'card-drag-help');
+    const titleId = `card-title-${encodeURIComponent(key)}`;
+    item.querySelector('h3').id = titleId;
+    item.setAttribute('aria-labelledby', titleId);
   }
   item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
   item.querySelector('.card-title-row').after(noteControl(entry));
@@ -696,7 +693,7 @@ async function moveTask(task, lane, focusRole) {
     if (focusRole) {
       const attribute = focusRole === 'drag' ? 'dragTask' : focusRole;
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
-      const control = [...$('board').querySelectorAll('button')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
+      const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
       const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
       (control || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
     }
@@ -958,7 +955,7 @@ document.addEventListener('keydown', event => {
     else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
     return;
   }
-  if (event.defaultPrevented || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (event.defaultPrevented || cardDragging || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
   if (event.key === '/') { event.preventDefault(); $('search').focus(); }
   else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
