@@ -204,11 +204,17 @@ async function handle(method, args) {
           folders.set(cwd, await mainProjectFolder(cwd));
         }));
       }
-      return threads.map(thread => ({
-        thread: { ...thread, mainProjectFolder: folders.get(thread.cwd) },
-        activity: store.activity(thread), attachments: store.attachments(thread.id),
-        messages: [...store.finalMessages(thread.id)], createdPulls: store.createdPulls(thread.id),
-      }));
+      const rows = [];
+      for (const thread of threads) {
+        const messages = [];
+        for await (const message of store.finalMessages(thread.id)) messages.push(message);
+        rows.push({
+          thread: { ...thread, mainProjectFolder: folders.get(thread.cwd) },
+          activity: store.activity(thread), attachments: store.attachments(thread.id),
+          messages, createdPulls: await store.createdPulls(thread.id),
+        });
+      }
+      return rows;
     } finally {
       store.close();
     }
