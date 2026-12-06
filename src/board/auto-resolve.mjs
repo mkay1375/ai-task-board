@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export const autoResolveDelayMs = 30000;
 
 // Called only after a successful local lifecycle read. Never infer duration from
@@ -57,6 +59,6 @@ export function reconcileClosedPull(task, previous, now, settings) {
       task.manualDone || task.later || !settings.enabled || settings.resolvePulls === false) return;
   const delayMs = settings.delaySeconds * 1000;
   const reason = task.pullState === 'merged' ? 'merge' : 'close';
-  task.autoResolve = { reason, turnId: `${reason}:${task.mergedAt}:${task.pull?.number}`,
+  task.autoResolve = { reason, turnId: `${reason}:${randomUUID()}`,
     state: 'pending', deadline: now + delayMs, delayMs };
 }

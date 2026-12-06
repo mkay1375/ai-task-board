@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createBoard } from '../src/board/board.mjs';
+import { reconcileClosedPull } from '../src/board/auto-resolve.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 async function fixture(t) {
@@ -398,3 +399,36 @@ for (const pullState of ['closed', 'merged']) {
     assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
   });
 }
+
+
+test('new activity cancels a closed-PR countdown before its deadline', async t => {
+  const f = await fixture(t);
+  f.activity({ status: 'Last turn completed' });
+  await f.board.refreshLocal();
+  const saved = JSON.parse(await readFile(f.file));
+  saved[0].pullState = 'closed';
+  saved[0].autoResolve = { reason: 'close', turnId: 'closure', state: 'pending', deadline: Date.now() + 30000 };
+  await writeFile(f.file, JSON.stringify(saved));
+  const restored = await f.create();
+  f.activity({ status: 'Codex running' });
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'cancelled');
+  f.advance(30001);
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+});
+
+test('a stale cancellation cannot cancel a later closure of the same PR', async t => {
+  const f = await fixture(t);
+  const task = { id: 'test-chat', threadId: 'chat', instanceId: 'test', pullState: 'closed',
+    pull: { number: 1 }, updatedAt: Date.now() / 1000 };
+  const settings = { enabled: true, resolvePulls: true, delaySeconds: 30 };
+  reconcileClosedPull(task, { pullState: 'open' }, Date.now(), settings);
+  const oldTurnId = task.autoResolve.turnId;
+  reconcileClosedPull(task, { pullState: 'open' }, Date.now(), settings);
+  assert.notEqual(task.autoResolve.turnId, oldTurnId);
+  await writeFile(f.file, JSON.stringify([task]));
+  const restored = await f.create();
+  assert.equal(await restored.cancelAutoResolve('test-chat', oldTurnId), false);
+  assert.equal(f.task(restored).autoResolve.state, 'pending');
+});

@@ -194,7 +194,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
             (active.test(task.codexStatus || '') && !active.test(previous?.codexStatus || '')) ||
             (task.turn && previous?.turn && task.turn.id !== previous.turn.id);
           // A manual action made during this read takes precedence over auto-reopening.
-          if (previous && resumed && (latest.manualDone || latest.autoResolve?.state === 'resolved' || latest.pullState === 'merged') &&
+          if (previous && resumed && (latest.manualDone || latest.autoResolve?.state === 'resolved' || ['merged', 'closed'].includes(latest.pullState)) &&
               (latest.revision || 0) === (previous.revision || 0)) {
             merged.manualDone = false;
             merged.reopened = true;
