@@ -54,6 +54,12 @@ The first sync loads chats active today, using Tehran time by default. Set `TZ` 
 
 The sidebar starts collapsed on desktop; use the menu button to expand it. Drag the expanded sidebar’s right edge to resize it; the width is remembered in this browser. You can also focus the edge and use the arrow keys, Home, or End. Double-click the edge to restore the default width. Its state is saved in this browser. Open **Board settings → Appearance** to choose System, Light, or Dark; the default follows your system, and the saved choice applies to this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open task details for the prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
 
+Select fields and their open menus follow the active theme in browsers that support customizable selects. Selected options have a checkmark; keyboard focus stays visible. Other browsers keep their native picker. Reload the page after updating; no connector restart or installer rerun is needed.
+
+![Light theme instance picker with synthetic demo data](images/select-picker-light.jpg)
+
+![Dark theme sort picker with synthetic demo data](images/select-picker-dark.jpg)
+
 ## Renaming tasks
 
 Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
@@ -76,8 +82,15 @@ Local chat and status changes use native file notifications and are pushed to op
 
 Use the small pencil beside a task title to rename it in place. The tick saves
 and the cross cancels; Enter saves a title and Escape cancels an edit.
-Click **Add note** beneath a title, or click an existing note, to edit board
-context. Use the tick or Ctrl/Cmd+Enter to save a note. Clear its text and save
-to remove it. Longer notes have a three-line preview with **Show more**.
+Click the note icon beside the rename pencil, or click an existing note, to edit
+board context. Cards without notes use no extra row; the icon is highlighted when
+a note is saved. In task details, **Add note** remains beneath the title.
+Use the tick or Ctrl/Cmd+Enter to save a note and the cross or Escape to cancel.
+Clear its text and save to remove it. Longer notes have a three-line preview with
+**Show more**.
 Notes are saved locally with the board and follow a dispatched Todo into its
 chat. They are searchable and are kept separate from the prompt sent to Codex.
+
+Screenshots with synthetic tasks: [compact cards](images/compact-notes-light.jpg),
+[note editor](images/compact-notes-editor-dark.jpg), and
+[mobile editor](images/compact-notes-mobile-light.jpg).

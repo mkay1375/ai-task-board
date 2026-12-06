@@ -187,7 +187,7 @@ function autoResolveMarkup(task) {
   const auto = task.autoResolve;
   if (auto?.state !== 'pending') return '';
   const delayMs = auto.delayMs || 30000; // Preserve countdowns saved before configurable delays.
-  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>${auto.reason === 'merge' ? 'PR merged' : auto.reason === 'close' ? 'PR closed' : 'Quick answer'} · moves to Resolved when the bar fills</p></div>`;
+  return `<div class="auto-resolve-panel" data-auto-deadline="${html(auto.deadline)}" data-auto-delay="${html(delayMs)}"><div class="auto-resolve-row"><strong data-auto-label>Resolving in ${Math.max(0, Math.ceil((auto.deadline - (Date.now() + serverOffset)) / 1000))}s</strong><button class="auto-resolve-cancel" data-cancel-auto="${html(task.id)}" aria-label="Cancel auto-resolve: ${html(task.title)}" aria-busy="${pendingAutoCancel.has(task.id)}" ${pendingAutoCancel.has(task.id) ? 'disabled' : ''}>${pendingAutoCancel.has(task.id) ? 'Cancelling…' : 'Cancel'}</button></div><div class="auto-resolve-track" role="progressbar" aria-label="Automatic resolution countdown: ${html(task.title)}" aria-valuemin="0" aria-valuemax="${html(delayMs / 1000)}" aria-valuenow="0"><div class="auto-resolve-fill"></div></div><p>${auto.reason === 'merge' ? 'PR merged' : auto.reason === 'close' ? 'PR closed' : 'Quick answer'} · moves to Resolved when the bar fills</p></div>`;
 }
 function updateCountdowns() {
   document.querySelectorAll('[data-auto-deadline]').forEach(panel => {
@@ -225,6 +225,7 @@ function terminalButton(entry, detail = false) {
   button.title = task.cwd || task.projectFolder ? `Open Terminal in ${task.cwd || task.projectFolder}` : 'Working directory unavailable';
   button.setAttribute('aria-label', `Open Terminal: ${task.title}`);
   button.disabled = !(task.cwd || task.projectFolder) || pendingTerminals.has(key);
+  button.setAttribute('aria-busy', String(pendingTerminals.has(key)));
   button.innerHTML = `${icon('terminal')}${detail ? 'Open Terminal' : ''}`;
   button.addEventListener('click', async () => {
     if (pendingTerminals.has(key)) return;
@@ -270,7 +271,9 @@ function card(entry) {
     item.setAttribute('aria-labelledby', titleId);
   }
   item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
-  item.querySelector('.card-title-row').after(noteControl(entry));
+  const noteArea = noteControl(entry);
+  noteArea.hidden = !task.note;
+  item.querySelector('.card-title-row').after(noteArea);
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
   actions.className = 'card-actions';
@@ -287,6 +290,15 @@ function card(entry) {
     rename.addEventListener('click', () => openRename(entry, rename));
     item.querySelector('.card-title-row').append(rename);
   }
+  const note = document.createElement('button');
+  note.className = `icon-btn task-note-toggle${task.note ? ' has-note' : ''}`;
+  note.dataset.note = key;
+  note.title = task.note ? 'Edit note' : 'Add note';
+  note.setAttribute('aria-label', `${note.title}: ${task.title}`);
+  note.setAttribute('aria-expanded', 'false');
+  note.innerHTML = icon(task.note ? 'note' : 'note-add');
+  note.addEventListener('click', () => startTaskEdit(entry, 'note', noteArea.querySelector('.task-note'), note));
+  item.querySelector('.card-title-row').append(note);
   if (task.pull) {
     const link = document.createElement('a');
     link.className = 'pr-number';
@@ -309,7 +321,7 @@ function card(entry) {
   if (kind === 'todo') {
     const actions = document.createElement('div');
     actions.className = 'quick-send';
-    actions.innerHTML = `<span>${task.status === 'draft' ? 'Saved to Todo' : html(task.status === 'sending' ? 'Dispatch in progress' : 'Chat dispatch')}</span><div class="todo-actions">${task.openUrl ? `<a class="todo-open icon-btn" target="_blank" rel="noopener noreferrer" aria-label="Open in ${html(name)}: ${html(task.title)}">${icon('chatgpt')}</a>` : ''}${['draft', 'uncertain'].includes(task.status) ? `<button class="send-btn" data-todo-action="send" data-id="${html(task.id)}" ${pendingTodos.has(task.id) ? 'disabled' : ''} aria-label="${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}: ${html(task.title)}">${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}</button>` : ''}</div>`;
+    actions.innerHTML = `<span>${task.status === 'draft' ? 'Saved to Todo' : html(task.status === 'sending' ? 'Dispatch in progress' : 'Chat dispatch')}</span><div class="todo-actions">${task.openUrl ? `<a class="todo-open icon-btn" target="_blank" rel="noopener noreferrer" aria-label="Open in ${html(name)}: ${html(task.title)}">${icon('chatgpt')}</a>` : ''}${['draft', 'uncertain'].includes(task.status) ? `<button class="send-btn" data-todo-action="send" data-id="${html(task.id)}" aria-busy="${pendingTodos.has(task.id)}" ${pendingTodos.has(task.id) ? 'disabled' : ''} aria-label="${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}: ${html(task.title)}">${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}</button>` : ''}</div>`;
     if (task.openUrl) bindOpenInCodex(actions.querySelector('.todo-open'), task.openUrl);
     item.append(actions);
   }
@@ -327,6 +339,7 @@ function card(entry) {
       later.title = label;
       later.setAttribute('aria-label', `${label}: ${task.title}`);
       later.disabled = pendingDone.has(task.id);
+      later.setAttribute('aria-busy', String(later.disabled));
       later.innerHTML = icon(task.later ? 'undo' : 'clock');
       later.addEventListener('click', () => void markLater(task, !task.later, later));
       actions.append(later);
@@ -339,6 +352,7 @@ function card(entry) {
       done.title = label;
       done.setAttribute('aria-label', `${label}: ${task.title}`);
       done.disabled = pendingDone.has(task.id);
+      done.setAttribute('aria-busy', String(done.disabled));
       done.innerHTML = icon(isDone(task) ? 'undo' : 'check');
       done.addEventListener('click', () => void markDone(task, !isDone(task), done));
       actions.append(done);
@@ -645,6 +659,7 @@ async function saveLink(url) {
   const task = editing.task;
   const buttons = [...$('link-form').querySelectorAll('button')];
   buttons.forEach(button => button.disabled = true);
+  $('link-form').setAttribute('aria-busy', 'true');
   showError('link-error');
   try {
     await request(`/api/tasks/${encodeURIComponent(task.id)}/pull`, post({ url }));
@@ -652,7 +667,7 @@ async function saveLink(url) {
     await load();
     toast(url ? 'PR link saved.' : 'Automatic PR matching enabled.');
   } catch (error) { showError('link-error', error.message); }
-  finally { buttons.forEach(button => button.disabled = false); }
+  finally { buttons.forEach(button => button.disabled = false); $('link-form').removeAttribute('aria-busy'); }
 }
 for (const lane of ['open', 'later']) {
   $('bulk-done-' + lane).addEventListener('click', () => {
@@ -737,6 +752,10 @@ function openDetail(key) {
   void loadDetail();
 }
 function startTaskEdit(entry, field, target, trigger) {
+  if (field === 'note' && !isTaskEditing()) {
+    target.closest('.task-note-area').hidden = false;
+    target.closest('.task-card')?.querySelector('[data-note]')?.setAttribute('aria-expanded', 'true');
+  }
   editTaskField({ entry, field, target, trigger, request, apply: applyBoard,
     refresh: () => { renderTasks(true); if (detailDialog.open) renderDetail(); } });
 }
@@ -803,11 +822,13 @@ function renderDetail() {
       const remove = document.createElement('button');
       remove.className = 'btn quiet danger'; remove.textContent = 'Remove task'; remove.id = 'detail-remove';
       remove.disabled = pendingTodos.has(task.id);
+      remove.setAttribute('aria-busy', String(remove.disabled));
       remove.addEventListener('click', () => void actTodo(task, 'remove')); actions.append(remove);
     }
     if (['draft', 'uncertain'].includes(task.status)) {
       const send = document.createElement('button');
       send.id = 'detail-send'; send.className = 'btn primary'; send.disabled = pendingTodos.has(task.id);
+      send.setAttribute('aria-busy', String(send.disabled));
       send.innerHTML = `${icon(task.status === 'uncertain' ? 'undo' : 'send')}${task.status === 'uncertain' ? 'Retry send' : 'Send to Codex'}`;
       send.addEventListener('click', () => void actTodo(task, 'send')); actions.append(send);
     }
@@ -816,6 +837,7 @@ function renderDetail() {
       const later = document.createElement('button');
       later.id = 'detail-later'; later.className = 'btn quiet';
       later.disabled = pendingDone.has(task.id);
+      later.setAttribute('aria-busy', String(later.disabled));
       later.innerHTML = `${icon(task.later ? 'undo' : 'clock')}${task.later ? 'Move to Open' : 'Move to On Hold'}`;
       later.addEventListener('click', () => void markLater(task, !task.later));
       actions.append(later);
@@ -823,6 +845,7 @@ function renderDetail() {
     const done = document.createElement('button');
     done.id = 'detail-done'; done.className = 'btn';
     done.disabled = pendingDone.has(task.id);
+    done.setAttribute('aria-busy', String(done.disabled));
     done.innerHTML = `${icon(isDone(task) ? 'undo' : 'check')}${isDone(task) ? 'Move to Open' : 'Mark resolved'}`;
     done.addEventListener('click', () => void markDone(task, !isDone(task))); actions.append(done);
   }
@@ -839,6 +862,7 @@ function renderDetailContent() {
   if (!selected || !$('detail-content')) return;
   const state = detailData.get(entryKey(selected));
   const content = $('detail-content');
+  content.setAttribute('aria-busy', String(Boolean(state?.loading)));
   const { task, kind } = selected;
   if (state?.error) { content.innerHTML = `<p class="form-error" role="alert">${html(state.error)}</p><button class="btn" id="detail-retry">Try again</button>`; return; }
   if (!state?.data) { content.innerHTML = '<p class="prompt-content" role="status">Loading task content…</p>'; return; }
@@ -916,10 +940,10 @@ sortSelect.addEventListener('change', () => {
   renderTasks();
 });
 $('load-more').addEventListener('click', async () => {
-  const button = $('load-more'); button.disabled = true; button.textContent = 'Loading…';
+  const button = $('load-more'); button.disabled = true; button.setAttribute('aria-busy', 'true'); button.textContent = 'Loading…';
   try { await request('/api/history/more', { method: 'POST' }); todayFilter.checked = false; await load(); renderTasks(); showError('action-error'); }
   catch (error) { showError('action-error', error.message || 'Could not load older chats.'); }
-  finally { button.disabled = false; button.innerHTML = `${icon('clock')}Load more history`; }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); button.innerHTML = `${icon('clock')}Load more history`; }
 });
 $('refresh').addEventListener('click', async () => {
   syncStatus.startManual();
@@ -1078,6 +1102,7 @@ $('settings-form').addEventListener('submit', async event => {
   }));
   const submit = event.submitter || $('settings-form').querySelector('[type="submit"]');
   settingsSaving = true;
+  $('settings-form').setAttribute('aria-busy', 'true');
   submit.disabled = $('close-settings').disabled = $('cancel-settings').disabled = true;
   try {
     await request('/api/instances', {
@@ -1103,6 +1128,7 @@ $('settings-form').addEventListener('submit', async event => {
     $('settings-error').hidden = false;
   } finally {
     settingsSaving = false;
+    $('settings-form').removeAttribute('aria-busy');
     submit.disabled = $('close-settings').disabled = $('cancel-settings').disabled = false;
   }
 });

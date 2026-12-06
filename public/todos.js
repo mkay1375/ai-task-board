@@ -155,6 +155,7 @@ export function setupTodos(request, reload, onSaved = () => {}) {
     const controls = [...form.querySelectorAll('button,input,textarea,select')];
     const disabled = controls.map(control => control.disabled);
     submitting = true;
+    form.setAttribute('aria-busy', 'true');
     controls.forEach(control => { control.disabled = true; });
     submitter.textContent = !$('todo-name').value.trim() ? 'Generating title…' : send ? 'Sending…' : 'Saving…';
     message($('todo-form-error'));
@@ -177,6 +178,7 @@ export function setupTodos(request, reload, onSaved = () => {}) {
       message($('todo-form-error'), error.message);
     } finally {
       submitting = false;
+      form.removeAttribute('aria-busy');
       controls.forEach((control, index) => { control.disabled = disabled[index]; });
       model.disabled = !models.length;
       submitter.textContent = saveLabel;
