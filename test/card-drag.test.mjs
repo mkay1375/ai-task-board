@@ -41,12 +41,14 @@ function fixture() {
           || part.trim() === '[contenteditable]' && element.attributes.has('contenteditable')
           || part.trim() === '[role="button"]' && element.attributes.get('role') === 'button'
           || part.trim() === '[role="link"]' && element.attributes.get('role') === 'link')) return element;
+        if (selector === '.card-drag-handle' && element.values.has('card-drag-handle')) return element;
         if (selector === '.lane' && element.values.has('lane')) return element;
         if (selector === '.task-card[data-drag-task]' && element.values.has('task-card') && element.dataset.dragTask) return element;
         element = element.parentElement;
       }
       return null;
     }
+    querySelector(selector) { return this.children.find(child => child.closest(selector) === child); }
     contains(element) { while (element) { if (element === this) return true; element = element.parentElement; } return false; }
     setPointerCapture(id) { if (captureFailure) throw new Error('Pointer is no longer active'); captures.add(id); }
     hasPointerCapture(id) { return captures.has(id); }
@@ -66,6 +68,8 @@ function fixture() {
   root.querySelectorAll = () => lanes;
   const list = new Element('ul'); lanes[0].append(list);
   const card = new Element('li', 'task-card'); card.dataset.dragTask = 'chat:layout'; list.append(card);
+  const handle = new Element('button', 'card-drag-handle'); card.append(handle);
+  const gripIcon = new Element('svg'); handle.append(gripIcon);
   const title = new Element('button'), note = new Element('p'), footer = new Element('div'), action = new Element('button');
   const controls = {
     title, action, link: new Element('a'), input: new Element('input'), select: new Element('select'),
@@ -89,20 +93,20 @@ function fixture() {
     onActiveChange: value => active.push(value),
   }, viewport);
   function emit(type, options = {}, scope = 'document') {
-    const event = { target: note, button: 0, isPrimary: true, pointerId: 1, clientX: 130, clientY: 170, detail: 1,
+    const event = { target: handle, button: 0, isPrimary: true, pointerId: 1, clientX: 130, clientY: 170, detail: 1,
       preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() { this.stopped = true; }, ...options };
     for (const handler of handlers.get(`${scope}:${type}`) || []) handler(event);
     return event;
   }
-  return { document, root, card, title, note, footer, action, controls, list, lanes, moves, active, controller, task, captures, emit, announcements,
+  return { document, root, card, handle, gripIcon, title, note, footer, action, controls, list, lanes, moves, active, controller, task, captures, emit, announcements,
     hold() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     failCapture() { captureFailure = true; },
     hit(lane) { hit = lane ? lanes.find(value => value.id === `lane-${lane}`) : null; },
-    key: key => emit('keydown', { key, target: card }), allow: value => { allowed = value; }, removeTask: () => { available = false; } };
+    key: key => emit('keydown', { key, target: handle }), allow: value => { allowed = value; }, removeTask: () => { available = false; } };
 }
 
-test('holding card content lifts the very same card, with only an empty source placeholder', () => {
-  for (const region of ['card', 'note', 'footer']) {
+test('holding the grip lifts the very same card, with only an empty source placeholder', () => {
+  for (const region of ['handle', 'gripIcon']) {
     const f = fixture(); f.emit('pointerdown', { target: f[region] }); f.hold();
     assert.equal(f.controller.active, true);
     assert.equal(f.card.parentElement, f.document.body);
@@ -169,7 +173,7 @@ test('same-lane, outside, hidden-lane and stale-task drops cancel', () => {
   }
 });
 
-test('whole-card keyboard pickup, arrow selection, dropping, Tab and Escape remain usable', () => {
+test('handle keyboard pickup, arrow selection, dropping, Tab and Escape remain usable', () => {
   const f = fixture(); f.key('Enter');
   assert.equal(f.card.parentElement, f.document.body);
   f.key('ArrowRight'); assert.equal(f.lanes[1].classList.contains('card-drop-target'), true);
@@ -255,5 +259,16 @@ test('controls and their nested icons never start a drag or suppress their click
     assert.deepEqual(f.active, [], name);
     assert.deepEqual(f.moves, [], name);
     assert.equal(f.emit('click', { target: f.controls[name] }).defaultPrevented, undefined, name);
+  }
+});
+
+test('card content cannot arm dragging or intercept keyboard activation', () => {
+  for (const region of ['card', 'note', 'footer']) {
+    const f = fixture();
+    f.emit('pointerdown', { target: f[region] }); f.hold();
+    f.emit('pointermove', { target: f[region], clientX: 500, buttons: 1 });
+    assert.equal(f.controller.active, false);
+    assert.equal(f.emit('keydown', { target: f[region], key: 'Enter' }).defaultPrevented, undefined);
+    assert.deepEqual(f.moves, []);
   }
 });

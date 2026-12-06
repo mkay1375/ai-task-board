@@ -260,9 +260,19 @@ function card(entry) {
   item.prepend(open);
   if (kind === 'chat') {
     item.dataset.dragTask = key;
-    item.dataset.taskFocusKey = key;
-    item.dataset.taskFocusRole = 'drag';
-    item.tabIndex = 0;
+    const topRow = document.createElement('div');
+    topRow.className = 'card-top-row';
+    open.replaceWith(topRow);
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'card-drag-handle';
+    handle.title = 'Drag to move';
+    handle.setAttribute('aria-label', `Move task: ${task.title}`);
+    handle.setAttribute('aria-describedby', 'card-drag-help');
+    handle.dataset.taskFocusKey = key;
+    handle.dataset.taskFocusRole = 'drag';
+    handle.innerHTML = '<svg class="grip-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="3" r="1.25"/><circle cx="11" cy="3" r="1.25"/><circle cx="5" cy="8" r="1.25"/><circle cx="11" cy="8" r="1.25"/><circle cx="5" cy="13" r="1.25"/><circle cx="11" cy="13" r="1.25"/></svg>';
+    topRow.append(open, handle);
     item.setAttribute('role', 'group');
     item.setAttribute('aria-roledescription', 'draggable task');
     item.setAttribute('aria-describedby', 'card-drag-help');
@@ -723,7 +733,7 @@ async function moveTask(task, lane, focusRole) {
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
       const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
       const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
-      (control || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+      ((focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
     }
   }
 }
