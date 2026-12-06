@@ -24,6 +24,10 @@ Click a project name in a board lane, the selected project heading, or task deta
 
 The board automatically links explicit PR attachments, confirmed PR creation results from the chat, or a unique feature branch from Codex’s Git metadata. Ordinary PR links in final replies appear as suggestions in task details; select **Link PR** to confirm ownership. Where the chat has a known GitHub repository, suggested reply URLs must match that repository. Existing associations inferred only from reply text are moved back to suggestions on upgrade, and any automatic resolution caused by those associations is cancelled; manual resolutions and manual PR links are preserved. Use **Link PR** or **Change PR** to handle missing or ambiguous links. Your choice and the last confirmed state are saved under `.board/`. Restart both the board server and Mac connector after updating so creation evidence is available. Creation discovery uses a cached, bounded session-log scan; older evidence outside that window may require a manual link.
 
+![PR suggestion controls in a synthetic dark-mode fixture](images/pr-suggestions-dark.jpg)
+
+[View the synthetic light-mode preview](images/pr-suggestions-light.jpg). These previews use fictitious task and repository data.
+
 ## Lanes and manual completion
 
 **On Hold** holds open tasks you want to revisit and stays visible even when empty. Collapse it into a rail when you want more room for other columns. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
