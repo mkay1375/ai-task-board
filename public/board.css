@@ -733,3 +733,9 @@ body { min-width:280px; }
 .task-markdown th,.task-markdown td{padding:3px 6px;border:1px solid var(--line)}
 .task-note{cursor:pointer}
 .task-note:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* Bulk completion shares the header with the column toggle. */
+.board .bulk-done{flex-shrink:0;width:30px;height:30px;padding:0;color:var(--green)}
+.board .bulk-done .icon{width:17px;height:17px}
+.board .bulk-done:hover{background:var(--green-bg);color:var(--green)}
+.board .column-collapsed .bulk-done{display:none}

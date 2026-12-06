@@ -65,6 +65,7 @@ const files = {
   '/': ['index.html', 'text/html'],
   '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
   '/task-actions.js': ['task-actions.js', 'text/javascript'],
+  '/bulk-done.js': ['bulk-done.js', 'text/javascript'],
   '/todos.js': ['todos.js', 'text/javascript'],
   '/project-finder.js': ['project-finder.js', 'text/javascript'],
   '/task-markdown.js': ['task-markdown.js', 'text/javascript'],

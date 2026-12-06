@@ -1,3 +1,4 @@
+import { columnTasks, runTaskBatch } from './bulk-done.js';
 import { editTaskField, isTaskEditing, cancelTaskEdit } from './inline-task-editor.js';
 import { setupProjectFinder } from './project-finder.js';
 import { setupSidebarResize } from './sidebar-resize.js';
@@ -473,6 +474,16 @@ function renderTasks(force = false) {
   for (const lane of Object.keys(laneNames)) renderLane(lane, visible);
   $('mobile-lanes').innerHTML = Object.entries(laneNames).map(([lane, name]) => `<button role="tab" aria-selected="${mobileLane === lane}" aria-controls="lane-${lane}" tabindex="${mobileLane === lane ? 0 : -1}" data-lane="${lane}">${name}<span class="lane-count">${visible.filter(e => e.lane === lane).length}</span></button>`).join('');
   for (const lane of Object.keys(laneNames)) $(`lane-${lane}`).classList.toggle('mobile-active', lane === mobileLane);
+  for (const lane of ['open', 'later']) {
+    const tasks = columnTasks(visible, lane);
+    const button = $('bulk-done-' + lane);
+    button.hidden = tasks.length === 0;
+    button.disabled = tasks.some(task => pendingDone.has(task.id));
+    button.setAttribute('aria-busy', String(button.disabled));
+    const label = `Mark all ${tasks.length} visible ${laneNames[lane]} tasks as done`;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
   columnCollapse.update(visible);
   $('column-layout').hidden = view !== 'board';
   $('board').hidden = view !== 'board';
@@ -590,6 +601,37 @@ async function saveLink(url) {
     toast(url ? 'PR link saved.' : 'Automatic PR matching enabled.');
   } catch (error) { showError('link-error', error.message); }
   finally { buttons.forEach(button => button.disabled = false); }
+}
+for (const lane of ['open', 'later']) {
+  $('bulk-done-' + lane).addEventListener('click', () => {
+    const tasks = columnTasks(filterEntries(entries(), filters()), lane);
+    void markColumnDone(tasks);
+  });
+}
+async function markColumnDone(tasks, restoring = false) {
+  if (!tasks.length || tasks.some(task => pendingDone.has(task.id))) return;
+  tasks.forEach(task => pendingDone.add(task.id));
+  renderTasks(true);
+  if (detailDialog.open) renderDetail();
+  try {
+    const result = await runTaskBatch(tasks, async task => {
+      await request(`/api/tasks/${encodeURIComponent(task.id)}/done`, post({ done: !restoring }));
+      if (restoring && task.later) {
+        await request(`/api/tasks/${encodeURIComponent(task.id)}/later`, post({ later: true }));
+      }
+    });
+    const count = result.succeeded.length;
+    const message = `${count} ${count === 1 ? 'task' : 'tasks'} ${restoring ? 'restored' : 'marked as done'}.`;
+    showError('action-error', result.failed.length ? `${result.failed.length} tasks could not be ${restoring ? 'restored' : 'marked as done'}. ${result.failed[0].error.message}` : undefined);
+    toast(message, !restoring && count ? () => void markColumnDone(result.succeeded, true) : undefined);
+    await load();
+  } catch (error) { showError('action-error', error.message); }
+  finally {
+    tasks.forEach(task => pendingDone.delete(task.id));
+    renderTasks(true);
+    if (detailDialog.open) renderDetail();
+    if (document.activeElement?.hidden) $('lane-open').querySelector('.column-toggle').focus({ preventScroll: true });
+  }
 }
 async function markDone(task, done, trigger) {
   if (pendingDone.has(task.id)) return;
