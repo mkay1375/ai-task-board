@@ -638,6 +638,7 @@ body { min-width:280px; }
 .task-note-empty .icon{width:13px;height:13px;flex-shrink:0}
 .task-note:hover{color:var(--accent)}
 .task-note-area.expanded .task-note{display:block}
+.task-text-ghost{position:absolute!important;z-index:30;pointer-events:none;user-select:none;margin:0!important;overflow:hidden;box-sizing:border-box}
 .task-note-more{font-size:11px;color:var(--accent);padding:4px 0 0}
 .task-note-area:has(.task-inline-editor) .task-note-more{display:none}
 .task-inline-editor{min-width:0;flex:1;margin:0}

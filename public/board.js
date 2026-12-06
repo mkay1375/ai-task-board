@@ -7,6 +7,7 @@ import { bindOpenInCodex as bindCodexLink } from './open-codex.js';
 import { setupTodos } from './todos.js';
 import { createBoardFeed } from './board-feed.js';
 import { reconcileTaskList } from './reconcile-task-list.js';
+import { createTaskTextUpdates } from './task-text-updates.js';
 import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
@@ -48,7 +49,10 @@ let renderedKey;
 let motionContext;
 const cardMotion = new Set();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) clearCardMotion(); });
+const taskTextUpdates = createTaskTextUpdates({ reducedMotion });
+reducedMotion.addEventListener('change', () => {
+  if (reducedMotion.matches) { clearCardMotion(); taskTextUpdates.clear(); }
+});
 let toastTimer;
 let undo;
 const detailData = new Map();
@@ -357,7 +361,7 @@ function renderLane(lane, visible) {
       : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Active chats will appear here.' : 'Completed chats will appear here.';
     groups.push(empty);
   }
-  reconcileTaskList(list, groups);
+  reconcileTaskList(list, groups, taskTextUpdates.update);
   $(`${lane}-count`).textContent = laneEntries.length;
 }
 // Keep motion separate from status highlights and from the interactive destination card.
@@ -720,10 +724,16 @@ function noteControl(entry) {
   area.append(note);
   if (entry.task.note) {
     const more = document.createElement('button'); more.className = 'task-note-more'; more.textContent = 'Show more';
+    more.hidden = true;
     more.setAttribute('aria-expanded', 'false');
     more.addEventListener('click', () => { const expanded = area.classList.toggle('expanded'); more.textContent = expanded ? 'Show less' : 'Show more'; more.setAttribute('aria-expanded', String(expanded)); });
     area.append(more);
-    requestAnimationFrame(() => { more.hidden = note.scrollHeight <= note.clientHeight + 1; });
+    requestAnimationFrame(() => {
+      const measure = () => { more.hidden = note.scrollHeight <= note.clientHeight + 1; };
+      const animations = note.getAnimations?.() || [];
+      if (animations.length) Promise.allSettled(animations.map(animation => animation.finished)).then(measure);
+      else measure();
+    });
   }
   return area;
 }

@@ -1,5 +1,5 @@
 // Preserve connected cards and their hover/focus state during background updates.
-export function reconcileTaskList(parent, candidates) {
+export function reconcileTaskList(parent, candidates, updateCard) {
   const key = node => node.dataset.renderKey || node.dataset.highlightKey;
   const previous = [...parent.children];
   const keyed = new Map(previous.filter(node => key(node)).map(node => [key(node), node]));
@@ -13,10 +13,13 @@ export function reconcileTaskList(parent, candidates) {
         // Group shells stay connected too; moving cards into fresh groups would
         // reset hover even if the same card nodes were reused.
         for (const attr of candidate.attributes) current.setAttribute(attr.name, attr.value);
-        reconcileTaskList(current, [...candidate.children]);
+        reconcileTaskList(current, [...candidate.children], updateCard);
         node = current;
       } else if (candidate.dataset.highlightKey) {
-        if (current.innerHTML !== candidate.innerHTML) current.replaceChildren(...candidate.childNodes);
+        if (current.innerHTML !== candidate.innerHTML) {
+          if (updateCard) updateCard(current, candidate);
+          else current.replaceChildren(...candidate.childNodes);
+        }
         if (candidate.dataset.motionAlias) current.dataset.motionAlias = candidate.dataset.motionAlias;
         else delete current.dataset.motionAlias;
         node = current;

@@ -40,6 +40,20 @@ const group = (id, cards) => element('LI', { renderKey: id, renderChildren: '' }
   element('H3', { label: id }), element('UL', { renderChildren: '' }, cards),
 ]);
 
+test('text updates run only for changed existing cards inside retained project groups', () => {
+  const original = card('a', 'Old title');
+  const parent = element('UL', {}, [group('demo', [original])]);
+  const updated = [];
+  const updateCard = (current, candidate) => {
+    updated.push(current);
+    current.replaceChildren(...candidate.childNodes);
+  };
+  reconcileTaskList(parent, [group('demo', [card('a', 'New title'), card('b', 'Initial title')])], updateCard);
+  reconcileTaskList(parent, [group('demo', [card('a', 'New title'), card('b', 'Initial title')])], updateCard);
+  assert.deepEqual(updated, [original]);
+  assert.equal(original.detachments, 0);
+});
+
 test('animated project wrappers and cards stay connected across collapsed board updates', () => {
   const project = (collapsed, title) => element('LI', {
     renderKey: 'demo', renderChildren: '', class: collapsed ? 'group project-collapsed' : 'group',

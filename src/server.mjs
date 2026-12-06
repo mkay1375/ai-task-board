@@ -77,6 +77,7 @@ const files = {
   '/sync-status.js': ['sync-status.js', 'text/javascript'],
   '/board-feed.js': ['board-feed.js', 'text/javascript'],
   '/reconcile-task-list.js': ['reconcile-task-list.js', 'text/javascript'],
+  '/task-text-updates.js': ['task-text-updates.js', 'text/javascript'],
   '/column-collapse.js': ['column-collapse.js', 'text/javascript'],
   '/project-collapse.js': ['project-collapse.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
