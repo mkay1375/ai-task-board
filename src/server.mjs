@@ -73,6 +73,7 @@ const files = {
   '/card-click.js': ['card-click.js', 'text/javascript'],
   '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
+  '/pull-suggestions.js': ['pull-suggestions.js', 'text/javascript'],
   '/sidebar-resize.js': ['sidebar-resize.js', 'text/javascript'],
   '/sync-status.js': ['sync-status.js', 'text/javascript'],
   '/board-feed.js': ['board-feed.js', 'text/javascript'],
