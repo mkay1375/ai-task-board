@@ -15,6 +15,7 @@ import { createCardClickPreference, taskClickActions, preserveTaskFocus } from '
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
+import { setupSettingsSections } from './settings-sections.js';
 import { setupDialogDismiss } from './dialog-dismiss.js';
 
 const $ = id => document.getElementById(id);
@@ -933,6 +934,7 @@ document.addEventListener('keydown', event => {
   else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
 const settings = $('settings-dialog');
+const settingsSections = setupSettingsSections(settings);
 let settingsSaving = false;
 function updateSettingsSummaries() {
   $('auto-resolve-summary').textContent = $('auto-resolve-enabled').checked ? 'On' : 'Off';
@@ -997,7 +999,7 @@ $('settings').addEventListener('click', () => {
 $('add-instance').addEventListener('click', () => {
   const row = instanceRow({ custom: true, enabled: true });
   $('instances').append(row);
-  $('instances-section').open = true;
+  settingsSections.open($('instances-section'));
   updateSettingsSummaries();
   row.querySelector('input').focus();
 });
@@ -1008,10 +1010,10 @@ $('auto-resolve-enabled').addEventListener('change', () => {
 $('close-settings').addEventListener('click', () => { if (!settingsSaving) settings.close(); });
 $('cancel-settings').addEventListener('click', () => { if (!settingsSaving) settings.close(); });
 settings.addEventListener('cancel', event => { if (settingsSaving) event.preventDefault(); });
-settings.addEventListener('close', () => theme.reset());
+settings.addEventListener('close', () => { settingsSections.settle(); theme.reset(); });
 $('settings-form').addEventListener('change', updateSettingsSummaries);
 $('settings-form').addEventListener('invalid', event => {
-  for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) section.open = true;
+  for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) settingsSections.open(section);
 }, true);
 $('settings-form').addEventListener('submit', async event => {
   event.preventDefault();
