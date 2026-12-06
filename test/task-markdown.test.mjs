@@ -11,6 +11,15 @@ test('titles render inline Markdown without nesting links inside task controls',
   assert.equal(renderTitle('# Heading'), '# Heading');
 });
 
+test('only explicitly pending titles render a decorative placeholder with an accessible label', () => {
+  const pending = renderTitle('Untitled Codex chat', { pending: true });
+  assert.match(pending, /class="task-title-placeholder" aria-hidden="true"/);
+  assert.match(pending, /class="sr-only">Waiting for a title<\/span>/);
+  assert.doesNotMatch(pending, /Untitled Codex chat/);
+  assert.equal(renderTitle('Untitled Codex chat'), 'Untitled Codex chat', 'a real title may use the fallback wording');
+  assert.equal(renderTitle('**Named** task', { pending: false }), '<strong>Named</strong> task');
+});
+
 test('notes render blocks and safe links', () => {
   const result = renderNote('**Plan**\nNext step\n\n- Review\n- Ship\n\n```js\nconst ready = true;\n```\n\n[Docs](https://example.com)');
   assert.match(result, /<strong>Plan<\/strong><br>\nNext step/);

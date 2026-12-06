@@ -101,6 +101,23 @@ test('unchanged title text skips animation when its control or markup changes', 
   assert.equal(f.ghosts.length, 1);
 });
 
+test('a pending single-line title uses the existing fade and height animation when its title arrives', t => {
+  const f = fixture(t);
+  const pending = '<span class="task-title-placeholder" aria-hidden="true"></span><span class="sr-only">Waiting for a title</span>';
+  const card = f.card(pending);
+  card.querySelector(titleSelector).textContent = 'Waiting for a title';
+  f.animator.update(card, f.card('Add keyboard shortcuts'));
+  assert.equal(card.querySelector(titleSelector).textContent, 'Add keyboard shortcuts');
+  assert.equal(f.animations.length, 2, 'only the title fades out and in');
+  assert.deepEqual(f.animations.map(animation => animation.options.duration), [180, 320]);
+  assert.deepEqual(f.animations[1].frames.map(frame => frame.height), ['22px', '22px']);
+  assert.equal(f.ghosts[0].innerHTML, pending);
+  f.animator.update(card, f.card('Add keyboard shortcuts'));
+  assert.equal(f.animations.length, 2, 'routine snapshots do not restart the arrival animation');
+  f.finish();
+  assert.ok(f.ghosts.every(ghost => ghost.removed));
+});
+
 test('multiline text shrinks back to a single line and rapid updates clean up superseded layers', t => {
   const f = fixture(t);
   const card = f.card('Long title', '<p>Long note</p>', 66, 60);
