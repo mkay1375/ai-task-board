@@ -114,6 +114,8 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     swallowClick = false;
     const card = event.target.closest('.task-card[data-drag-task]');
     if (!card || !root.contains(card) || event.button !== 0 || event.isPrimary === false || event.ctrlKey || event.metaKey || event.altKey) return;
+    const control = event.target.closest('button, a, input, select, textarea, summary, [contenteditable], [role="button"], [role="link"]');
+    if (control && card.contains(control)) return;
     if (!begin(card, { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY })) return;
     drag.timer = viewport.setTimeout(activate, holdDelay);
   });

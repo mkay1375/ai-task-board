@@ -37,6 +37,10 @@ function fixture() {
     closest(selector) {
       let element = this;
       while (element) {
+        if (selector.split(',').some(part => part.trim().toUpperCase() === element.tagName
+          || part.trim() === '[contenteditable]' && element.attributes.has('contenteditable')
+          || part.trim() === '[role="button"]' && element.attributes.get('role') === 'button'
+          || part.trim() === '[role="link"]' && element.attributes.get('role') === 'link')) return element;
         if (selector === '.lane' && element.values.has('lane')) return element;
         if (selector === '.task-card[data-drag-task]' && element.values.has('task-card') && element.dataset.dragTask) return element;
         element = element.parentElement;
@@ -63,7 +67,16 @@ function fixture() {
   const list = new Element('ul'); lanes[0].append(list);
   const card = new Element('li', 'task-card'); card.dataset.dragTask = 'chat:layout'; list.append(card);
   const title = new Element('button'), note = new Element('p'), footer = new Element('div'), action = new Element('button');
-  for (const element of [title, note, footer, action]) card.append(element);
+  const controls = {
+    title, action, link: new Element('a'), input: new Element('input'), select: new Element('select'),
+    textarea: new Element('textarea'), summary: new Element('summary'), editable: new Element('span'),
+    roleButton: new Element('span'), roleLink: new Element('span'), disabled: new Element('button'), icon: new Element('svg'),
+  };
+  controls.editable.setAttribute('contenteditable', 'true');
+  controls.roleButton.setAttribute('role', 'button'); controls.roleLink.setAttribute('role', 'link');
+  controls.disabled.setAttribute('disabled', '');
+  for (const element of [note, footer, ...Object.values(controls)]) card.append(element);
+  action.append(controls.icon);
   let hit = note, allowed = true, available = true;
   const task = { id: 'layout', title: 'Review the dashboard layout', lane: 'open' };
   const viewport = { ...listen('viewport'), innerWidth: 1200, innerHeight: 800, scrollBy() {},
@@ -81,15 +94,15 @@ function fixture() {
     for (const handler of handlers.get(`${scope}:${type}`) || []) handler(event);
     return event;
   }
-  return { document, root, card, title, note, footer, action, list, lanes, moves, active, controller, task, captures, emit, announcements,
+  return { document, root, card, title, note, footer, action, controls, list, lanes, moves, active, controller, task, captures, emit, announcements,
     hold() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     failCapture() { captureFailure = true; },
     hit(lane) { hit = lane ? lanes.find(value => value.id === `lane-${lane}`) : null; },
     key: key => emit('keydown', { key, target: card }), allow: value => { allowed = value; }, removeTask: () => { available = false; } };
 }
 
-test('holding anywhere lifts the very same card, with only an empty source placeholder', () => {
-  for (const region of ['card', 'title', 'note', 'footer', 'action']) {
+test('holding card content lifts the very same card, with only an empty source placeholder', () => {
+  for (const region of ['card', 'note', 'footer']) {
     const f = fixture(); f.emit('pointerdown', { target: f[region] }); f.hold();
     assert.equal(f.controller.active, true);
     assert.equal(f.card.parentElement, f.document.body);
@@ -229,4 +242,18 @@ test('touch capture transfer from a child does not cancel the lift', () => {
   f.emit('pointerup', { clientX: 500, pointerType: 'touch', buttons: 0 });
   assert.deepEqual(f.moves, [['open', 'later']]);
   assert.equal(f.card.parentElement, f.list);
+});
+
+test('controls and their nested icons never start a drag or suppress their clicks', () => {
+  for (const name of Object.keys(fixture().controls)) {
+    const f = fixture();
+    f.emit('pointerdown', { target: f.controls[name] }); f.hold();
+    f.hit('later'); f.emit('pointermove', { target: f.controls[name], clientX: 500, buttons: 1 });
+    f.emit('pointerup', { target: f.controls[name], clientX: 500 });
+    assert.equal(f.controller.active, false, name);
+    assert.equal(f.card.parentElement, f.list, name);
+    assert.deepEqual(f.active, [], name);
+    assert.deepEqual(f.moves, [], name);
+    assert.equal(f.emit('click', { target: f.controls[name] }).defaultPrevented, undefined, name);
+  }
 });
