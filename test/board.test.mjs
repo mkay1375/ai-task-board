@@ -210,3 +210,32 @@ console.log(JSON.stringify(endpoint.endsWith('/pulls/5') ? { state: 'open' } : {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('revalidates persisted suggestions when repository metadata arrives', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'board-pr-suggestion-repo-'));
+  const now = Math.floor(Date.now() / 1000);
+  const instance = { id: 'demo', enabled: true, viaHost: true };
+  const instances = { legacyId: 'demo', all: () => [instance], get: () => instance,
+    publicList: () => [], link: () => null };
+  let originUrl;
+  const host = async () => [{
+    thread: { id: 'chat', cwd: '/workspace/demo-project', createdAt: now, updatedAt: now,
+      gitInfo: { originUrl, branch: 'main' } },
+    activity: { status: 'Last turn completed' }, attachments: [], createdPulls: [],
+    messages: ['https://github.com/acme/widget/pull/5 https://github.com/other/unrelated/pull/9'],
+  }];
+  const store = join(root, 'tasks.json');
+  try {
+    const board = await createBoard(store, 14, instances, host);
+    await board.refreshLocal();
+    assert.equal(board.snapshot().tasks[0].pullSuggestions.length, 2);
+    originUrl = 'https://github.com/acme/widget';
+    // Restart proves that persisted references are filtered, not just new links.
+    const restarted = await createBoard(store, 14, instances, host);
+    await restarted.refreshLocal();
+    assert.deepEqual(restarted.snapshot().tasks[0].pullSuggestions.map(pull => pull.repository), ['acme/widget']);
+    assert.equal(JSON.parse(await readFile(store, 'utf8'))[0].pullSuggestions.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

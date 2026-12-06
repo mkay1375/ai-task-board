@@ -115,7 +115,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       if (task.pull) suggestions.set(`${repoKey(task.pull)}/${task.pull.number}`, task.pull);
       const migrated = { ...task, pull: null, linkSource: null, pullState: null,
         mergedAt: null, pullTitle: null, githubError: false, match: null,
-        pullSuggestions: [...suggestions.values()] };
+        pullSuggestions: [...suggestions.values()].filter(pull => !task.repo || repoKey(pull) === repoKey(task.repo)) };
       if (['merge', 'close'].includes(task.autoResolve?.reason)) {
         migrated.autoResolve = { ...task.autoResolve, state: 'cancelled' };
         migrated.reopened = true;
@@ -151,6 +151,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           projectFolder: thread.cwd || null,
           mainProjectFolder: mainFolder,
           repo, branch: thread.gitInfo?.branch || null, createdAt: thread.createdAt,
+          pullSuggestions: (previous?.pullSuggestions || []).filter(pull => !repo || repoKey(pull) === repoKey(repo)),
           updatedAt: thread.updatedAt,
           codexStatus: activity.status,
           turn: activity.turn || null,
