@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { setupStatusFilter } from '../public/status-filter.js';
 import { boardEntries, filterEntries, taskStatusFilters } from '../public/board-model.js';
 
@@ -114,4 +116,25 @@ test('the picker closes with Escape, outside clicks, focus departure, and Done',
   f.element('done-status').listeners.click();
   closed();
   assert.equal(f.document.activeElement.id, 'status-trigger');
+});
+
+test('clearing filters recovers both current tasks and loaded history', () => {
+  const source = readFileSync(new URL('../public/board.js', import.meta.url), 'utf8');
+  const clear = source.slice(source.indexOf('function clearTaskFilters()'), source.indexOf('function renderTasks('));
+  const now = new Date(2026, 11, 6, 12);
+  const entries = boardEntries({ tasks: [
+    { id: 'today', project: 'demo', updatedAt: now.getTime() / 1000, codexStatus: 'Codex running' },
+    { id: 'history', project: 'demo', updatedAt: now.getTime() / 1000 - 86400, manualDone: true },
+  ] });
+  const search = { value: 'no matches', focus() { this.focused = true; } };
+  const instance = { value: 'other' };
+  const context = vm.createContext({ selectedProject: 'other', attentionOnly: true,
+    $: id => id === 'search' ? search : instance, todayFilter: { checked: true },
+    statusFilter: { value: [], reset() { this.value = null; } } });
+  const visible = () => filterEntries(entries, { project: context.selectedProject, attention: context.attentionOnly,
+    instance: instance.value, search: search.value, today: context.todayFilter.checked, statuses: context.statusFilter.value }, now);
+  assert.equal(visible().length, 0);
+  vm.runInContext(clear + '\nclearTaskFilters();', context);
+  assert.deepEqual(visible().map(entry => entry.task.id), ['today', 'history']);
+  assert.equal(search.focused, true);
 });

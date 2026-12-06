@@ -441,6 +441,12 @@ function animateCardPositions(before) {
     ], 520, ghost);
   }
 }
+function clearTaskFilters() {
+  selectedProject = ''; attentionOnly = false;
+  $('search').value = ''; $('instance-filter').value = ''; todayFilter.checked = false;
+  statusFilter.reset();
+  $('search').focus();
+}
 function renderTasks(force = false) {
   if (isTaskEditing()) return;
   const all = entries();
@@ -910,9 +916,7 @@ document.addEventListener('click', event => {
     case 'attention-filter': attentionOnly = !attentionOnly; renderTasks(); break;
     case 'board-view-button': view = 'board'; renderTasks(); break;
     case 'list-view-button': view = 'list'; renderTasks(); break;
-    case 'clear-task-filters':
-      selectedProject = ''; attentionOnly = false; $('search').value = ''; $('instance-filter').value = ''; todayFilter.checked = true;
-      statusFilter.reset(); $('search').focus(); break;
+    case 'clear-task-filters': clearTaskFilters(); break;
     case 'mobile-menu': setNavigation(matchMedia('(max-width:760px)').matches ? !$('rail').classList.contains('open') : document.querySelector('.app').classList.contains('sidebar-collapsed')); break;
     case 'nav-backdrop': closeNavigation(); $('mobile-menu').focus(); break;
     case 'detail-link-pr': openEditor(selected.task, target); break;
