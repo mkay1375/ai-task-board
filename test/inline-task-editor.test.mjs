@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { editTaskField, cancelTaskEdit, isTaskEditing } from '../public/inline-task-editor.js';
 
-function fixture(t, kind = 'chat', note = '') {
+function fixture(t, kind = 'chat', note = '', overrides = {}) {
   const requests = [];
   let refreshed = false;
   const document = { activeElement: null };
@@ -28,15 +28,17 @@ function fixture(t, kind = 'chat', note = '') {
     t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
   }
   t.after(() => cancelTaskEdit());
-  editTaskField({ entry: { kind, task: { id: 'sample-task', note } }, field: 'note',
+  const options = { entry: { kind, task: { id: 'sample-task', note } }, field: 'note',
     target: preview, trigger: noteAction,
     request: async (path, options) => { requests.push([path, JSON.parse(options.body)]); return { saved: true }; },
     apply: data => assert.deepEqual(data, { saved: true }),
     refresh: () => { refreshed = true; },
-  });
+    ...overrides,
+  };
+  editTaskField(options);
   const form = preview.replacement;
   const [input, actions] = form.children;
-  return { document, requests, form, input, actions: actions.children, noteAction, refreshed: () => refreshed };
+  return { document, requests, form, input, actions: actions.children, noteAction, reopen: (trigger = noteAction) => editTaskField({ ...options, trigger, target: null }), refreshed: () => refreshed };
 }
 
 test('cancelling an empty note keeps the compact controls and returns focus to the visible note action', t => {
@@ -64,3 +66,43 @@ for (const kind of ['chat', 'todo']) {
     assert.equal(f.form.attributes['aria-busy'], undefined);
   });
 }
+
+for (const kind of ['chat', 'todo']) {
+  for (const note of ['', 'Existing context']) {
+    test(`clicking the same ${kind} note action again cancels ${note ? 'an existing' : 'an empty'} note without saving`, t => {
+      const f = fixture(t, kind, note);
+      f.input.value = 'Unsaved replacement';
+      f.reopen();
+      assert.equal(isTaskEditing(), false);
+      assert.equal(f.refreshed(), true);
+      assert.equal(f.document.activeElement, f.noteAction);
+      assert.deepEqual(f.requests, []);
+    });
+  }
+}
+
+test('another note action focuses the current draft without cancelling it', t => {
+  const f = fixture(t);
+  f.input.value = 'Keep this draft';
+  f.reopen({});
+  assert.equal(isTaskEditing(), true);
+  assert.equal(f.input.value, 'Keep this draft');
+  assert.equal(f.document.activeElement, f.input);
+  assert.equal(f.refreshed(), false);
+  cancelTaskEdit();
+});
+
+test('clicking the note action during a save leaves the pending edit intact', async t => {
+  let resolveSave;
+  const f = fixture(t, 'chat', '', { request: () => new Promise(resolve => { resolveSave = resolve; }) });
+  f.input.value = 'Save this note';
+  const saving = f.form.handlers.submit({ preventDefault() {} });
+  f.reopen();
+  assert.equal(isTaskEditing(), true);
+  assert.equal(f.refreshed(), false);
+  assert.equal(f.input.disabled, true);
+  resolveSave({ saved: true });
+  await saving;
+  assert.equal(isTaskEditing(), false);
+  assert.equal(f.refreshed(), true);
+});
