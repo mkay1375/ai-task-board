@@ -103,7 +103,7 @@ test('reads completed-turn timing and replaces stale history timing with the lat
     store = openCodexStore(directory, { live: true });
     const thread = { id: 'chat', rolloutPath: rollout };
     assert.equal(store.activity(thread).status, 'Last recorded turn is in progress');
-    assert.equal(store.activity(thread).turn, undefined);
+    assert.deepEqual(store.activity(thread).turn, { id: 'new', startedAt: 200000 });
     // Force the start event into a different backwards-read chunk.
     appendFileSync(rollout, JSON.stringify({ type: 'other', text: 'x'.repeat(70000) }) + '\n');
     appendFileSync(rollout, event('task_complete', 248123, { turn_id: 'new', last_agent_message: 'Done.' }));
@@ -113,6 +113,8 @@ test('reads completed-turn timing and replaces stale history timing with the lat
     appendFileSync(rollout, event('turn_aborted', 301000));
     assert.equal(store.activity(thread).status, 'Last turn interrupted');
     assert.equal(store.activity(thread).turn, undefined);
+    appendFileSync(rollout, event('task_started', 350000, { turn_id: 'resumed' }));
+    assert.deepEqual(store.activity(thread).turn, { id: 'resumed', startedAt: 350000 });
     appendFileSync(rollout, event('task_started', 400000, { turn_id: 'empty' }));
     appendFileSync(rollout, event('task_complete', 410000, { turn_id: 'empty' }));
     assert.equal(store.activity(thread).turn, undefined, 'Completion without a final answer cannot qualify');

@@ -175,7 +175,15 @@ async function chatActivity(codex, thread) {
   if (type === 'active') {
     if (activeFlags?.includes('waitingOnApproval')) return { status: 'Waiting for approval', reply: null };
     if (activeFlags?.includes('waitingOnUserInput')) return { status: 'Waiting for input', reply: 'question' };
-    return { status: 'Codex running', reply: null };
+    const activity = { status: 'Codex running', reply: null };
+    try {
+      const { data } = await codex.call('thread/turns/list', { threadId: thread.id, limit: 1, itemsView: 'full' });
+      const turn = data[0]?.turn || data[0];
+      if (turn?.status === 'inProgress' && Number.isFinite(turn.startedAt)) {
+        activity.turn = { id: turn.id, startedAt: turn.startedAt * 1000 };
+      }
+    } catch { /* Keep live status when turn timing is unavailable. */ }
+    return activity;
   }
   if (type === 'systemError') return { status: 'Codex reported an error', reply: null };
   try {
