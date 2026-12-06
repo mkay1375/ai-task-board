@@ -12,6 +12,7 @@ import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
+import { setupCardDrag } from './card-drag.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
@@ -43,6 +44,7 @@ let mobileLane = 'open';
 let selected;
 let detailTab = 'prompt';
 let editing;
+let cardDragging = false;
 
 
 let renderedKey;
@@ -86,6 +88,17 @@ setupProjectFinder({ getInstances: () => board?.instances || [], request, bindOp
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const entryKey = entry => `${entry.kind}:${entry.task.id}`;
 const entries = () => boardEntries(board || {}).filter(entry => entry.kind !== 'todo');
+setupCardDrag($('board'), {
+  getEntry: key => entries().find(entry => entryKey(entry) === key),
+  canDrag: entry => !isTaskEditing() && !pendingDone.has(entry.task.id),
+  move: (entry, lane) => moveTask(entry.task, lane, 'drag'),
+  announce: message => { $('card-drag-status').textContent = message; },
+  onActiveChange: active => {
+    cardDragging = active;
+    if (active) { clearCardMotion(); taskTextUpdates.clear(); }
+    else renderTasks(true);
+  },
+});
 const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
   today: todayFilter.checked, search: $('search').value, attention: attentionOnly, sort: sortSelect.value, ...overrides });
@@ -240,6 +253,18 @@ function card(entry) {
   const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
   item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status, task)}</div>`;
   item.prepend(open);
+  if (kind === 'chat') {
+    item.dataset.dragTask = key;
+    item.dataset.taskFocusKey = key;
+    item.dataset.taskFocusRole = 'drag';
+    item.tabIndex = 0;
+    item.setAttribute('role', 'group');
+    item.setAttribute('aria-roledescription', 'draggable task');
+    item.setAttribute('aria-describedby', 'card-drag-help');
+    const titleId = `card-title-${encodeURIComponent(key)}`;
+    item.querySelector('h3').id = titleId;
+    item.setAttribute('aria-labelledby', titleId);
+  }
   item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
   item.querySelector('.card-title-row').after(noteControl(entry));
   const footer = item.querySelector('.card-footer');
@@ -450,7 +475,7 @@ function animateCardPositions(before) {
   }
 }
 function renderTasks(force = false) {
-  if (isTaskEditing()) return;
+  if (isTaskEditing() || cardDragging) return;
   const all = entries();
   const key = JSON.stringify([all, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
@@ -647,43 +672,35 @@ async function markColumnDone(tasks, restoring = false) {
     if (document.activeElement?.hidden) $('lane-open').querySelector('.column-toggle').focus({ preventScroll: true });
   }
 }
-async function markDone(task, done, trigger) {
+async function moveTask(task, lane, focusRole) {
   if (pendingDone.has(task.id)) return;
-  pendingDone.add(task.id);
-  const button = trigger || $('detail-done');
-  if (button) button.disabled = true;
-  try {
-    await request(`/api/tasks/${encodeURIComponent(task.id)}/done`, post({ done }));
-    showError('action-error');
-    await load();
-    if (detailDialog.open) $('detail-done')?.focus();
-    toast(done ? 'Marked resolved.' : 'Moved to Open.', () => void markDone(task, !done));
-  } catch (error) { showError('action-error', error.message); toast(error.message); }
-  finally {
-    pendingDone.delete(task.id);
-    renderTasks();
-    if (detailDialog.open) renderDetail();
-    if (trigger) [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
-  }
-}
-async function markLater(task, later, trigger) {
-  if (pendingDone.has(task.id)) return;
+  const previous = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
+  if (!previous || previous === lane) return;
   pendingDone.add(task.id);
   renderTasks(true);
   if (detailDialog.open) renderDetail();
   try {
-    await request(`/api/tasks/${encodeURIComponent(task.id)}/later`, post({ later }));
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/${lane === 'later' ? 'later' : 'done'}`,
+      post(lane === 'later' ? { later: true } : { done: lane === 'resolved' }));
     showError('action-error');
     await load();
-    toast(later ? 'Moved to On Hold.' : 'Moved to Open.', () => void markLater(task, !later));
+    toast(`Moved to ${laneNames[lane]}.`, () => moveTask(task, previous, focusRole));
   } catch (error) { showError('action-error', error.message); toast(error.message); }
   finally {
     pendingDone.delete(task.id);
     renderTasks(true);
     if (detailDialog.open) renderDetail();
-    if (trigger) [...document.querySelectorAll('[data-later]')].find(el => el.dataset.later === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
+    if (focusRole) {
+      const attribute = focusRole === 'drag' ? 'dragTask' : focusRole;
+      const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
+      const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
+      const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
+      (control || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+    }
   }
 }
+const markDone = (task, done, trigger) => moveTask(task, done ? 'resolved' : 'open', trigger ? 'done' : undefined);
+const markLater = (task, later, trigger) => moveTask(task, later ? 'later' : 'open', trigger ? 'later' : undefined);
 async function actTodo(todo, operation) {
   if (pendingTodos.has(todo.id)) return;
   pendingTodos.add(todo.id);
@@ -938,7 +955,7 @@ document.addEventListener('keydown', event => {
     else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
     return;
   }
-  if (event.defaultPrevented || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (event.defaultPrevented || cardDragging || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
   if (event.key === '/') { event.preventDefault(); $('search').focus(); }
   else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
