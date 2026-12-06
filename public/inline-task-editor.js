@@ -3,7 +3,11 @@ export function cancelTaskEdit() { if (active?.pending) return false; active?.ca
 export const isTaskEditing = () => Boolean(active);
 
 export function editTaskField({ entry, field, target, request, apply, refresh, trigger }) {
-  if (active) { active.input.focus(); return; }
+  if (active) {
+    if (field === 'note' && active.field === field && trigger && active.trigger === trigger && !active.pending) active.cancel();
+    else active.input.focus();
+    return;
+  }
   const original = target;
   const style = getComputedStyle(target);
   const form = document.createElement('form');
@@ -33,7 +37,7 @@ export function editTaskField({ entry, field, target, request, apply, refresh, t
     host?.querySelector(field === 'title' ? '[data-rename], #detail-rename' : '[data-note], .task-note')?.focus({ preventScroll: true });
   };
   target.replaceWith(form);
-  const state = { input, pending: false }; active = state;
+  const state = { input, field, trigger, pending: false }; active = state;
   const finish = () => { active = null; form.replaceWith(original); refresh(); focusControl(); };
   state.cancel = finish;
   cancel.addEventListener('click', finish);

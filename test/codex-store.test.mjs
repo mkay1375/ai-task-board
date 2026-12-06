@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { openCodexStore } from '../src/integrations/codex-store.mjs';
 
-test('reads new Codex chats and PR links written to the live SQLite WAL', () => {
+test('reads new Codex chats and PR links written to the live SQLite WAL', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'task-board-codex-'));
   const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
   const history = new DatabaseSync(join(directory, 'thread_history_1.sqlite'));
@@ -43,7 +43,7 @@ test('reads new Codex chats and PR links written to the live SQLite WAL', () => 
     insertItem.run('chat-1', 'reply', JSON.stringify({ type: 'agentMessage', text: url }), 2, 'agentMessage');
     store = openCodexStore(directory);
     assert.deepEqual(store.attachments('chat-1'), [{ identityKey: url, payload: { url } }]);
-    assert.deepEqual([...store.finalMessages('chat-1')], [url]);
+    assert.deepEqual(await Array.fromAsync(store.finalMessages('chat-1')), [url]);
     assert.deepEqual(store.activity({ id: 'chat-1' }), { status: 'Last turn completed', reply: 'reply', userMessageCount: 1 });
     assert.deepEqual(store.conversation('chat-1', null), {
       messages: [{ role: 'You', text: 'Open the PR' }, { role: 'Codex', text: url }], nextCursor: null,
@@ -210,7 +210,7 @@ test('counts full session user messages, appended records, and rewritten rollout
   }
 });
 
-test('recovers creation evidence and missing final replies from a bounded rollout tail', () => {
+test('recovers creation evidence from tool wrappers and long rollouts with missing history replies', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'task-board-pull-evidence-'));
   const state = new DatabaseSync(join(directory, 'state_5.sqlite'));
   const history = new DatabaseSync(join(directory, 'thread_history_1.sqlite'));
@@ -225,16 +225,17 @@ test('recovers creation evidence and missing final replies from a bounded rollou
     const path = join(directory, 'chat.jsonl');
     const url = 'https://github.com/acme/widget/pull/42';
     const record = payload => JSON.stringify({ type: 'response_item', payload }) + '\n';
-    writeFileSync(path, record({ type: 'function_call', name: 'exec_command', call_id: 'create',
-      arguments: JSON.stringify({ cmd: 'gh pr create --fill' }) }) +
-      record({ type: 'function_call_output', call_id: 'create', output: JSON.stringify({ exit_code: 0, output: url }) }) +
+    writeFileSync(path, record({ type: 'custom_tool_call', name: 'exec', call_id: 'create',
+      input: 'const result = await tools.exec_command({cmd:"gh pr create --fill"}); text(result);' }) +
+      record({ type: 'custom_tool_call_output', call_id: 'create', output: JSON.stringify({ exit_code: 0, output: url }) }) +
+      JSON.stringify({ type: 'unrelated', text: 'x'.repeat(70000) }) + '\n' +
       record({ type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: `Created ${url}` }] }));
     state.prepare('INSERT INTO threads (id, rollout_path) VALUES (?, ?)').run('chat', path);
     store = openCodexStore(directory, { live: true });
-    assert.deepEqual(store.createdPulls('chat'), [{ host: 'github.com', owner: 'acme', name: 'widget', number: 42 }]);
-    assert.deepEqual([...store.finalMessages('chat')], [`Created ${url}`]);
-    assert.deepEqual(store.createdPulls('unknown'), []);
-    assert.deepEqual([...store.finalMessages('unknown')], []);
+    assert.deepEqual(await store.createdPulls('chat'), [{ host: 'github.com', owner: 'acme', name: 'widget', number: 42 }]);
+    assert.deepEqual(await Array.fromAsync(store.finalMessages('chat')), [`Created ${url}`]);
+    assert.deepEqual(await store.createdPulls('unknown'), []);
+    assert.deepEqual(await Array.fromAsync(store.finalMessages('unknown')), []);
   } finally {
     store?.close();
     history.close(); state.close();

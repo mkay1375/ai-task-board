@@ -92,6 +92,7 @@ const files = {
   '/open-codex.js': ['open-codex.js', 'text/javascript'],
   '/chat.js': ['chat.js', 'text/javascript'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/selection-check.svg': ['selection-check.svg', 'image/svg+xml'],
 };
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 
