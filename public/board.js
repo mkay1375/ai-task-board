@@ -269,7 +269,9 @@ function card(entry) {
     item.setAttribute('aria-labelledby', titleId);
   }
   item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
-  item.querySelector('.card-title-row').after(noteControl(entry));
+  const noteArea = noteControl(entry);
+  noteArea.hidden = !task.note;
+  item.querySelector('.card-title-row').after(noteArea);
   const footer = item.querySelector('.card-footer');
   const actions = document.createElement('div');
   actions.className = 'card-actions';
@@ -286,6 +288,15 @@ function card(entry) {
     rename.addEventListener('click', () => openRename(entry, rename));
     item.querySelector('.card-title-row').append(rename);
   }
+  const note = document.createElement('button');
+  note.className = `icon-btn task-note-toggle${task.note ? ' has-note' : ''}`;
+  note.dataset.note = key;
+  note.title = task.note ? 'Edit note' : 'Add note';
+  note.setAttribute('aria-label', `${note.title}: ${task.title}`);
+  note.setAttribute('aria-expanded', 'false');
+  note.innerHTML = icon(task.note ? 'note' : 'note-add');
+  note.addEventListener('click', () => startTaskEdit(entry, 'note', noteArea.querySelector('.task-note'), note));
+  item.querySelector('.card-title-row').append(note);
   if (task.pull) {
     const link = document.createElement('a');
     link.className = 'pr-number';
@@ -736,6 +747,10 @@ function openDetail(key) {
   void loadDetail();
 }
 function startTaskEdit(entry, field, target, trigger) {
+  if (field === 'note' && !isTaskEditing()) {
+    target.closest('.task-note-area').hidden = false;
+    target.closest('.task-card')?.querySelector('[data-note]')?.setAttribute('aria-expanded', 'true');
+  }
   editTaskField({ entry, field, target, trigger, request, apply: applyBoard,
     refresh: () => { renderTasks(true); if (detailDialog.open) renderDetail(); } });
 }
