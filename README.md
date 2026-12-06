@@ -10,7 +10,7 @@ A local board for Codex chats and GitHub pull requests. Track ongoing work, defe
 - 🖥️ **Multiple Codex instances** — Track chats across instances and open each chat in its matching Codex instance directly from the board.
 - ⚡ **Live updates** — See running tasks, completed turns, failures, and requests for input as they change.
 - 🔗 **GitHub PRs** — Automatically match pull requests to chats or link them manually.
-- ✅ **Auto-resolution** — Resolve merged PRs and short completed tasks after a configurable, cancellable countdown.
+- ✅ **Auto-resolution** — Resolve closed or merged PRs and short completed tasks after a configurable, cancellable countdown. In Board settings → Auto-resolve tasks, turn off “Auto-resolve closed or merged PRs” to keep PR tasks open.
 - 🔎 **Search and filters** — Filter by project, instance, date, or attention; switch between Board and List views.
 - 💬 **Chat details** — Read prompts and transcripts, rename tasks, and open chats in Codex.
 - 💻 **Terminal access** — Open Terminal in a task’s working directory, including its worktree.
