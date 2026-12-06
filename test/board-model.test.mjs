@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, runningStartedAt, formatRunningTime } from '../public/board-model.js';
+
+test('running time uses the current turn only and formats elapsed seconds, minutes, and hours', () => {
+  const task = { codexStatus: 'Codex running', turn: { id: 'current', startedAt: 1000 } };
+  assert.equal(runningStartedAt(task), 1000);
+  assert.equal(runningStartedAt({ ...task, codexStatus: 'Last recorded turn is in progress' }), 1000);
+  for (const change of [
+    { turn: null }, { turn: { startedAt: NaN } }, { turn: { startedAt: '1000' } },
+    { turn: { startedAt: 1000, completedAt: 2000 } }, { manualDone: true },
+    { codexStatus: 'Waiting for input' }, { codexStatus: 'Waiting for approval' },
+    { codexStatus: 'Last turn completed' }, { codexStatus: 'Last turn interrupted' },
+  ]) assert.equal(runningStartedAt({ ...task, ...change }), null);
+  assert.equal(formatRunningTime(1000, 1000), '0s');
+  assert.equal(formatRunningTime(1000, 60999), '59s');
+  assert.equal(formatRunningTime(1000, 61000), '1m 0s');
+  assert.equal(formatRunningTime(1000, 126000), '2m 5s');
+  assert.equal(formatRunningTime(1000, 3601000), '1h 0m');
+  assert.equal(formatRunningTime(1000, 90061000), '25h 1m');
+  assert.equal(formatRunningTime(1000, 0), '0s');
+});
 
 test('selects one canonical main-folder link regardless of chat order or instance', () => {
   const legacy = { instanceId: 'a', projectOpenUrl: 'codex://new?path=worktree' };

@@ -26,6 +26,7 @@ export function createTaskTextUpdates({ document = globalThis.document, reducedM
       const field = card.querySelector(selector);
       const next = candidate.querySelector(selector);
       if (!field || !next || field.innerHTML === next.innerHTML) return [];
+      if (selector === fields[0] && field.textContent === next.textContent) return [];
       const rect = field.getBoundingClientRect();
       if (!rect.width || !rect.height) return [];
       const style = viewport.getComputedStyle(field);

@@ -36,6 +36,8 @@ Within each project, cards are ordered by latest status change, newest first, wi
 
 ## Filters, views, and history
 
+Running tasks show elapsed time for the current turn beside **Codex running**, for example **2m 5s**. It updates every second in Board, List, and task details, and survives page refreshes. The timer disappears while waiting for input or approval and after the turn ends; a new turn starts a new timer. Timing is shown only when Codex supplies the current turn's start time. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating to load the timing changes, then reload the page.
+
 **Today only** is on by default. It shows chats last updated today in your browser’s time zone, including chats in Resolved. Use **Load more** to fetch seven additional days of history and show older chats.
 
 The first sync loads chats active today, using Tehran time by default. Set `TZ` to change the server time zone. **Load more** expands the synced range by seven days, up to 365 days. Saved chat metadata and manual completion states remain available when older chats are loaded again. The Mac connector reads lifecycle events from the current chat history file to detect resumed turns when the history database still contains an earlier interrupted turn. Pending Codex questions show **Waiting for input**, including asynchronous questions while Codex continues working. Answering the question clears that status. Restart the board and the Mac connector after updating question detection.

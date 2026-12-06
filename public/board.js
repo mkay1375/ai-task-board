@@ -12,7 +12,8 @@ import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight } from './board-model.js';
+import { setupCardDrag } from './card-drag.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
@@ -44,6 +45,7 @@ let mobileLane = 'open';
 let selected;
 let detailTab = 'prompt';
 let editing;
+let cardDragging = false;
 
 
 let renderedKey;
@@ -87,6 +89,17 @@ setupProjectFinder({ getInstances: () => board?.instances || [], request, bindOp
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const entryKey = entry => `${entry.kind}:${entry.task.id}`;
 const entries = () => boardEntries(board || {}).filter(entry => entry.kind !== 'todo');
+setupCardDrag($('board'), {
+  getEntry: key => entries().find(entry => entryKey(entry) === key),
+  canDrag: entry => !isTaskEditing() && !pendingDone.has(entry.task.id),
+  move: (entry, lane) => moveTask(entry.task, lane, 'drag'),
+  announce: message => { $('card-drag-status').textContent = message; },
+  onActiveChange: active => {
+    cardDragging = active;
+    if (active) { clearCardMotion(); taskTextUpdates.clear(); }
+    else renderTasks(true);
+  },
+});
 const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
   today: todayFilter.checked, search: $('search').value, attention: attentionOnly, sort: sortSelect.value, ...overrides });
@@ -139,8 +152,18 @@ function toast(message, action) {
   $('toast').hidden = false;
   toastTimer = setTimeout(() => { $('toast').hidden = true; undo = null; }, action ? 10000 : 4500);
 }
-function statusMarkup(status) {
-  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span></span>`;
+function statusMarkup(status, task) {
+  const startedAt = task && runningStartedAt(task);
+  const runtime = startedAt ? `<span class="running-time" data-running-start="${startedAt}" title="Elapsed time since this turn started">· ${formatRunningTime(startedAt, Date.now() + serverOffset)}</span>` : '';
+  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime}</span>`;
+}
+
+function updateRunningTimes() {
+  const now = Date.now() + serverOffset;
+  document.querySelectorAll('[data-running-start]').forEach(element => {
+    const text = `· ${formatRunningTime(Number(element.dataset.runningStart), now)}`;
+    if (element.textContent !== text) element.textContent = text;
+  });
 }
 function attentionMarkup(task, kind, status) {
   if (!status.attention) return '';
@@ -229,8 +252,20 @@ function card(entry) {
   const name = instanceName(task);
   const primary = taskClickActions(entry, cardClick.value).primary;
   const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
-  item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status)}</div>`;
+  item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status, task)}</div>`;
   item.prepend(open);
+  if (kind === 'chat') {
+    item.dataset.dragTask = key;
+    item.dataset.taskFocusKey = key;
+    item.dataset.taskFocusRole = 'drag';
+    item.tabIndex = 0;
+    item.setAttribute('role', 'group');
+    item.setAttribute('aria-roledescription', 'draggable task');
+    item.setAttribute('aria-describedby', 'card-drag-help');
+    const titleId = `card-title-${encodeURIComponent(key)}`;
+    item.querySelector('h3').id = titleId;
+    item.setAttribute('aria-labelledby', titleId);
+  }
   item.querySelector('h3').append(taskOpenControl(entry, primary, 'task-title-open task-markdown', renderTitle(task.title), true));
   item.querySelector('.card-title-row').after(noteControl(entry));
   const footer = item.querySelector('.card-footer');
@@ -441,7 +476,7 @@ function animateCardPositions(before) {
   }
 }
 function renderTasks(force = false) {
-  if (isTaskEditing()) return;
+  if (isTaskEditing() || cardDragging) return;
   const all = entries();
   const key = JSON.stringify([all, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
@@ -496,7 +531,7 @@ function renderTasks(force = false) {
   $('list-view').hidden = view !== 'list';
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
-  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
+  $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status, entry.task)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
   bindProjectLinks($('list-view'));
   $('list-view').querySelectorAll('.list-entry').forEach((row, index) => {
     const actions = document.createElement('div');
@@ -638,43 +673,35 @@ async function markColumnDone(tasks, restoring = false) {
     if (document.activeElement?.hidden) $('lane-open').querySelector('.column-toggle').focus({ preventScroll: true });
   }
 }
-async function markDone(task, done, trigger) {
+async function moveTask(task, lane, focusRole) {
   if (pendingDone.has(task.id)) return;
-  pendingDone.add(task.id);
-  const button = trigger || $('detail-done');
-  if (button) button.disabled = true;
-  try {
-    await request(`/api/tasks/${encodeURIComponent(task.id)}/done`, post({ done }));
-    showError('action-error');
-    await load();
-    if (detailDialog.open) $('detail-done')?.focus();
-    toast(done ? 'Marked resolved.' : 'Moved to Open.', () => void markDone(task, !done));
-  } catch (error) { showError('action-error', error.message); toast(error.message); }
-  finally {
-    pendingDone.delete(task.id);
-    renderTasks();
-    if (detailDialog.open) renderDetail();
-    if (trigger) [...document.querySelectorAll('[data-done]')].find(el => el.dataset.done === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
-  }
-}
-async function markLater(task, later, trigger) {
-  if (pendingDone.has(task.id)) return;
+  const previous = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
+  if (!previous || previous === lane) return;
   pendingDone.add(task.id);
   renderTasks(true);
   if (detailDialog.open) renderDetail();
   try {
-    await request(`/api/tasks/${encodeURIComponent(task.id)}/later`, post({ later }));
+    await request(`/api/tasks/${encodeURIComponent(task.id)}/${lane === 'later' ? 'later' : 'done'}`,
+      post(lane === 'later' ? { later: true } : { done: lane === 'resolved' }));
     showError('action-error');
     await load();
-    toast(later ? 'Moved to On Hold.' : 'Moved to Open.', () => void markLater(task, !later));
+    toast(`Moved to ${laneNames[lane]}.`, () => moveTask(task, previous, focusRole));
   } catch (error) { showError('action-error', error.message); toast(error.message); }
   finally {
     pendingDone.delete(task.id);
     renderTasks(true);
     if (detailDialog.open) renderDetail();
-    if (trigger) [...document.querySelectorAll('[data-later]')].find(el => el.dataset.later === task.id && el.getClientRects().length)?.focus({ preventScroll: true });
+    if (focusRole) {
+      const attribute = focusRole === 'drag' ? 'dragTask' : focusRole;
+      const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
+      const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
+      const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
+      (control || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+    }
   }
 }
+const markDone = (task, done, trigger) => moveTask(task, done ? 'resolved' : 'open', trigger ? 'done' : undefined);
+const markLater = (task, later, trigger) => moveTask(task, later ? 'later' : 'open', trigger ? 'later' : undefined);
 async function actTodo(todo, operation) {
   if (pendingTodos.has(todo.id)) return;
   pendingTodos.add(todo.id);
@@ -743,7 +770,7 @@ function renderDetail() {
   if (!selected) return;
   const { task, kind, lane, status } = selected;
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
+  $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status, task)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
@@ -929,7 +956,7 @@ document.addEventListener('keydown', event => {
     else if ($('chat-tab')) { detailTab = detailTab === 'prompt' ? 'chat' : 'prompt'; renderDetail(); $(`${detailTab}-tab`).focus(); }
     return;
   }
-  if (event.defaultPrevented || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (event.defaultPrevented || cardDragging || document.querySelector('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
   if (event.key === '/') { event.preventDefault(); $('search').focus(); }
   else if (event.key.toLowerCase() === 'n' && !$('new-todo').hidden && !$('new-todo').disabled) { event.preventDefault(); closeNavigation(); todoUI.open(); }
 });
@@ -1087,5 +1114,6 @@ displaySettings.addEventListener('focusout', event => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
+setInterval(updateRunningTimes, 1000);
 renderTasks();
 void load();

@@ -119,3 +119,42 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await store.close();
   }
 });
+
+test('reads active App Server turn timing and preserves running status when timing is unavailable', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'board-active-turn-'));
+  const executable = join(root, 'mock-codex');
+  const previous = process.env.AI_BOARD_CODEX_BIN;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AI_BOARD_CODEX_BIN;
+    else process.env.AI_BOARD_CODEX_BIN = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  await writeFile(executable, `#!${process.execPath}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (!id) return;
+  if (method === 'thread/turns/list' && params.threadId === 'error') {
+    console.log(JSON.stringify({ id, error: { code: -32601, message: 'Unavailable' } }));
+    return;
+  }
+  const turn = { id: 'current', status: params?.threadId === 'stale' ? 'completed' : 'inProgress', startedAt: 100 };
+  console.log(JSON.stringify({ id, result: method === 'thread/turns/list' ? { data: [{ turn }] } : {} }));
+});
+`, { mode: 0o700 });
+  process.env.AI_BOARD_CODEX_BIN = executable;
+  const store = await openThreadStore({ home: root });
+  try {
+    const active = id => ({ id, status: { type: 'active' } });
+    assert.deepEqual((await store.activity(active('chat'))).turn, { id: 'current', startedAt: 100000 });
+    for (const id of ['error', 'stale']) {
+      const activity = await store.activity(active(id));
+      assert.equal(activity.status, 'Codex running');
+      assert.equal(activity.turn, undefined);
+    }
+    const waiting = await store.activity({ id: 'chat', status: { type: 'active', activeFlags: ['waitingOnUserInput'] } });
+    assert.equal(waiting.status, 'Waiting for input');
+    assert.equal(waiting.turn, undefined);
+  } finally {
+    await store.close();
+  }
+});
