@@ -18,6 +18,7 @@ import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
 import { setupDialogDismiss } from './dialog-dismiss.js';
+import { setupStatusFilter } from './status-filter.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,6 +70,7 @@ document.querySelectorAll('dialog').forEach(setupDialogDismiss);
 const dialog = $('link-dialog');
 const todayFilter = $('today-only');
 const sortSelect = $('task-sort');
+const statusFilter = setupStatusFilter($('status-filter'), $('active-status-filters'), () => renderTasks());
 const cardClick = createCardClickPreference();
 const theme = initializeTheme($('theme'), { deferred: true });
 const projectCollapsed = setupProjectCollapse($('board'));
@@ -102,7 +104,7 @@ setupCardDrag($('board'), {
 });
 const instanceName = task => board?.instances.find(i => i.id === task.instanceId)?.name || 'Removed instance';
 const filters = overrides => ({ project: selectedProject, instance: $('instance-filter').value,
-  today: todayFilter.checked, search: $('search').value, attention: attentionOnly, sort: sortSelect.value, ...overrides });
+  today: todayFilter.checked, search: $('search').value, attention: attentionOnly, statuses: statusFilter.value, sort: sortSelect.value, ...overrides });
 function showError(id, message) { $(id).textContent = message || ''; $(id).hidden = !message; }
 function bindOpenInCodex(link, url) {
   bindCodexLink(link, url, message => toast(message));
@@ -393,7 +395,7 @@ function renderLane(lane, visible) {
     const empty = document.createElement('li');
     empty.className = 'empty';
     empty.textContent = !board ? 'Connecting to Codex…' : attentionOnly ? 'No tasks need attention here.'
-      : $('search').value || selectedProject || $('instance-filter').value ? 'No matching tasks. Try changing your filters.'
+      : $('search').value || selectedProject || $('instance-filter').value || statusFilter.active ? 'No matching tasks. Try changing your filters.'
       : lane === 'later' ? 'Tasks you want to revisit will appear here.' : lane === 'todo' ? 'Your next idea starts here.' : lane === 'open' ? 'Active chats will appear here.' : 'Completed chats will appear here.';
     groups.push(empty);
   }
@@ -475,6 +477,12 @@ function animateCardPositions(before) {
     ], 520, ghost);
   }
 }
+function clearTaskFilters() {
+  selectedProject = ''; attentionOnly = false;
+  $('search').value = ''; $('instance-filter').value = ''; todayFilter.checked = false;
+  statusFilter.reset();
+  $('search').focus();
+}
 function renderTasks(force = false) {
   if (isTaskEditing() || cardDragging) return;
   const all = entries();
@@ -486,6 +494,7 @@ function renderTasks(force = false) {
   motionContext = nextMotionContext;
   const restoreTaskFocus = preserveTaskFocus(document.activeElement);
   const visible = filterEntries(all, filters());
+  statusFilter.update(filterEntries(all, filters({ statuses: null })), visible.length);
   const base = filterEntries(all, filters({ project: '', attention: false }));
   const sidebarEntries = filterEntries(all, filters({ project: '' }));
   const attentionCount = filterEntries(all, filters({ attention: true })).length;
@@ -526,9 +535,11 @@ function renderTasks(force = false) {
   columnCollapse.update(visible);
   $('column-layout').hidden = view !== 'board';
   $('display-settings').hidden = view !== 'board';
-  $('board').hidden = view !== 'board';
-  $('mobile-lanes').hidden = view !== 'board';
-  $('list-view').hidden = view !== 'list';
+  const noStatusMatches = statusFilter.active && board && visible.length === 0;
+  $('status-no-results').hidden = !noStatusMatches;
+  $('board').hidden = view !== 'board' || noStatusMatches;
+  $('mobile-lanes').hidden = view !== 'board' || noStatusMatches;
+  $('list-view').hidden = view !== 'list' || noStatusMatches;
   $('board-view-button').setAttribute('aria-pressed', String(view === 'board'));
   $('list-view-button').setAttribute('aria-pressed', String(view === 'list'));
   $('list-view').innerHTML = `<div class="list-head"><span>Task</span><span>Project</span><span>Activity</span><span class="list-instance">Instance</span></div>${visible.map(entry => `<div class="list-entry"><div class="list-row"><span class="list-task-slot"></span><span class="list-project">${projectLinksMarkup([entry], projectLabel(entry.task))}</span>${statusMarkup(entry.status, entry.task)}<span class="list-instance">${html(instanceName(entry.task))}</span></div>${entry.kind === 'chat' ? autoResolveMarkup(entry.task) : ''}</div>`).join('') || '<div class="empty">No matching tasks. Change your filters to see more.</div>'}`;
@@ -933,6 +944,7 @@ document.addEventListener('click', event => {
     case 'attention-filter': attentionOnly = !attentionOnly; renderTasks(); break;
     case 'board-view-button': view = 'board'; renderTasks(); break;
     case 'list-view-button': view = 'list'; renderTasks(); break;
+    case 'clear-task-filters': clearTaskFilters(); break;
     case 'mobile-menu': setNavigation(matchMedia('(max-width:760px)').matches ? !$('rail').classList.contains('open') : document.querySelector('.app').classList.contains('sidebar-collapsed')); break;
     case 'nav-backdrop': closeNavigation(); $('mobile-menu').focus(); break;
     case 'detail-link-pr': openEditor(selected.task, target); break;
