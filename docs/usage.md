@@ -42,6 +42,12 @@ The first sync loads chats active today, using Tehran time by default. Set `TZ` 
 
 The sidebar starts collapsed on desktop; use the menu button to expand it. Drag the expanded sidebar’s right edge to resize it; the width is remembered in this browser. You can also focus the edge and use the arrow keys, Home, or End. Double-click the edge to restore the default width. Its state is saved in this browser. Open **Board settings → Appearance** to choose System, Light, or Dark; the default follows your system, and the saved choice applies to this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open task details for the prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
 
+Select fields and their open menus follow the active theme in browsers that support customizable selects. Selected options have a checkmark; keyboard focus stays visible. Other browsers keep their native picker. Reload the page after updating; no connector restart or installer rerun is needed.
+
+![Light theme instance picker with synthetic demo data](images/select-picker-light.jpg)
+
+![Dark theme sort picker with synthetic demo data](images/select-picker-dark.jpg)
+
 ## Renaming tasks
 
 Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
