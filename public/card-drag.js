@@ -49,13 +49,22 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     drag.placeholder = placeholder;
     drag.originalStyle = drag.card.getAttribute('style');
     drag.card.classList.add('card-is-dragging');
-    Object.assign(drag.card.style, { position: 'fixed', width: `${rect.width}px`, height: `${rect.height}px`,
-      left: `${rect.left}px`, top: `${rect.top}px`, margin: '0' });
+    const width = Math.max(200, rect.width - 24);
+    // Keep the grab point under the pointer as the lifted card becomes narrower.
+    drag.offsetX *= width / rect.width;
+    Object.assign(drag.card.style, { position: 'fixed', width: `${width}px`, height: 'auto',
+      left: `${rect.left + 12}px`, top: `${rect.top - 4}px`, margin: '0' });
     document.body.append(drag.card);
     root.classList.add('card-dragging');
     document.documentElement.classList.add('whole-card-dragging');
     if (drag.pointerId !== undefined) {
-      drag.card.setPointerCapture(drag.pointerId);
+      try {
+        drag.card.setPointerCapture(drag.pointerId);
+      } catch {
+        // A release outside the window may arrive before the hold timer fires.
+        finish();
+        return;
+      }
       positionCard();
       updatePointerTarget();
       frame = viewport.requestAnimationFrame(scroll);
@@ -105,11 +114,16 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     swallowClick = false;
     const card = event.target.closest('.task-card[data-drag-task]');
     if (!card || !root.contains(card) || event.button !== 0 || event.isPrimary === false || event.ctrlKey || event.metaKey || event.altKey) return;
+    const control = event.target.closest('button, a, input, select, textarea, summary, [contenteditable], [role="button"], [role="link"]');
+    if (control && card.contains(control)) return;
     if (!begin(card, { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY })) return;
     drag.timer = viewport.setTimeout(activate, holdDelay);
   });
   document.addEventListener('pointermove', event => {
     if (!drag || drag.pointerId !== event.pointerId) return;
+    // Recover if the window missed both the release and capture-loss events.
+    // Cancel rather than infer a drop location from a later mouse movement.
+    if (event.pointerType !== 'touch' && event.buttons === 0) { finish(); return; }
     drag.x = event.clientX; drag.y = event.clientY;
     if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 6) activate();
     if (!drag?.active) return;
@@ -126,7 +140,10 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
     finish(Boolean(drag.active));
   });
   for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, event => {
-    if (drag && drag.pointerId === event.pointerId) finish();
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    // Touch capture moves from the pressed child to the lifted card.
+    if (type === 'lostpointercapture' && drag.card.hasPointerCapture(event.pointerId)) return;
+    finish();
   });
   // Capture the release click even though the actual card moved outside the board.
   document.addEventListener('click', event => {
@@ -164,7 +181,7 @@ export function setupCardDrag(root, { getEntry, canDrag, move, announce, onActiv
       drag.target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const rect = drag.target.getBoundingClientRect();
       const width = drag.card.getBoundingClientRect().width;
-      drag.card.style.left = `${Math.max(8, Math.min(rect.left, viewport.innerWidth - width - 8))}px`;
+      drag.card.style.left = `${Math.max(8, Math.min(rect.left + 12, viewport.innerWidth - width - 8))}px`;
       drag.card.style.top = `${Math.max(8, rect.top + 85)}px`;
     }
   });
