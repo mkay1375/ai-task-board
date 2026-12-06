@@ -797,3 +797,6 @@ body { min-width:280px; }
  .compact-toolbar .today{grid-column:auto}
  .display-panel{width:min(280px,calc(100vw - 32px))}
 }
+.board .lane-header{position:relative}
+.board .bulk-done{position:absolute;right:33px;top:50%;transform:translateY(-50%)}
+.board .lane-header:has(.bulk-done:not([hidden])) .lane-heading{margin-right:38px}
