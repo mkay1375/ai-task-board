@@ -207,7 +207,7 @@ async function handle(method, args) {
       return threads.map(thread => ({
         thread: { ...thread, mainProjectFolder: folders.get(thread.cwd) },
         activity: store.activity(thread), attachments: store.attachments(thread.id),
-        messages: [...store.finalMessages(thread.id)],
+        messages: [...store.finalMessages(thread.id)], createdPulls: store.createdPulls(thread.id),
       }));
     } finally {
       store.close();

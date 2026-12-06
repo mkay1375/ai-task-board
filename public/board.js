@@ -18,6 +18,7 @@ import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
 import { setupDialogDismiss } from './dialog-dismiss.js';
+import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 
 const $ = id => document.getElementById(id);
@@ -644,11 +645,11 @@ function applyBoard(data) {
   }
 }
 const load = () => feed.load();
-function openEditor(task, trigger) {
+function openEditor(task, trigger, suggestedUrl) {
   editing = { task, trigger };
   $('dialog-title').textContent = task.pull ? 'Change pull request' : 'Link a pull request';
   $('dialog-task').textContent = task.title;
-  $('pull-url').value = task.pull?.url || '';
+  $('pull-url').value = suggestedUrl || task.pull?.url || '';
   $('auto-link').hidden = !task.pull;
   showError('link-error');
   dialog.showModal();
@@ -802,6 +803,7 @@ function renderDetail() {
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
   $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title)}</h2></div><div class="detail-state">${statusMarkup(status, task)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
+  if (kind === 'chat') appendPullSuggestions($('detail-body'), task, (suggestion, trigger) => openEditor(task, trigger, suggestion.url));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
   const projectProperty = [...$('detail-body').querySelectorAll('.property')].find(property => property.firstElementChild.textContent === 'Project');

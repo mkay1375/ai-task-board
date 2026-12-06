@@ -844,6 +844,10 @@ body { min-width:280px; }
 .board .bulk-done{position:absolute;right:33px;align-self:center}
 .board .lane-header:has(.bulk-done:not([hidden])) .lane-heading{margin-right:38px}
 
+.pull-suggestions-note{font-size:13px;line-height:1.6;color:var(--muted)}
+.pull-suggestion{flex-wrap:wrap}
+.pull-suggestion .link-control{overflow-wrap:anywhere;min-width:0}
+.pull-suggestion .btn{flex-shrink:0}
 /* Multi-select activity filtering shares one selection across Board and List. */
 .status-filter{position:relative;flex-shrink:0}
 .status-trigger{display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font-size:12px;white-space:nowrap}
