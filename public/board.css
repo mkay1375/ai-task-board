@@ -634,7 +634,7 @@ body { min-width:280px; }
 .card-title-row>.icon-btn .icon,.detail-title-row>.icon-btn .icon{width:13px;height:13px}
 .task-note-area{margin:0 15px 12px;min-width:0}
 .task-note{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding:0;text-align:left;color:var(--ink);font-size:12px;line-height:1.65;overflow-wrap:anywhere;width:100%}
-.task-note-empty{display:flex;align-items:center;gap:5px;color:var(--muted)}
+.task-note-empty{display:flex;align-items:center;gap:5px;color:var(--muted);width:fit-content;max-width:100%}
 .task-note-empty .icon{width:13px;height:13px;flex-shrink:0}
 .task-note:hover{color:var(--accent)}
 .task-note-area.expanded .task-note{display:block}
