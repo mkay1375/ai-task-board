@@ -582,8 +582,9 @@ body { min-width:280px; }
 .board>.lane:not(.column-collapsed) .lane-header{padding:3px 1px 0}
 .column-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;text-align:left;padding:0;min-height:32px}
 .column-name{font-size:15px;font-weight:600;white-space:nowrap}
-.column-glyph{display:grid;place-items:center;width:27px;height:27px;border-radius:5px;color:var(--muted);flex-shrink:0}
-.column-glyph .icon{width:15px;height:15px}
+.column-glyph,.board .bulk-done{display:grid;place-items:center;width:27px;height:27px;padding:0;border-radius:5px;flex-shrink:0}
+.column-glyph{color:var(--muted)}
+.column-glyph .icon,.board .bulk-done .icon{width:15px;height:15px}
 .column-toggle:hover .column-glyph{background:var(--tint);color:var(--accent)}
 .column-attention,.board .lane-hint{display:none}
 .board>.column-collapsed{flex:0 0 54px;min-width:54px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--surface) 68%,var(--bg))}
@@ -736,8 +737,7 @@ body { min-width:280px; }
 .task-note:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
 /* Bulk completion shares the header with the column toggle. */
-.board .bulk-done{flex-shrink:0;width:30px;height:30px;padding:0;color:var(--green)}
-.board .bulk-done .icon{width:17px;height:17px}
+.board .bulk-done{color:var(--green)}
 .board .bulk-done:hover{background:var(--green-bg);color:var(--green)}
 .board .column-collapsed .bulk-done{display:none}
 
@@ -799,5 +799,5 @@ body { min-width:280px; }
  .display-panel{width:min(280px,calc(100vw - 32px))}
 }
 .board .lane-header{position:relative}
-.board .bulk-done{position:absolute;right:33px;top:50%;transform:translateY(-50%)}
+.board .bulk-done{position:absolute;right:33px;align-self:center}
 .board .lane-header:has(.bulk-done:not([hidden])) .lane-heading{margin-right:38px}
