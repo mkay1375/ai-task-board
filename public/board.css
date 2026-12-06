@@ -739,3 +739,6 @@ body { min-width:280px; }
 .board .bulk-done .icon{width:17px;height:17px}
 .board .bulk-done:hover{background:var(--green-bg);color:var(--green)}
 .board .column-collapsed .bulk-done{display:none}
+.board .lane-header{position:relative}
+.board .bulk-done{position:absolute;right:33px;top:50%;transform:translateY(-50%)}
+.board .lane-header:has(.bulk-done:not([hidden])) .lane-heading{margin-right:38px}
