@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 import { parsePullUrl, pullUrl, repoKey } from './github.mjs';
 
@@ -203,8 +204,9 @@ function processRecord(line, state) {
   }
 }
 
-// Read complete records in bounded chunks once, then only appended bytes. Ownership
-// survives later review output instead of disappearing outside a 64KB tail window.
+// Parse complete records in bounded chunks once, then parse only appended records.
+// Validate the old prefix before reuse: a growing same-inode rewrite can otherwise
+// preserve stale ownership even when its trailing bytes have not changed.
 export function readRolloutPulls(path) {
   const empty = { pulls: [], messages: [] };
   if (!path) return empty;
@@ -217,18 +219,28 @@ export function readRolloutPulls(path) {
     const size = Number(info.size);
     fd = openSync(path, 'r');
     let state = previous;
-    if (state && info.ino === state.ino && size > state.offset) {
-      const checkpoint = Buffer.alloc(state.checkpoint.length);
-      readSync(fd, checkpoint, 0, checkpoint.length, state.offset - checkpoint.length);
-      if (!checkpoint.equals(state.checkpoint)) state = null;
-    } else state = null;
-    if (!state) state = { ino: info.ino, offset: 0, remainder: Buffer.alloc(0), skipping: false,
-      calls: new Map(), sessions: new Map(), pulls: new Map(), messages: new Map() };
+    let hash = createHash('sha256');
     const buffer = Buffer.allocUnsafe(tailBytes);
+    if (state && info.ino === state.ino && size > state.offset) {
+      let offset = 0;
+      while (offset < state.offset) {
+        const count = readSync(fd, buffer, 0, Math.min(buffer.length, state.offset - offset), offset);
+        if (!count) break;
+        hash.update(buffer.subarray(0, count));
+        offset += count;
+      }
+      if (offset !== state.offset || hash.copy().digest('hex') !== state.digest) state = null;
+    } else state = null;
+    if (!state) {
+      hash = createHash('sha256');
+      state = { ino: info.ino, offset: 0, remainder: Buffer.alloc(0), skipping: false,
+        calls: new Map(), sessions: new Map(), pulls: new Map(), messages: new Map() };
+    }
     while (state.offset < size) {
       const count = readSync(fd, buffer, 0, Math.min(buffer.length, size - state.offset), state.offset);
       if (!count) break;
       state.offset += count;
+      hash.update(buffer.subarray(0, count));
       // Buffer records until newline so multibyte UTF-8 cannot be split by reads.
       const data = Buffer.concat([state.remainder, buffer.subarray(0, count)]);
       let start = 0;
@@ -241,8 +253,7 @@ export function readRolloutPulls(path) {
       state.skipping ||= remainder.length > 1024 * 1024;
       state.remainder = state.skipping ? Buffer.alloc(0) : Buffer.from(remainder);
     }
-    state.checkpoint = Buffer.alloc(Math.min(state.offset, 128));
-    readSync(fd, state.checkpoint, 0, state.checkpoint.length, state.offset - state.checkpoint.length);
+    state.digest = hash.digest('hex');
     state.version = version;
     state.result = { pulls: [...state.pulls.values()], messages: [...state.messages.values()].reverse() };
     remember(cache, path, state);

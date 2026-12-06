@@ -220,3 +220,19 @@ test('preserves ownership after a large append and parses split records incremen
     JSON.stringify({ type: 'unrelated', text: 'x'.repeat(2 * 1024 * 1024) }) + '\n' + completed);
   assert.deepEqual(readRolloutPulls(copy), { pulls: [pull], messages: ['Synthetic review complete ✓'] });
 }));
+
+
+test('invalidates cached ownership after a growing same-inode rewrite with an unchanged suffix', () => fixture(path => {
+  const creation = call('create', 'gh pr create --fill') + output('create', { exit_code: 0, output: url });
+  const padding = JSON.stringify({ type: 'unrelated', text: 'x'.repeat(300) }) + '\n';
+  writeFileSync(path, creation + padding);
+  assert.deepEqual(readRolloutPulls(path).pulls, [pull]);
+  const rewritten = creation.replace('gh pr create --fill', 'gh pr view 42     ') + padding +
+    JSON.stringify({ type: 'unrelated', text: 'appended after rewrite' }) + '\n';
+  // writeFileSync truncates and rewrites this inode; its old trailing 128 bytes survive.
+  writeFileSync(path, rewritten);
+  assert.deepEqual(readRolloutPulls(path).pulls, []);
+  const fresh = path + '.fresh';
+  writeFileSync(fresh, rewritten);
+  assert.deepEqual(readRolloutPulls(path), readRolloutPulls(fresh));
+}));
