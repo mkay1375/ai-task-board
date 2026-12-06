@@ -464,3 +464,25 @@ test('PR merged while disabled stays open when resolution is re-enabled', async 
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
   assert.equal(boardEntries((await f.create()).snapshot())[0].lane, 'open');
 });
+
+
+test('cancelling a PR closure keeps its old answer open but permits a new quick answer', async t => {
+  const f = await fixture(t);
+  f.answer(1000, 'old-answer');
+  await f.board.refreshLocal();
+  const saved = JSON.parse(await readFile(f.file));
+  saved[0].pullState = 'closed';
+  reconcileClosedPull(saved[0], { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
+  await writeFile(f.file, JSON.stringify(saved));
+  const restored = await f.create();
+  await restored.cancelAutoResolve('test-chat', saved[0].autoResolve.turnId);
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'cancelled');
+  f.answer(1000, 'new-answer');
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'pending');
+  assert.equal(f.task(restored).autoResolve.turnId, 'new-answer');
+  f.advance(30000);
+  await restored.refreshLocal();
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+});

@@ -15,7 +15,9 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
     if (task.autoResolve.state === 'pending' && now >= task.autoResolve.deadline) {
       task.autoResolve = { ...task.autoResolve, state: 'resolved' };
     }
-    return;
+    const newTurnAfterCancellation = task.autoResolve.reason === 'close' &&
+      task.autoResolve.state === 'cancelled' && task.turn?.id && task.turn.id !== task.autoResolve.sourceTurnId;
+    if (!newTurnAfterCancellation) return;
   }
   const turn = task.turn;
   const completed = task.codexStatus === 'Last turn completed';
@@ -64,6 +66,6 @@ export function reconcileClosedPull(task, previous, now, settings) {
   }
   const delayMs = settings.delaySeconds * 1000;
   const reason = task.pullState === 'merged' ? 'merge' : 'close';
-  task.autoResolve = { reason, turnId: `${reason}:${randomUUID()}`,
+  task.autoResolve = { reason, turnId: `${reason}:${randomUUID()}`, sourceTurnId: task.turn?.id ?? null,
     state: 'pending', deadline: now + delayMs, delayMs };
 }
