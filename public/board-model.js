@@ -7,7 +7,7 @@ export function projectName(value = '') {
       : word[0].toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(' ');
 }
 
-export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && !task.reopened && task.autoResolve?.state !== 'pending'));
+export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened && task.autoResolve?.state !== 'pending'));
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 
@@ -22,7 +22,7 @@ export function projectTarget(entries) {
 export function taskStatus(task) {
   if (task.autoResolve?.state === 'resolved') return { kind: 'complete', label: 'Auto-resolved', icon: 'check' };
   if (task.manualDone) return { kind: 'complete', label: 'Marked resolved', icon: 'check' };
-  if (task.pullState === 'merged' && !task.reopened) return { kind: 'complete', label: 'PR merged', icon: 'check' };
+  if (task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened) return { kind: 'complete', label: 'PR merged', icon: 'check' };
   if (/in progress|Codex running/.test(task.codexStatus || '')) return { kind: 'progress', label: 'Codex running', icon: 'clock' };
   if (/Waiting for (approval|input)/.test(task.codexStatus || '')) return { kind: 'warning', label: task.codexStatus, icon: 'clock', attention: true };
   let warning = task.githubError ? 'GitHub check failed'

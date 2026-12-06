@@ -3,7 +3,12 @@ export const autoResolveDelayMs = 30000;
 // Called only after a successful local lifecycle read. Never infer duration from
 // chat creation/update times: resumed chats can contain many separate requests.
 export function reconcileAutoResolve(task, previous, now = Date.now(), settings = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 }) {
-  if (task.autoResolve?.reason === 'merge' && task.pullState === 'merged') {
+  if ((task.autoResolve?.reason === 'merge' && task.pullState === 'merged') ||
+      (task.autoResolve?.reason === 'close' && task.pullState === 'closed')) {
+    if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false)) {
+      task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+      task.reopened = true;
+    }
     if (task.autoResolve.state === 'pending' && now >= task.autoResolve.deadline) {
       task.autoResolve = { ...task.autoResolve, state: 'resolved' };
     }
@@ -20,7 +25,7 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
     else if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;
   }
-  if (!settings.enabled || task.later || !completed || !turn) {
+  if (!settings.enabled || (settings.resolvePulls === false && ['merged', 'closed'].includes(task.pullState)) || task.later || !completed || !turn) {
     if (current?.state === 'pending') task.autoResolve = { ...current, state: 'cancelled' };
     return;
   }
@@ -46,11 +51,12 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
     ...(eligible ? { deadline: now + delayMs, delayMs } : {}) };
 }
 
-// A newly confirmed merge gets its own countdown, even without turn timing.
-export function reconcileMergedPull(task, previous, now, settings) {
-  if (task.pullState !== 'merged' || previous?.pullState === 'merged' ||
-      task.manualDone || task.later || !settings.enabled) return;
+// A newly confirmed PR closure gets its own countdown, even without turn timing.
+export function reconcileClosedPull(task, previous, now, settings) {
+  if (!['merged', 'closed'].includes(task.pullState) || previous?.pullState === task.pullState ||
+      task.manualDone || task.later || !settings.enabled || settings.resolvePulls === false) return;
   const delayMs = settings.delaySeconds * 1000;
-  task.autoResolve = { reason: 'merge', turnId: `merge:${task.mergedAt}:${task.pull?.number}`,
+  const reason = task.pullState === 'merged' ? 'merge' : 'close';
+  task.autoResolve = { reason, turnId: `${reason}:${task.mergedAt}:${task.pull?.number}`,
     state: 'pending', deadline: now + delayMs, delayMs };
 }

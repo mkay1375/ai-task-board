@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { autoResolveDelayMs, reconcileAutoResolve, reconcileMergedPull } from './auto-resolve.mjs';
+import { autoResolveDelayMs, reconcileAutoResolve, reconcileClosedPull } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
 import { mainProjectFolder } from '../integrations/project-folder.mjs';
 import { isDone, taskStatus } from '../../public/board-model.js';
@@ -21,15 +21,16 @@ async function inBatches(items, action) {
 
 export async function createBoard(stateFile, historyDays, instances, host, { todayFirst = false } = {}) {
   const settingsFile = join(dirname(stateFile), 'settings.json');
-  let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000, shortTaskSeconds: 120, maxUserMessages: 3 };
+  let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true };
   const validAutoResolve = value => typeof value?.enabled === 'boolean' &&
+    (value.resolvePulls === undefined || typeof value.resolvePulls === 'boolean') &&
     Number.isInteger(value.delaySeconds) && value.delaySeconds >= 1 && value.delaySeconds <= 3600 &&
     (value.maxUserMessages === undefined || (Number.isSafeInteger(value.maxUserMessages) && value.maxUserMessages >= 0 && value.maxUserMessages <= 1000000)) &&
     (value.shortTaskSeconds === undefined || (Number.isInteger(value.shortTaskSeconds) && value.shortTaskSeconds >= 1 && value.shortTaskSeconds <= 86400));
   try {
     const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
     if (!validAutoResolve(saved.autoResolve)) throw new Error('Invalid auto-resolve settings.');
-    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds, shortTaskSeconds: saved.autoResolve.shortTaskSeconds ?? 120, maxUserMessages: saved.autoResolve.maxUserMessages ?? 3 };
+    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds, shortTaskSeconds: saved.autoResolve.shortTaskSeconds ?? 120, maxUserMessages: saved.autoResolve.maxUserMessages ?? 3, resolvePulls: saved.autoResolve.resolvePulls ?? true };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -309,7 +310,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         for (const key of githubFields) {
           if (!equal(task[key], previous[key])) merged[key] = task[key];
         }
-        reconcileMergedPull(merged, latest, Date.now(), autoResolve);
+        reconcileClosedPull(merged, latest, Date.now(), autoResolve);
         current.set(id, merged);
       }
     });
@@ -390,7 +391,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     },
     async saveAutoResolve(value) {
       if (!validAutoResolve(value)) return false;
-      const next = { enabled: value.enabled, delaySeconds: value.delaySeconds, shortTaskSeconds: value.shortTaskSeconds ?? autoResolve.shortTaskSeconds, maxUserMessages: value.maxUserMessages ?? autoResolve.maxUserMessages };
+      const next = { enabled: value.enabled, delaySeconds: value.delaySeconds, shortTaskSeconds: value.shortTaskSeconds ?? autoResolve.shortTaskSeconds, maxUserMessages: value.maxUserMessages ?? autoResolve.maxUserMessages, resolvePulls: value.resolvePulls ?? autoResolve.resolvePulls };
       await commit(async current => {
         await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
         const tmp = `${settingsFile}.${process.pid}.tmp`;
@@ -399,8 +400,9 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         autoResolve = next;
         for (const [id, task] of current) {
           if (task.autoResolve?.state === 'pending' && (!next.enabled ||
-              (task.autoResolve.reason !== 'merge' && (!Number.isSafeInteger(task.userMessageCount) || task.userMessageCount > next.maxUserMessages)))) {
-            current.set(id, { ...task, reopened: task.autoResolve.reason === 'merge' || task.reopened, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
+              (!next.resolvePulls && ['merged', 'closed'].includes(task.pullState)) ||
+              (['merge', 'close'].includes(task.autoResolve.reason) ? !next.resolvePulls : (!Number.isSafeInteger(task.userMessageCount) || task.userMessageCount > next.maxUserMessages)))) {
+            current.set(id, { ...task, reopened: ['merge', 'close'].includes(task.autoResolve.reason) || task.reopened, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
           }
         }
       });
@@ -416,7 +418,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && (task.later || task.updatedAt >= historySince()))
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
-          ...task, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
+          ...task, resolvePulls: autoResolve.resolvePulls, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
           repositoryUrl: repo ? `https://${repo.host}/${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
         })),
@@ -497,7 +499,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           pullState: result?.merged_at ? 'merged' : result?.state || null,
           mergedAt: result?.merged_at || null, pullTitle: result?.title || null,
         };
-        reconcileMergedPull(linked, task, Date.now(), autoResolve);
+        reconcileClosedPull(linked, task, Date.now(), autoResolve);
         current.set(id, linked);
       });
       nextDiscovery.delete(id);

@@ -203,16 +203,16 @@ test('Later persists, cancels countdowns, and remains deferred through new turns
 
 test('configured countdown persists and applies to new turns without resetting existing deadlines', async t => {
   const f = await fixture(t);
-  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 30, shortTaskSeconds: 120, maxUserMessages: 3 });
+  assert.deepEqual(f.board.snapshot().autoResolve, { enabled: true, delaySeconds: 30, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   assert.equal(await f.board.saveAutoResolve({ enabled: true, delaySeconds: 45 }), true);
   f.answer();
   await f.board.refreshLocal();
   const deadline = f.task().autoResolve.deadline;
   assert.equal(deadline - Date.now(), 45000);
   assert.equal(f.task().autoResolve.delayMs, 45000);
-  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3 });
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: true, delaySeconds: 5, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   f.advance(10000);
   await restored.refreshLocal();
   assert.equal(f.task(restored).autoResolve.state, 'pending');
@@ -232,13 +232,13 @@ test('disabling cancels pending countdowns during an in-flight read and persists
   const release = Promise.withResolvers();
   f.hold(release);
   const sync = f.board.refreshLocal();
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   assert.equal(f.task().autoResolve.state, 'cancelled');
   release.resolve();
   await sync;
   f.hold(null);
   const restored = await f.create();
-  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3 });
+  assert.deepEqual(restored.snapshot().autoResolve, { enabled: false, delaySeconds: 25, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   f.advance(60000);
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
@@ -253,12 +253,12 @@ test('disabling cancels pending countdowns during an in-flight read and persists
 
 test('invalid settings do not change persisted preferences', async t => {
   const f = await fixture(t);
-  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3 });
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
   for (const value of [null, {}, { enabled: 'yes', delaySeconds: 10 },
     ...[0, -1, 1.5, 3601, '10', null].map(delaySeconds => ({ enabled: true, delaySeconds }))]) {
     assert.equal(await f.board.saveAutoResolve(value), false);
   }
-  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3 });
+  assert.deepEqual((await f.create()).snapshot().autoResolve, { enabled: false, delaySeconds: 15, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true });
 });
 
 test('short-task limit persists and applies strictly to new turns', async t => {
@@ -336,7 +336,7 @@ test('older settings migrate to the default message limit', async t => {
   }));
   const restored = await f.create();
   assert.deepEqual(restored.snapshot().autoResolve,
-    { enabled: true, delaySeconds: 12, shortTaskSeconds: 90, maxUserMessages: 3 });
+    { enabled: true, delaySeconds: 12, shortTaskSeconds: 90, maxUserMessages: 3, resolvePulls: true });
 });
 
 test('a refreshed count over the limit cancels an existing same-turn deadline', async t => {
@@ -353,3 +353,48 @@ test('a refreshed count over the limit cancels an existing same-turn deadline', 
   assert.equal(f.task().autoResolve.state, 'cancelled');
   assert.equal(boardEntries(f.board.snapshot())[0].lane, 'open');
 });
+
+
+test('PR preference persists, validates booleans, and preserves omitted values', async t => {
+  const f = await fixture(t);
+  await f.board.saveAutoResolve({ enabled: true, delaySeconds: 30, resolvePulls: false });
+  const restored = await f.create();
+  assert.equal(restored.snapshot().autoResolve.resolvePulls, false);
+  await restored.saveAutoResolve({ enabled: true, delaySeconds: 20 });
+  assert.equal(restored.snapshot().autoResolve.resolvePulls, false);
+  for (const resolvePulls of [null, 0, 'false', {}]) {
+    assert.equal(await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, resolvePulls }), false);
+  }
+});
+
+for (const pullState of ['closed', 'merged']) {
+  test(`${pullState} PRs finish their countdown independently of chat duration and message count`, async t => {
+    const f = await fixture(t);
+    await writeFile(f.file, JSON.stringify([{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
+      updatedAt: Date.now() / 1000, pullState, autoResolve: {
+        reason: pullState === 'merged' ? 'merge' : 'close', turnId: 'pr-1',
+        state: 'pending', deadline: Date.now() + 30000, delayMs: 30000,
+      } }]));
+    const restored = await f.create();
+    f.activity({ status: 'Last turn completed', userMessageCount: 100 });
+    f.advance(30000);
+    await restored.refreshLocal();
+    assert.equal(f.task(restored).autoResolve.state, 'resolved');
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+  });
+
+  test(`disabled PR resolution keeps a ${pullState} PR open through quick-answer sync and restart`, async t => {
+    const f = await fixture(t);
+    await f.board.saveAutoResolve({ enabled: true, delaySeconds: 1, resolvePulls: false });
+    await writeFile(f.file, JSON.stringify([{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
+      updatedAt: Date.now() / 1000, pullState }]));
+    const restored = await f.create();
+    f.answer();
+    await restored.refreshLocal();
+    f.advance(2000);
+    await restored.refreshLocal();
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+    await restored.markDone('test-chat', true);
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'resolved');
+  });
+}

@@ -103,17 +103,19 @@
         </fieldset>
         <div class="settings-sections">
           <details id="auto-resolve-section">
-            <summary>Auto-resolve quick answers<span class="settings-summary" id="auto-resolve-summary"></span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <summary>Auto-resolve tasks<span class="settings-summary" id="auto-resolve-summary"></span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="settings-section-body">
               <fieldset class="auto-resolve-settings">
-                <legend class="visually-hidden">Auto-resolve quick answers</legend>
+                <legend class="visually-hidden">Auto-resolve tasks</legend>
                 <label class="instance-toggle"><input id="auto-resolve-enabled" type="checkbox"> Enable auto-resolve</label>
+                <label class="instance-toggle"><input id="resolve-pulls" type="checkbox" aria-describedby="resolve-pulls-help"> Auto-resolve closed or merged PRs</label>
+                <p id="resolve-pulls-help" class="settings-help">When enabled, closing or merging a linked PR starts the countdown, regardless of message count. Turn off to keep these tasks open. Tasks already marked or auto-resolved stay resolved.</p>
                 <div class="auto-resolve-fields">
                   <label for="auto-resolve-delay">Countdown (seconds)<input id="auto-resolve-delay" type="number" min="1" max="3600" step="1" required value="30" aria-describedby="auto-resolve-help"></label>
                   <label for="short-task-seconds">Short-task limit (seconds)<input id="short-task-seconds" type="number" min="1" max="86400" step="1" required value="120" aria-describedby="auto-resolve-help"></label>
                   <label for="max-user-messages">Maximum user messages per session<input id="max-user-messages" type="number" min="0" max="1000000" step="1" required value="3" aria-describedby="auto-resolve-help"></label>
                 </div>
-                <p id="auto-resolve-help">Quick answers move to Resolved after the countdown only when the session has at most this many user messages (default 3). Set 0 to keep all user conversations open. Merged PRs still qualify regardless of message count. Delay changes apply to new countdowns. Turning this off cancels pending countdowns.</p>
+                <p id="auto-resolve-help">Quick answers move to Resolved after the countdown only when the session has at most this many user messages (default 3). Set 0 to keep all user conversations open. Delay changes apply to new countdowns. Turning this off cancels pending countdowns.</p>
               </fieldset>
             </div>
           </details>
