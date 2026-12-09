@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { seedTasks } from './helpers/board-storage.mjs';
 import { createBoard } from '../src/board/board.mjs';
 import { parsePullUrl } from '../src/integrations/github.mjs';
 import { boardEntries } from '../public/board-model.js';
@@ -292,10 +293,10 @@ test('saved Later tasks remain in the snapshot beyond the loaded history range',
   const instances = { all: () => [instance], publicList: () => [instance],
     get: id => id === 'test' ? instance : undefined, link: () => null };
   const file = join(directory, 'tasks.json');
-  await writeFile(file, JSON.stringify([
+  seedTasks(file, [
     { id: 'test-later', instanceId: 'test', threadId: 'later', later: true, updatedAt: old },
     { id: 'test-open', instanceId: 'test', threadId: 'open', updatedAt: old },
-  ]));
+  ]);
   const restored = await createBoard(file, 14, instances, undefined, { todayFirst: true });
   assert.deepEqual(restored.snapshot().tasks.map(task => task.id), ['test-later']);
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { readSetting } from './helpers/board-storage.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBoard } from '../src/board/board.mjs';
@@ -21,9 +22,9 @@ test('shared layout persists across server restarts, emits updates, and preserve
   const restored = await create();
   assert.deepEqual(restored.snapshot().columnLayout, { collapsedColumns: [], revision: 2 });
   assert.equal(restored.snapshot().autoResolve.enabled, false);
-  assert.equal((await stat(join(directory, 'column-layout.json'))).mode & 0o777, 0o600);
+  assert.equal((await stat(join(directory, 'board.sqlite'))).mode & 0o777, 0o600);
   for (const invalid of [null, {}, 'open', ['invalid'], [1]]) assert.equal(await restored.saveColumnLayout(invalid), false);
-  assert.deepEqual(JSON.parse(await readFile(join(directory, 'column-layout.json'), 'utf8')), { collapsedColumns: [], revision: 2 });
+  assert.deepEqual(readSetting(join(directory, 'board.sqlite'), 'column-layout'), { collapsedColumns: [], revision: 2 });
   await restored.saveColumnLayout(['later']);
   assert.deepEqual((await create()).snapshot().columnLayout, { collapsedColumns: ['later'], revision: 3 });
   const snapshot = restored.snapshot();

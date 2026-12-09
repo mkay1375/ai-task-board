@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, entryStatusKey, taskStatusFilters, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, entryStatusKey, taskStatusFilters, runningStartedAt, runningProgress, formatRunningTime, activityChangedAt, formatTimeAgo } from '../public/board-model.js';
 
 test('finished turn age uses its completion time rather than later metadata updates', () => {
   const task = { codexStatus: 'Last turn completed', turn: { completedAt: 100000 }, statusChangedAt: 150, updatedAt: 200 };
@@ -58,6 +58,27 @@ test('running time uses the current turn only and formats elapsed seconds, minut
   assert.equal(formatRunningTime(1000, 3601000), '1h 0m');
   assert.equal(formatRunningTime(1000, 90061000), '25h 1m');
   assert.equal(formatRunningTime(1000, 0), '0s');
+});
+
+test('runtime bars refill every thirty minutes and hold the final color after ninety', () => {
+  const startedAt = 100000;
+  for (const [seconds, phase, percent] of [
+    [0, 0, 0], [900, 0, 50], [1800, 1, 0], [2700, 1, 50],
+    [3600, 2, 0], [4500, 2, 50], [5400, 2, 100], [7200, 2, 100],
+    [172800, 2, 100],
+  ]) assert.deepEqual(runningProgress(startedAt, startedAt + seconds * 1000), { phase, percent });
+  for (const [minutes, phase] of [[30, 0], [60, 1], [90, 2]]) {
+    const state = runningProgress(startedAt, startedAt + minutes * 60000 - 1);
+    assert.equal(state.phase, phase);
+    assert.ok(state.percent > 99.99 && state.percent < 100);
+  }
+});
+
+test('runtime bars use the supplied clock and reset for a new turn', () => {
+  const now = 10000000;
+  assert.deepEqual(runningProgress(now + 1000, now), { phase: 0, percent: 0 });
+  assert.deepEqual(runningProgress(now - 45 * 60000, now), { phase: 1, percent: 50 });
+  assert.deepEqual(runningProgress(now, now), { phase: 0, percent: 0 });
 });
 
 test('selects one canonical main-folder link regardless of chat order or instance', () => {

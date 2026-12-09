@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 
 final class LinkHandler: NSObject, NSApplicationDelegate {
   private let bundleID = "com.openai.codex"
@@ -11,10 +12,25 @@ final class LinkHandler: NSObject, NSApplicationDelegate {
     if id == "business" { return ("\(businessHome)/codex", businessProfile) }
     if id == "personal" { return ("\(home)/.codex", nil) }
     guard UUID(uuidString: id) != nil,
-          let path = Bundle.main.object(forInfoDictionaryKey: "BoardInstancesPath") as? String,
-          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-          let instances = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]],
-          let instance = instances[id], instance["enabled"] as? Bool == true,
+          let path = Bundle.main.object(forInfoDictionaryKey: "BoardDatabasePath") as? String else { return nil }
+    var database: OpaquePointer?
+    guard sqlite3_open_v2(path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+      sqlite3_close(database)
+      return nil
+    }
+    defer { sqlite3_close(database) }
+    sqlite3_busy_timeout(database, 5000)
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(database, "SELECT payload FROM instances WHERE id = ?", -1, &statement, nil) == SQLITE_OK else { return nil }
+    defer { sqlite3_finalize(statement) }
+    // SQLite copies the binding before Swift releases this string's buffer.
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    guard sqlite3_bind_text(statement, 1, id, -1, transient) == SQLITE_OK,
+          sqlite3_step(statement) == SQLITE_ROW,
+          let text = sqlite3_column_text(statement, 0),
+          let data = String(cString: text).data(using: .utf8),
+          let instance = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          instance["enabled"] as? Bool == true,
           let codexHome = instance["home"] as? String, codexHome.hasPrefix("/"),
           let profile = instance["profile"] as? String, profile.hasPrefix("/") else { return nil }
     return (codexHome, profile)

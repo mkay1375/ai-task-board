@@ -1,3 +1,4 @@
+import { preferenceStorage, initializePreferences } from './preferences.js';
 import { columnTasks, runTaskBatch } from './bulk-done.js';
 import { editTaskField, isTaskEditing, cancelTaskEdit } from './inline-task-editor.js';
 import { setupProjectFinder } from './project-finder.js';
@@ -13,7 +14,7 @@ import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme, renderTaskPending, blockPendingTaskAction } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { setupCardDrag } from './card-drag.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, runningProgress, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
@@ -22,6 +23,8 @@ import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 import { createTaskAutoResolveControl } from './task-auto-resolve.js';
 import { setupCardMoreActions, preserveCardMoreActions } from './card-more-actions.js';
+
+await initializePreferences();
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -83,7 +86,7 @@ const projectCollapsed = setupProjectCollapse($('board'));
 const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo), undefined,
   (columns, widthMode) => request('/api/column-layout', post({ collapsedColumns: columns, widthMode })).then(data => data.columnLayout));
 try {
-  const savedSort = localStorage.getItem('ai-board-sort');
+  const savedSort = preferenceStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
 } catch {}
 
@@ -168,11 +171,24 @@ function statusMarkup(status, task) {
   return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime || age}</span>`;
 }
 
+function runningProgressMarkup(task) {
+  const startedAt = runningStartedAt(task);
+  if (!startedAt) return '';
+  const { phase, percent } = runningProgress(startedAt, Date.now() + serverOffset);
+  // The existing status and timer describe runtime to assistive technology.
+  return `<div class="task-runtime" data-runtime-start="${startedAt}" data-runtime-phase="${phase}" style="--runtime-progress:${percent}%" aria-hidden="true"><div class="task-runtime-fill"></div></div>`;
+}
+
 function updateActivityTimes() {
   const now = Date.now() + serverOffset;
   document.querySelectorAll('[data-running-start], [data-activity-at]').forEach(element => {
     const text = `· ${element.dataset.activityAt ? formatTimeAgo(Number(element.dataset.activityAt), now) : formatRunningTime(Number(element.dataset.runningStart), now)}`;
     if (element.textContent !== text) element.textContent = text;
+  });
+  document.querySelectorAll('[data-runtime-start]').forEach(element => {
+    const { phase, percent } = runningProgress(Number(element.dataset.runtimeStart), now);
+    element.dataset.runtimePhase = phase;
+    element.style.setProperty('--runtime-progress', `${percent}%`);
   });
 }
 function attentionMarkup(task, kind, status) {
@@ -398,6 +414,7 @@ function card(entry) {
     item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
     appendTaskMoveError(item, task);
     renderTaskPending(item, pendingDone.get(task.id));
+    item.insertAdjacentHTML('beforeend', runningProgressMarkup(task));
   }
   return item;
 }
@@ -989,7 +1006,7 @@ function setNavigation(open) {
       navigationAnimationTimer = setTimeout(() => app.classList.remove('sidebar-animating'), 300);
     }
     app.classList.toggle('sidebar-collapsed', collapsed);
-    try { localStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
+    try { preferenceStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
   }
   $('rail').classList.toggle('open', mobile && open);
   $('rail').inert = mobile && !open;
@@ -1008,7 +1025,7 @@ function updateNavigationButton() {
   $('mobile-menu').title = mobile ? 'Open navigation' : open ? 'Collapse sidebar' : 'Expand sidebar';
 }
 function setupNavigation() {
-  try { document.querySelector('.app').classList.toggle('sidebar-collapsed', localStorage.getItem('ai-board-sidebar') !== 'expanded'); } catch {}
+  try { document.querySelector('.app').classList.toggle('sidebar-collapsed', preferenceStorage.getItem('ai-board-sidebar') !== 'expanded'); } catch {}
   const reset = () => {
     $('rail').classList.remove('open'); $('rail').inert = matchMedia('(max-width:760px)').matches;
     document.querySelector('.content').inert = false; $('rail').removeAttribute('role'); $('rail').removeAttribute('aria-modal'); updateNavigationButton();
@@ -1023,7 +1040,7 @@ $('search').addEventListener('input', () => renderTasks());
 $('instance-filter').addEventListener('change', () => renderTasks());
 todayFilter.addEventListener('change', () => renderTasks());
 sortSelect.addEventListener('change', () => {
-  try { localStorage.setItem('ai-board-sort', sortSelect.value); } catch {}
+  try { preferenceStorage.setItem('ai-board-sort', sortSelect.value); } catch {}
   renderTasks();
 });
 $('load-more').addEventListener('click', async () => {
@@ -1194,15 +1211,13 @@ $('settings-form').addEventListener('submit', async event => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     });
     await request('/api/settings', post({ autoResolve }));
-    const previousClick = cardClick.value;
     try {
-      if (clickPreference !== cardClick.value) cardClick.save(clickPreference);
-      if (themePreference !== theme.value) theme.save(themePreference);
+      // Requeue unchanged selections too, so Save retries an earlier failed write.
+      cardClick.save(clickPreference);
+      theme.save(themePreference);
+      await preferenceStorage.whenSaved();
     } catch {
-      if (cardClick.value !== previousClick) {
-        try { cardClick.save(previousClick); } catch {}
-      }
-      throw new Error('Could not save browser preferences. Allow browser storage and try again.');
+      throw new Error('Could not save board preferences. Check the board connection and try Save again.');
     }
     renderTasks(true);
     settings.close();

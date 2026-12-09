@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { openBoardStore } from '../storage/board-store.mjs';
+import { databasePath } from '../storage/database.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 
-export async function loadInstances(file) {
+export async function loadInstances(file, { tasksFile, readOnly = false } = {}) {
   const personalHome = join(homedir(), '.codex');
   const businessHome = join(homedir(), '.chatgpt-business', 'codex');
   const mountedStore = process.env.AI_BOARD_CODEX_STORE;
@@ -31,15 +33,11 @@ export async function loadInstances(file) {
     legacyId = available[0].id;
   }
 
-  let preferences = {};
+  const store = readOnly ? null : openBoardStore(file, { kind: 'instances', legacyId, tasksFile });
+  let preferences = readOnly ? readInstancePreferences(databasePath(file)) : store.instances();
   let writes = Promise.resolve();
-  let firstRun = false;
-  try {
-    preferences = JSON.parse(await readFile(file, 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    firstRun = true;
-  }
+  const firstRun = preferences === null;
+  preferences ||= {};
 
   const all = () => [
     ...available.map(instance => ({ ...instance, ...preferences[instance.id] })),
@@ -50,7 +48,7 @@ export async function loadInstances(file) {
     ({ id, name, enabled, home, profile, socket, custom: Boolean(custom) }));
 
   async function save(values) {
-    if (!Array.isArray(values)) return false;
+    if (readOnly || !Array.isArray(values)) return false;
     const operation = writes.then(async () => {
       const current = new Map(all().map(instance => [instance.id, instance]));
       const seen = new Set();
@@ -75,9 +73,7 @@ export async function loadInstances(file) {
         next[id] = entry;
       }
       if (!available.every(instance => seen.has(instance.id))) return false;
-      const temp = `${file}.${process.pid}.tmp`;
-      await writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
-      await rename(temp, file);
+      store.saveInstances(next);
       preferences = next;
       return true;
     });
@@ -85,9 +81,9 @@ export async function loadInstances(file) {
     return operation;
   }
 
-  if (firstRun) await save(publicList());
+  if (firstRun && !readOnly) await save(publicList());
   return {
-    all, publicList, save, legacyId,
+    all, publicList, save, legacyId, close: () => store?.close(),
     get: id => all().find(instance => instance.id === id),
     projectLink(id, folder) {
       const instance = all().find(item => item.id === id);
@@ -102,4 +98,16 @@ export async function loadInstances(file) {
       return id === 'local' ? `codex://threads/${threadId}` : `ai-task-board://${id}/threads/${threadId}`;
     },
   };
+}
+
+// Read-only local tools must not initialize or migrate application state.
+// The Mac connector obtains configuration over HTTP and uses its own cache.
+function readInstancePreferences(file) {
+  if (!existsSync(file)) return {};
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='instances'").get()) return {};
+    return Object.fromEntries(db.prepare('SELECT id, payload FROM instances').all().map(row => [row.id, JSON.parse(row.payload)]));
+  } finally { db.close(); }
 }

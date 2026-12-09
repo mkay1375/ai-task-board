@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readTasks } from './helpers/board-storage.mjs';
 import { loadInstances } from '../src/integrations/instances.mjs';
 import { createBoard } from '../src/board/board.mjs';
 import { boardEntries } from '../public/board-model.js';
@@ -159,7 +160,7 @@ test('migrates text-derived ownership without losing manual decisions or hidden 
       assert.equal(card(source).pull.number, 5);
       assert.equal(card(source).linkSource, source);
     }
-    const persisted = JSON.parse(await readFile(store, 'utf8'));
+    const persisted = readTasks(store);
     assert.equal(persisted.find(t => t.threadId === 'hidden').pull, null);
     assert.equal(persisted.find(t => t.threadId === 'hidden').autoResolve.state, 'cancelled');
     const restarted = await createBoard(store, 14, instances);
@@ -234,7 +235,7 @@ test('revalidates persisted suggestions when repository metadata arrives', async
     const restarted = await createBoard(store, 14, instances, host);
     await restarted.refreshLocal();
     assert.deepEqual(restarted.snapshot().tasks[0].pullSuggestions.map(pull => pull.repository), ['acme/widget']);
-    assert.equal(JSON.parse(await readFile(store, 'utf8'))[0].pullSuggestions.length, 1);
+    assert.equal(readTasks(store)[0].pullSuggestions.length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

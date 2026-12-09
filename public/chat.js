@@ -1,7 +1,10 @@
+import { initializePreferences } from './preferences.js';
 import { projectName } from './board-model.js';
 import { initializeTheme } from './task-actions.js';
 import { bindOpenInCodex } from './open-codex.js';
 import markdownIt from '/markdown-it.js';
+
+await initializePreferences();
 
 const title = document.getElementById('chat-title');
 const context = document.getElementById('chat-context');

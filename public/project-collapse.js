@@ -1,4 +1,5 @@
-export function setupProjectCollapse(root, storage = () => localStorage) {
+import { preferenceStorage } from './preferences.js';
+export function setupProjectCollapse(root, storage = () => preferenceStorage) {
   const storageKey = 'ai-board-collapsed-projects';
   let collapsed = new Set();
   try {

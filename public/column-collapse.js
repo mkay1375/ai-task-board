@@ -1,4 +1,5 @@
-export function setupColumnCollapse(root, controls, notify = () => {}, storage = () => localStorage, persist) {
+import { preferenceStorage } from './preferences.js';
+export function setupColumnCollapse(root, controls, notify = () => {}, storage = () => preferenceStorage, persist) {
   const key = 'ai-board-collapsed-columns';
   const lanes = [...root.querySelectorAll('.lane')];
   const ids = lanes.map(lane => lane.id.replace('lane-', ''));
