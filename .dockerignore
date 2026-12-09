@@ -6,3 +6,9 @@
 !src/**
 !public/
 !public/**
+!frontend/
+!frontend/**
+frontend/dist/
+frontend/node_modules/
+frontend/playwright-report/
+frontend/test-results/

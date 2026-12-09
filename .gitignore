@@ -4,3 +4,7 @@ node_modules/
 .env
 .env.*
 demos/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+*.tsbuildinfo

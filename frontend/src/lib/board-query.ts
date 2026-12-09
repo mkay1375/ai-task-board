@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { post, request } from './api';
+import type { BoardSnapshot, SyncStatus } from './types';
+
+export const boardQueryKey = ['board'] as const;
+
+interface TransportOptions {
+  client: QueryClient;
+  fetchBoard?: () => Promise<BoardSnapshot>;
+  EventSource?: typeof globalThis.EventSource | null;
+  onSync?: (status: SyncStatus) => void;
+  onError?: (error: Error | null) => void;
+}
+
+export function createBoardTransport({
+  client,
+  fetchBoard = () => request<BoardSnapshot>('/api/board'),
+  EventSource: Source = globalThis.EventSource,
+  onSync = () => {},
+  onError = () => {},
+}: TransportOptions) {
+  let sequence = 0;
+  let closed = true;
+  let connected = false;
+  let source: EventSource | undefined;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false;
+  let currentBoard = client.getQueryData<BoardSnapshot>(boardQueryKey);
+  const times = new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  function publishSync() {
+    onSync({
+      busy,
+      text: busy
+        ? 'Syncing…'
+        : currentBoard?.lastSync
+          ? `Synced at ${times.format(new Date(currentBoard.lastSync))}`
+          : 'Waiting for first sync',
+    });
+  }
+  function syncError(text: string) {
+    clearTimeout(syncTimer);
+    syncTimer = undefined;
+    busy = false;
+    onSync({ busy, text });
+  }
+  function receive(board: BoardSnapshot) {
+    currentBoard = board;
+    client.setQueryData(boardQueryKey, board);
+    onError(null);
+    if (Object.values(board.sources || {}).some(Boolean)) {
+      syncError('Sync issue');
+      return;
+    }
+    if (!board.refreshing) {
+      clearTimeout(syncTimer);
+      syncTimer = undefined;
+      busy = false;
+    } else if (!busy && syncTimer === undefined) {
+      syncTimer = setTimeout(() => {
+        syncTimer = undefined;
+        if (closed) return;
+        busy = true;
+        publishSync();
+      }, 1500);
+    }
+    publishSync();
+  }
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (!closed)
+      pollTimer = setTimeout(() => void load(), connected ? 30000 : 3000);
+  }
+  async function load() {
+    if (closed) return;
+    clearTimeout(pollTimer);
+    const current = ++sequence;
+    try {
+      const board = await fetchBoard();
+      if (current === sequence && !closed) receive(board);
+    } catch (error) {
+      if (current === sequence && !closed) {
+        onError(
+          error instanceof Error ? error : new Error('Board disconnected'),
+        );
+        syncError('Board disconnected');
+      }
+    } finally {
+      if (current === sequence) schedulePoll();
+    }
+  }
+  function applyBoard(board: BoardSnapshot) {
+    if (closed) return;
+    ++sequence;
+    receive(board);
+    schedulePoll();
+  }
+  function start() {
+    if (!closed) return;
+    closed = false;
+    ++sequence;
+    if (Source) {
+      source = new Source('/api/events');
+      source.onopen = () => {
+        connected = true;
+        schedulePoll();
+      };
+      source.onerror = () => {
+        const wasConnected = connected;
+        connected = false;
+        if (wasConnected) schedulePoll();
+      };
+      source.addEventListener('board', (event) => {
+        if (closed) return;
+        try {
+          const board = JSON.parse(event.data) as BoardSnapshot;
+          if (!Array.isArray(board.tasks) || !Array.isArray(board.instances))
+            throw new Error('Invalid board snapshot');
+          applyBoard(board);
+        } catch {
+          void load();
+        }
+      });
+    }
+    if (currentBoard) receive(currentBoard);
+  }
+  function close() {
+    closed = true;
+    ++sequence;
+    clearTimeout(pollTimer);
+    clearTimeout(syncTimer);
+    pollTimer = undefined;
+    syncTimer = undefined;
+    connected = false;
+    busy = false;
+    source?.close();
+    source = undefined;
+  }
+  async function refresh() {
+    if (closed) return;
+    clearTimeout(syncTimer);
+    syncTimer = undefined;
+    busy = true;
+    publishSync();
+    try {
+      await request('/api/refresh', post());
+      await load();
+    } catch (error) {
+      if (!closed) {
+        onError(
+          error instanceof Error ? error : new Error('Could not start sync'),
+        );
+        syncError('Could not start sync');
+      }
+    }
+  }
+  return { start, close, load, applyBoard, refresh };
+}
+
+export function useBoard() {
+  const client = useQueryClient();
+  const [sync, setSync] = useState<SyncStatus>({
+    text: 'Connecting…',
+    busy: false,
+  });
+  const [error, setError] = useState<Error | null>(null);
+  // The transport owns reads so automatic query refetches cannot race SSE snapshots.
+  const query = useQuery<BoardSnapshot>({
+    queryKey: boardQueryKey,
+    queryFn: () => request<BoardSnapshot>('/api/board'),
+    enabled: false,
+    gcTime: Infinity,
+  });
+  const transport = useMemo(
+    () => createBoardTransport({ client, onSync: setSync, onError: setError }),
+    [client],
+  );
+  useEffect(() => {
+    transport.start();
+    void transport.load();
+    const visible = () => {
+      if (!document.hidden) void transport.load();
+    };
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      document.removeEventListener('visibilitychange', visible);
+      transport.close();
+    };
+  }, [transport]);
+  return {
+    board: query.data,
+    sync,
+    error,
+    load: transport.load,
+    refresh: transport.refresh,
+    applyBoard: transport.applyBoard,
+  };
+}

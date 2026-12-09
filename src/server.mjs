@@ -10,6 +10,7 @@ import { parsePullUrl } from './integrations/github.mjs';
 import { watchCodexHomes } from './sync/local-changes.mjs';
 import { watchFile } from './sync/watch-file.mjs';
 import { createBoardStream } from './board/board-stream.mjs';
+import { readFrontendFile } from './frontend-assets.mjs';
 
 function numericSetting(name, fallback, min, max) {
   const value = Number(process.env[name] ?? fallback);
@@ -314,6 +315,12 @@ const server = createServer(async (req, res) => {
         return json(res, 502, { error: 'Could not verify the PR. Check the link and your GitHub access.' });
       }
       return json(res, 200, board.snapshot());
+    }
+
+    const frontend = method === 'GET' && path?.startsWith('/assets/') && await readFrontendFile(path);
+    if (frontend) {
+      res.writeHead(200, { 'Content-Type': `${frontend.type}; charset=utf-8` });
+      return res.end(frontend.body);
     }
 
     const file = method === 'GET' && (path?.match(/^\/chats\/[\w-]+$/)
