@@ -724,7 +724,8 @@ for (const lane of ['open', 'later']) {
 }
 async function markColumnDone(tasks, restoring = false) {
   if (!tasks.length || tasks.some(task => pendingDone.has(task.id))) return;
-  tasks.forEach(task => beginTaskMove(task, restoring ? 'open' : 'resolved'));
+  const destination = task => restoring ? (task.later ? 'later' : 'open') : 'resolved';
+  tasks.forEach(task => beginTaskMove(task, destination(task)));
   renderTasks(true);
   if (detailDialog.open) renderDetail();
   try {
@@ -735,7 +736,7 @@ async function markColumnDone(tasks, restoring = false) {
       }
     });
     const count = result.succeeded.length;
-    for (const { task } of result.failed) taskMoveErrors.set(task.id, { lane: restoring ? 'open' : 'resolved' });
+    for (const { task } of result.failed) taskMoveErrors.set(task.id, { lane: destination(task) });
     const message = `${count} ${count === 1 ? 'task' : 'tasks'} ${restoring ? 'restored' : 'marked as done'}.`;
     showError('action-error', result.failed.length ? `${result.failed.length} tasks could not be ${restoring ? 'restored' : 'marked as done'}. ${result.failed[0].error.message}` : undefined);
     toast(message, !restoring && count ? () => void markColumnDone(result.succeeded, true) : undefined);

@@ -16,8 +16,12 @@ function fixture() {
       get tabIndex() { return Number(attributes.get('tabindex') ?? -1); },
       set tabIndex(value) { attributes.set('tabindex', String(value)); },
       matches(selector) {
-        return selector.split(',').some(part => part.trim().startsWith('.')
-          ? this.className.split(' ').includes(part.trim().slice(1)) : this.tagName === part.trim().toUpperCase());
+        return selector.split(',').some(part => {
+          part = part.trim();
+          if (part === '[popover]') return this.hasAttribute('popover');
+          if (part === ':popover-open') return Boolean(this.popoverOpen);
+          return part.startsWith('.') ? this.className.split(' ').includes(part.slice(1)) : this.tagName === part.toUpperCase();
+        });
       },
       querySelectorAll(selector) {
         return this.childNodes.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
@@ -113,6 +117,17 @@ test('capture protection blocks background, modified-link, and synthetic activat
     assert.equal(prevented, busy);
     assert.equal(stopped, busy);
   }
+});
+
+test('a pending task closes an open action menu before its disabled controls can be restored by a redraw', () => {
+  const f = fixture();
+  const menu = f.document.createElement('div');
+  menu.setAttribute('popover', 'auto');
+  menu.popoverOpen = true;
+  menu.hidePopover = () => { menu.popoverOpen = false; };
+  f.root.append(menu);
+  renderTaskPending(f.root, pending, 1000);
+  assert.equal(menu.popoverOpen, false);
 });
 
 test('reopening and deferring tasks use the same lock with an accurate destination label', () => {

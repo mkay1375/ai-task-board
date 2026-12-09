@@ -16,6 +16,7 @@ export function renderTaskPending(root, pending, now = Date.now()) {
   if (pending) {
     root.setAttribute('data-task-pending', pending.lane);
     root.setAttribute('aria-busy', 'true');
+    for (const menu of root.querySelectorAll('[popover]')) if (menu.matches(':popover-open')) menu.hidePopover();
     if (root.contains(root.ownerDocument.activeElement) && !pendingFocus.has(root)) {
       pendingFocus.set(root, root.getAttribute('tabindex'));
       root.tabIndex = -1;
