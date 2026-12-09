@@ -17,6 +17,7 @@ function reportError(error) {
 export function createPreferenceStorage({ fetch = globalThis.fetch, onError = reportError } = {}) {
   let values = new Map();
   let saved = new Map();
+  const uncertain = new Set();
   let loaded = false;
   let pending = Promise.resolve();
   let failure;
@@ -35,16 +36,20 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
     pending = pending.then(async () => {
       const changes = Object.create(null);
       for (const key of preferenceKeys) {
-        if (values.get(key) !== saved.get(key)) changes[key] = values.get(key) ?? null;
+        if (uncertain.has(key) || values.get(key) !== saved.get(key)) changes[key] = values.get(key) ?? null;
       }
-      if (!Object.keys(changes).length) return;
+      if (!Object.keys(changes).length) { failure = undefined; return; }
       try {
         await request({ changes });
         for (const [key, value] of Object.entries(changes)) {
           if (value === null) saved.delete(key); else saved.set(key, value);
+          uncertain.delete(key);
         }
         failure = undefined;
       } catch (error) {
+        // A lost response may follow a committed write. Reassert these keys
+        // even if the user next selects the last acknowledged value.
+        for (const key of Object.keys(changes)) uncertain.add(key);
         failure = error;
         onError(error);
       }

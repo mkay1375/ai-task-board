@@ -162,3 +162,47 @@ test('aggregate preference limits reject import and merged changes atomically', 
   store.update({ legacy: { 'ai-board-theme': 'light' } });
   assert.equal(store.list()['ai-board-theme'], 'light');
 });
+
+
+test('reverting after a lost response reasserts the acknowledged value and waits for persistence', async t => {
+  const { store } = await fixture(t);
+  store.update({ changes: { 'ai-board-theme': 'light' } });
+  let release;
+  let attempts = 0;
+  const patches = [];
+  const storage = createPreferenceStorage({
+    onError: () => {},
+    fetch: async (_url, request) => {
+      const body = JSON.parse(request.body);
+      if (body.changes) {
+        patches.push(body.changes);
+        attempts++;
+        if (attempts === 1) {
+          store.update(body);
+          return { ok: true, json: async () => { throw new Error('Response lost'); } };
+        }
+        await new Promise(resolve => { release = resolve; });
+      }
+      return { ok: true, json: async () => store.update(body) };
+    },
+  });
+  await storage.initialize(() => null);
+  storage.setItem('ai-board-theme', 'dark');
+  await assert.rejects(storage.whenSaved(), /Response lost/);
+  assert.equal(store.list()['ai-board-theme'], 'dark');
+  storage.setItem('ai-board-theme', 'light');
+  let finished = false;
+  const saving = storage.whenSaved().then(() => { finished = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, false);
+  assert.equal(store.list()['ai-board-theme'], 'dark');
+  assert.deepEqual(patches, [{ 'ai-board-theme': 'dark' }, { 'ai-board-theme': 'light' }]);
+  release();
+  await saving;
+  assert.equal(finished, true);
+  assert.equal(store.list()['ai-board-theme'], 'light');
+  // Re-saving the same selection is a successful no-op after acknowledgement.
+  storage.setItem('ai-board-theme', 'light');
+  await storage.whenSaved();
+  assert.equal(attempts, 2);
+});
