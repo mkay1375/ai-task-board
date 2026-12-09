@@ -100,8 +100,8 @@ export async function loadInstances(file, { tasksFile, readOnly = false } = {}) 
   };
 }
 
-// The host connector must not initialize or migrate board data: its default
-// Codex instance can differ from the server's mounted instances.
+// Read-only local tools must not initialize or migrate application state.
+// The Mac connector obtains configuration over HTTP and uses its own cache.
 function readInstancePreferences(file) {
   if (!existsSync(file)) return {};
   const db = new DatabaseSync(file, { readOnly: true });

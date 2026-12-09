@@ -54,3 +54,7 @@ Use Node.js 24 LTS with the `codex` and `gh` commands available. Run `npm ci` an
 After moving from the old root-level layout, rerun `./scripts/install-mac-connector.sh` once connector-dispatched turns have finished. The installed service must point to `src/connector/host.mjs`. Rebuild the board with `./scripts/start-compose.sh --wait`. Task state and instance settings remain in `.board/`.
 
 Rerun `./scripts/install-mac-links.sh` when the desktop URL handler changes. Stop the connector with `launchctl bootout gui/$(id -u)/local.ai-task-board.connector`; stop the board with `docker compose down`.
+
+## SQLite persistence upgrade
+
+For the JSON-to-SQLite upgrade, stop both the board and connector before updating, restart the board to migrate state, rerun both Mac installers, and reload browser tabs. Check any Todo marked uncertain in Codex before retrying. See [storage and migration details](configuration.md#sqlite-storage-and-upgrading) for backups and custom state paths.

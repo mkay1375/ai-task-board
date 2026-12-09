@@ -3,11 +3,11 @@ import { dirname, extname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export function databasePath(file) {
-  return ['.sqlite', '.db'].includes(extname(file)) ? file : join(dirname(file), 'board.sqlite');
+  return extname(file) === '.json' ? join(dirname(file), 'board.sqlite') : file;
 }
 
-// DELETE journaling also works when the connector and server access a local
-// Docker bind mount; WAL requires shared memory on the same operating system.
+// Each database has one owning operating system; host/container communication
+// uses HTTP. Rollback journaling keeps private cold backups straightforward.
 export function openDatabase(path) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   closeSync(openSync(path, 'a', 0o600));

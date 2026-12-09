@@ -11,6 +11,7 @@ src/
   integrations/    Codex stores and clients, GitHub, and profile settings
   connector/       Mac connector, private queue, desktop actions, Swift URL handler
   sync/            Local change notifications and file watchers
+  storage/         SQLite schema, transactions, migration, and preferences
 public/            Browser HTML, CSS, JavaScript, and favicon
 test/              Node test suite and temporary integration fixtures
 scripts/           Docker launcher and macOS installers
@@ -45,3 +46,7 @@ The `demos/` directory is ignored and local-only. Do not commit prototypes, scre
 ## Path changes
 
 The server resolves static assets and default `.board/` state from the repository root. Setup scripts also change to that root before invoking Docker or writing installer configuration, so they can be called from another working directory. When moving a runtime entry point, update the Docker command, package scripts, installer paths, and integration-test launchers together.
+
+## Storage performance comparison
+
+`node scripts/benchmark-storage.mjs /path/to/JSON-baseline-checkout` compares the actual board APIs against a separate checkout with the old JSON implementation. Both checkouts need their locked dependencies installed. The benchmark uses temporary synthetic fixtures only, tests 100, 1,000, and 10,000 tasks, alternates variant order, and runs three independent processes per size and variant. Each process performs 100 acknowledged single-task note saves, verifies task count and the saved note after reopening, and reports write p50/p95, first-open time (including migration for SQLite), restart time, and file sizes as JSON. It never uses the live board or calls Codex/GitHub. See [the measured report](storage-performance.md) for results and limitations.
