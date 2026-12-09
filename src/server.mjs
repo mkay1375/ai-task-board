@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadInstances } from './integrations/instances.mjs';
-import { hostClient, openConnectorStore } from './connector/bridge.mjs';
+import { connectorResponseChunkCharacters, hostClient, openConnectorStore, validConnectorResult } from './connector/bridge.mjs';
 import { databasePath } from './storage/database.mjs';
 import { openPreferences } from './storage/preferences.mjs';
 import { loadTodos } from './board/todos.mjs';
@@ -165,14 +165,25 @@ const server = createServer(async (req, res) => {
       void board.refreshLocal();
       return json(res, 200, { ok: true });
     }
+    if (method === 'POST' && path === '/api/connector/complete-part') {
+      const value = await readJson(req, 8 * 1024 * 1024);
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 4 ||
+          !['id', 'part', 'data', 'final'].every(key => Object.hasOwn(value, key)) ||
+          typeof value.id !== 'string' || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.id) ||
+          !Number.isSafeInteger(value.part) || value.part < 0 || typeof value.data !== 'string' ||
+          value.data.length > connectorResponseChunkCharacters || typeof value.final !== 'boolean') {
+        return json(res, 400, { error: 'Send a request ID and a bounded connector response part.' });
+      }
+      connector.completePart(value.id, value.part, value.data, value.final);
+      return json(res, 200, { ok: true });
+    }
     if (method === 'POST' && path === '/api/connector/complete') {
       const value = await readJson(req, 32 * 1024 * 1024);
       const result = value?.result;
       if (!value || typeof value !== 'object' || Array.isArray(value) ||
           Object.keys(value).length !== 2 || !Object.hasOwn(value, 'id') || !Object.hasOwn(value, 'result') ||
           typeof value.id !== 'string' || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.id) ||
-          !result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length !== 1 ||
-          !(Object.hasOwn(result, 'value') || (Object.hasOwn(result, 'error') && typeof result.error === 'string'))) {
+          !validConnectorResult(result)) {
         return json(res, 400, { error: 'Send a connector request ID and a value or error result.' });
       }
       // A repeated reply or a client that has already timed out is a harmless

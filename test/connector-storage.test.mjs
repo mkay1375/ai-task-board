@@ -157,3 +157,36 @@ test('Mac instance cache persists offline links without opening server databases
     assert.throws(() => connectorHttpClient(port), /Invalid board connector port/);
   }
 });
+
+
+test('partial connector replies cascade away on expiry, caller removal and server startup discard', t => {
+  const { root, store } = fixture(t);
+  const database = new DatabaseSync(connectorDatabase(root), { readOnly: true });
+  t.after(() => database.close());
+  const count = () => database.prepare('SELECT count(*) AS n FROM connector_response_parts').get().n;
+  const enqueuePartial = (id, expires) => {
+    store.enqueue(id, 'threads', {}, expires);
+    assert.equal(store.claim().id, id);
+    store.completePart(id, 0, '{"value":', false);
+    assert.equal(count(), 1);
+    assert.equal(store.claim(), null, 'partially replied request never becomes claimable again');
+  };
+  const expires = Date.now() + 45000;
+  enqueuePartial('expiry', expires);
+  store.cleanup(expires + 1);
+  assert.equal(count(), 0);
+  enqueuePartial('removed', expires);
+  store.remove('removed');
+  assert.equal(count(), 0);
+  enqueuePartial('ordinary-completion', expires);
+  store.complete('ordinary-completion', { value: 'normal reply' });
+  assert.equal(count(), 0);
+  store.remove('ordinary-completion');
+  enqueuePartial('restart', expires);
+  const reopened = openConnectorStore(root);
+  try { reopened.discardOutstanding(); } finally { reopened.close(); }
+  assert.equal(count(), 0);
+  store.completePart('restart', 1, '"late"}', true);
+  assert.equal(count(), 0);
+  assert.equal(store.result('restart'), null);
+});

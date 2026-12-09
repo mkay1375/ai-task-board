@@ -15,6 +15,7 @@ export async function startConnectorApi(directory, instances) {
       let value;
       if (method === 'instances') value = { instances: instances.publicList() };
       else if (method === 'claim') { queue.cleanup(); value = { request: queue.claim() }; }
+      else if (method === 'complete-part') { queue.completePart(body.id, body.part, body.data, body.final); value = { ok: true }; }
       else if (method === 'complete') { queue.complete(body.id, body.result); value = { ok: true }; }
       else if (method === 'notify') { queue.notify(); value = { ok: true }; }
       else throw new Error('Unknown connector test route');

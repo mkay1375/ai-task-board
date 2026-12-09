@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { openConnectorStore } from '../src/connector/bridge.mjs';
+import { connectorResponseChunkCharacters, hostClient, openConnectorStore } from '../src/connector/bridge.mjs';
+import { completeConnectorResponse, connectorHttpClient } from '../src/connector/http-client.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { openBoardStore } from '../src/storage/board-store.mjs';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -171,4 +173,57 @@ test('board HTTP snapshots preserve task notes and the first matching Todo note'
     'personal-duplicates': 'First Todo note', 'personal-empty': '', 'personal-own': 'Own note',
     'personal-none': '', 'personal-first-blank': '',
   });
+});
+
+
+test('bounded HTTP response chunks deliver histories above 32 MiB and preserve a split Unicode surrogate', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const directory = join(f.directory, 'connector');
+  const request = connectorHttpClient(new URL(f.url).port);
+  const response = hostClient(directory)('threads', { instanceId: 'local' });
+  const queue = openConnectorStore(directory);
+  t.after(() => queue.close());
+  let claimed;
+  for (let tries = 0; tries < 200; tries++) {
+    claimed = (await request('claim', {})).request;
+    if (claimed) break;
+    await delay(5);
+  }
+  assert.ok(claimed);
+  // The emoji's surrogate pair straddles the first JSON-text chunk boundary.
+  const value = 'x'.repeat(connectorResponseChunkCharacters - 11) + '🌍' + 'ی'.repeat(17 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify({ value })) > 32 * 1024 * 1024);
+  await completeConnectorResponse(request, claimed.id, { value });
+  assert.equal(await response, value);
+  const database = new DatabaseSync(join(directory, 'connector.sqlite'), { readOnly: true });
+  try {
+    assert.equal(database.prepare('SELECT count(*) AS n FROM connector_response_parts').get().n, 0);
+    assert.equal(database.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  } finally { database.close(); }
+  // Completion acknowledgement retries remain harmless after caller cleanup.
+  assert.deepEqual(await request('complete-part', { id: claimed.id, part: 0, data: 'ignored', final: true }), { ok: true });
+});
+
+test('chunk HTTP validation rejects malformed, conflicting and out-of-order parts without completing a request', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const queue = openConnectorStore(join(f.directory, 'connector'));
+  t.after(() => queue.close());
+  const id = randomUUID();
+  queue.enqueue(id, 'threads', {}, Date.now() + 45000);
+  queue.claim();
+  const valid = { id, part: 0, data: '{"value":', final: false };
+  assert.equal((await f.post('/api/connector/complete-part', valid, 'https://example.com')).status, 403);
+  for (const body of [null, {}, { ...valid, id: 'bad' }, { ...valid, part: -1 }, { ...valid, part: 0.5 },
+    { ...valid, data: null }, { ...valid, final: 1 }, { ...valid, extra: true },
+    { ...valid, data: 'x'.repeat(connectorResponseChunkCharacters + 1) }]) {
+    assert.equal((await f.post('/api/connector/complete-part', body)).status, 400);
+  }
+  assert.equal((await f.post('/api/connector/complete-part', { ...valid, part: 1 })).status, 409);
+  assert.equal((await f.post('/api/connector/complete-part', valid)).status, 200);
+  assert.equal((await f.post('/api/connector/complete-part', valid)).status, 200);
+  assert.equal((await f.post('/api/connector/complete-part', { ...valid, data: 'conflict' })).status, 409);
+  assert.equal((await f.post('/api/connector/complete-part', { ...valid, part: 1, data: 'invalid}', final: true })).status, 400);
+  assert.equal(queue.result(id), null);
+  assert.equal((await f.post('/api/connector/complete-part', { ...valid, part: 1, data: '"ok"}', final: true })).status, 200);
+  assert.deepEqual(queue.result(id), { value: 'ok' });
 });

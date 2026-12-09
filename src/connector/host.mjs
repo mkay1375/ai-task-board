@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { openHostCache } from './host-cache.mjs';
-import { connectorHttpClient } from './http-client.mjs';
+import { completeConnectorResponse, connectorHttpClient } from './http-client.mjs';
 import { connectCodex, codexControlSocket } from '../integrations/codex.mjs';
 import { openCodexStore } from '../integrations/codex-store.mjs';
 import { watchCodexHomes } from '../sync/local-changes.mjs';
@@ -252,7 +252,7 @@ async function serve(request) {
   } catch (error) {
     result = { error: error.message };
   }
-  await requestBoard('complete', { id, result });
+  await completeConnectorResponse(requestBoard, id, result);
 }
 
 let scanning = false;
