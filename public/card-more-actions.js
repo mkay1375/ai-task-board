@@ -27,14 +27,9 @@ export function setupCardMoreActions(item, task, autoControl) {
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', `More actions: ${task.title}`);
   const candidates = [...titleRow.querySelectorAll(':scope > button'),
-    ...actions.querySelectorAll(':scope > button:not([data-done]), :scope > a'),
-    ...item.querySelectorAll('.card-footer > .pr-number')];
-  const reset = autoControl?.querySelector('[data-auto-reset]');
-  if (reset) candidates.push(reset);
+    ...actions.querySelectorAll(':scope > button:not([data-done]):not([data-later]), :scope > a')];
   for (const action of candidates) {
     const caption = action.dataset.rename ? 'Rename task' : action.dataset.note ? task.note ? 'Edit note' : 'Add note'
-      : action.hasAttribute('data-later') ? task.later ? 'Move to Open' : 'Move to On Hold'
-      : action.hasAttribute('data-auto-reset') ? 'Use Settings'
       : (action.getAttribute('aria-label') || 'Task action').split(':')[0];
     const glyph = action.querySelector('svg');
     const label = document.createElement('span');
@@ -46,7 +41,6 @@ export function setupCardMoreActions(item, task, autoControl) {
     action.dataset.taskFocusRole = 'more';
     action.dataset.taskFocusAction = 'more';
     action.dataset.moreAction = action.dataset.rename ? 'rename' : action.dataset.note ? 'note'
-      : action.hasAttribute('data-later') ? 'later' : action.hasAttribute('data-auto-reset') ? 'reset'
       : (action.getAttribute('aria-label') || 'Task action').split(':')[0];
     menu.append(action);
   }
