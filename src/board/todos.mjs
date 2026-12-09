@@ -1,23 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { writeJson } from '../connector/bridge.mjs';
+import { openBoardStore } from '../storage/board-store.mjs';
 
 export async function loadTodos(file, instances, host, onSent, onChange = () => {}) {
-  let records = new Map();
+  const store = openBoardStore(file, { kind: 'todos', legacyId: instances.legacyId });
+  let records = new Map(store.todos().map(todo => [todo.id, todo]));
   let writes = Promise.resolve();
-  try {
-    const saved = JSON.parse(await readFile(file, 'utf8'));
-    records = new Map(saved.map(todo => [todo.id, todo]));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
 
   function update(change) {
     const operation = writes.then(async () => {
       const next = new Map(records);
       const result = change(next);
-      await writeJson(file, [...next.values()]);
+      store.transaction(() => store.replaceTodos(records, next));
       records = next;
       onChange();
       return result;
@@ -49,6 +43,8 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
   }
 
   return {
+    close: () => store.close(),
+    noteForThread: (instanceId, threadId) => store.todoForThread(instanceId, threadId)?.note ?? '',
     get(id) {
       const todo = records.get(id);
       return todo ? { ...todo, skills: [...(todo.skills || [])] } : null;
