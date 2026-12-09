@@ -1,34 +1,36 @@
 import { readFile, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
-import { connectorDatabase, openConnectorStore } from './bridge.mjs';
+import { basename, isAbsolute, join } from 'node:path';
+import { openHostCache } from './host-cache.mjs';
+import { connectorHttpClient } from './http-client.mjs';
 import { connectCodex, codexControlSocket } from '../integrations/codex.mjs';
 import { openCodexStore } from '../integrations/codex-store.mjs';
-import { loadInstances } from '../integrations/instances.mjs';
 import { watchCodexHomes } from '../sync/local-changes.mjs';
-import { watchFile } from '../sync/watch-file.mjs';
 import { openChat, openTerminal } from './desktop-link.mjs';
 import { mainProjectFolder } from '../integrations/project-folder.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
-const configuration = process.argv[3] || join(dirname(directory), 'board.sqlite');
-if (!isAbsolute(configuration)) throw new Error('Pass an absolute board database path.');
-const transport = openConnectorStore(directory);
+const requestBoard = connectorHttpClient(process.argv[3] || process.env.AI_BOARD_PORT || 4177);
+const instances = openHostCache(directory);
 const localChanges = watchCodexHomes(() => {
-  try { transport.notify(); } catch (error) {
-    console.error('Connector change notification:', error.message);
-  }
+  void requestBoard('notify', {}).catch(error => reportError(error));
 });
-let reloading = Promise.resolve();
-function reloadWatches() {
-  reloading = reloading.then(async () => {
-    const instances = await loadInstances(configuration, { readOnly: true });
-    instances.close();
-    localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
-  }).catch(error => console.error('Connector source watcher:', error.message));
+function updateWatches() {
+  localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
 }
-watchFile(configuration, reloadWatches);
-reloadWatches();
+updateWatches();
+let lastConfiguration = 0;
+async function reloadConfiguration() {
+  const value = await requestBoard('instances');
+  instances.update(value.instances);
+  updateWatches();
+  lastConfiguration = Date.now();
+}
+let lastError = '';
+function reportError(error) {
+  if (lastError !== error.message) console.error('Connector board connection:', error.message);
+  lastError = error.message;
+}
 
 async function listSkills(client, cwd) {
   const page = await client.call('skills/list', { cwds: [cwd] });
@@ -188,8 +190,7 @@ async function generateTitle(client, prompt) {
 
 async function handle(method, args) {
   if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open', 'terminal'].includes(method)) throw new Error('Unknown connector request.');
-  const instances = await loadInstances(configuration, { readOnly: true });
-  instances.close();
+  await reloadConfiguration();
   if (method === 'open') return openChat(instances, args.url);
   if (method === 'terminal') return openTerminal(instances, args);
   const instance = instances.get(args.instanceId);
@@ -251,27 +252,26 @@ async function serve(request) {
   } catch (error) {
     result = { error: error.message };
   }
-  transport.complete(id, result);
+  await requestBoard('complete', { id, result });
 }
 
 let scanning = false;
-function scanRequests() {
+async function scanRequests() {
   if (scanning) return;
   scanning = true;
   try {
-    transport.cleanup();
-    let request;
-    while ((request = transport.claim())) {
-      // A claimed request is never replayed, even if this process crashes after
-      // Codex accepts a send but before its response is saved. The client times
-      // out and marks that dispatch uncertain instead of creating another chat.
-      void serve(request).catch(error => console.error('Connector request:', error.message));
+    if (Date.now() - lastConfiguration >= 1000) await reloadConfiguration();
+    for (let count = 0; count < 32; count++) {
+      const { request } = await requestBoard('claim', {});
+      if (!request) break;
+      // The server owns the queue database. A claimed request is never replayed
+      // after a host crash, including a send whose acknowledgement was lost.
+      void serve(request).catch(error => reportError(error));
     }
-  } catch (error) {
-    console.error('Connector queue:', error.message);
-  } finally { scanning = false; }
+    lastError = '';
+  } catch (error) { reportError(error); }
+  finally { scanning = false; }
 }
 
-watchFile(connectorDatabase(directory), scanRequests, { pollMs: 50 });
-setInterval(scanRequests, 50);
-scanRequests();
+setInterval(() => { void scanRequests(); }, 50);
+void scanRequests();

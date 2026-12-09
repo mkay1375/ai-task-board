@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { connectorDatabase, hostClient, openConnectorStore, watchHostChanges } from '../src/connector/bridge.mjs';
+import { openHostCache } from '../src/connector/host-cache.mjs';
+import { connectorHttpClient } from '../src/connector/http-client.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'board-queue-'));
@@ -124,4 +126,34 @@ test('notification watcher reopens a replaced SQLite database', async t => {
   const reopened = openConnectorStore(root);
   try { reopened.notify(); } finally { reopened.close(); }
   await until(() => changes === 2);
+});
+
+
+test('Mac instance cache persists offline links without opening server databases or rewriting identical config', t => {
+  const root = mkdtempSync(join(tmpdir(), 'board-host-cache-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const values = [{ id: 'custom-demo', custom: true, name: 'Synthetic profile', enabled: true,
+    home: '/workspace/demo-codex', profile: '/workspace/demo-profile' }];
+  let cache = openHostCache(root);
+  cache.update(values);
+  const file = join(root, 'host.sqlite');
+  const before = statSync(file, { bigint: true });
+  cache.close();
+  cache = openHostCache(root);
+  try {
+    cache.update(values);
+    const after = statSync(file, { bigint: true });
+    assert.equal(after.mtimeNs, before.mtimeNs);
+    assert.equal(after.ctimeNs, before.ctimeNs);
+    assert.equal(cache.get('custom-demo').profile, '/workspace/demo-profile');
+    assert.equal(cache.projectLink('custom-demo', '/workspace/demo-project'),
+      'ai-task-board://custom-demo/new?path=%2Fworkspace%2Fdemo-project');
+    assert.throws(() => cache.update([...values, ...values]), /UNIQUE/);
+    assert.equal(cache.get('custom-demo').name, 'Synthetic profile');
+    assert.deepEqual(readdirSync(root), ['host.sqlite']);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+  } finally { cache.close(); }
+  for (const port of ['4177/path', '4177@remote', 0, 65536, 'bad']) {
+    assert.throws(() => connectorHttpClient(port), /Invalid board connector port/);
+  }
 });

@@ -28,7 +28,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-database=$(node --input-type=module -e "import { resolve } from 'node:path'; import { databasePath } from './src/storage/database.mjs'; console.log(databasePath(resolve(process.env.AI_BOARD_STATE || '.board/board.sqlite')));")
+database=$(node --input-type=module -e "import { resolve } from 'node:path'; import { databasePath } from './src/storage/database.mjs'; console.log(resolve(databasePath(resolve(process.env.AI_BOARD_STATE || '.board/board.sqlite')), '..', 'connector', 'host.sqlite'));")
 plutil -insert BoardDatabasePath -string "$database" "$contents/Info.plist"
 mkdir -p "$HOME/Applications"
 ditto "$build/AI Task Board Links.app" "$app"

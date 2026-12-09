@@ -25,7 +25,7 @@ import { databasePath } from './src/storage/database.mjs';
 const [agent, node, codex, project, path] = process.argv.slice(2);
 const string = value => '<string>' + value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') + '</string>';
 const state = databasePath(process.env.AI_BOARD_STATE ? resolve(process.env.AI_BOARD_STATE) : join(project, '.board/board.sqlite'));
-const values = [node, project + '/src/connector/host.mjs', join(dirname(state), 'connector'), state];
+const values = [node, project + '/src/connector/host.mjs', join(dirname(state), 'connector'), process.env.AI_BOARD_PORT || '4177'];
 writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
