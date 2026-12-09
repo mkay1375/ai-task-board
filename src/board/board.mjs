@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { autoResolveDelayMs, reconcileAutoResolve, reconcileClosedPull } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
 import { mainProjectFolder } from '../integrations/project-folder.mjs';
-import { isDone, taskStatus } from '../../public/board-model.js';
+import { isDone, taskStatus, taskAutoResolveEnabled } from '../../public/board-model.js';
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
@@ -420,7 +420,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
         await rename(tmp, settingsFile);
         autoResolve = next;
         for (const [id, task] of current) {
-          if (task.autoResolve?.state === 'pending' && (!next.enabled ||
+          if (task.autoResolve?.state === 'pending' && (!taskAutoResolveEnabled(task, next) ||
               (!next.resolvePulls && ['merged', 'closed'].includes(task.pullState)) ||
               (['merge', 'close'].includes(task.autoResolve.reason) ? !next.resolvePulls : (!Number.isSafeInteger(task.userMessageCount) || task.userMessageCount > next.maxUserMessages)))) {
             current.set(id, { ...task, reopened: ['merge', 'close'].includes(task.autoResolve.reason) || task.reopened, autoResolve: { ...task.autoResolve, state: 'cancelled' } });
@@ -440,6 +440,8 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
           ...task, resolvePulls: autoResolve.resolvePulls, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,
+          autoResolveOverride: typeof task.autoResolveOverride === 'boolean' ? task.autoResolveOverride : null,
+          autoResolveEnabled: taskAutoResolveEnabled(task, autoResolve),
           titlePending: !task.customTitle && Boolean(task.titlePending),
           repositoryUrl: repo ? `https://${repo.host}/${repo.owner}/${repo.name}` : null,
           pull: pull ? { url: pullUrl(pull), number: pull.number, repository: `${pull.owner}/${pull.name}` } : null,
@@ -496,6 +498,19 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           autoResolve: ['pending', 'resolved'].includes(task.autoResolve?.state)
             ? { ...task.autoResolve, state: 'cancelled' } : task.autoResolve,
           revision: (task.revision || 0) + 1 });
+      });
+      return true;
+    },
+    async setTaskAutoResolve(id, enabled) {
+      if ((enabled !== null && typeof enabled !== 'boolean') || !instances.get(tasks.get(id)?.instanceId)?.enabled) return false;
+      await commit(current => {
+        const task = current.get(id);
+        const next = { ...task, autoResolveOverride: enabled, revision: (task.revision || 0) + 1 };
+        if (!taskAutoResolveEnabled(next, autoResolve) && task.autoResolve?.state === 'pending') {
+          next.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+          if (['merge', 'close'].includes(task.autoResolve.reason)) next.reopened = true;
+        }
+        current.set(id, next);
       });
       return true;
     },

@@ -72,6 +72,27 @@ Open a task’s details and choose **Rename task** to change its title. Saved an
 
 ## Automatic resolution
 
+Each open task has a **Clock check** icon in its header. Accent color means
+auto-resolve is On; gray means Off. Click it or focus it and press Space or Enter
+to set a task-specific override. Hover for its current state and whether it
+follows Settings. **More → Use Settings** restores the current board default.
+Overrides persist across syncs, browser reloads, and server restarts. Turning a
+task Off immediately cancels its pending countdown. Turning it On uses the
+normal eligibility rules; it does not undo a cancelled countdown for the same
+answer. The countdown, short-task and message limits, and PR rule still come
+from Board settings. Changing the default updates tasks that follow Settings;
+explicit overrides keep their own On or Off choice.
+
+Cards omit creation dates and keep the footer for activity and Resolve. Open
+**More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
+and Move to On Hold/Open. The icon is also available in List and task details.
+Restart the board and reload the page after updating; no connector restart or
+installer rerun is needed.
+
+![Clock check task controls with synthetic data](images/task-auto-resolve-light.jpg)
+
+[View the dark appearance](images/task-auto-resolve-dark.jpg).
+
 ![PR auto-resolve option disabled in Board settings](images/pr-auto-resolve-light.png)
 
 [View the PR auto-resolve option in dark appearance](images/pr-auto-resolve-dark.png). Restart the board and reload the page after updating; this setting needs no connector restart or reinstall.
@@ -97,11 +118,11 @@ connector restart or installer rerun is needed.
 Screenshots with synthetic tasks: [light appearance](images/title-shimmer-light.jpg)
 and [dark appearance](images/title-shimmer-dark.jpg).
 
-Use the small pencil beside a task title to rename it in place. The tick saves
+Choose **More → Rename task** on a card to rename it in place. The tick saves
 and the cross cancels; Enter saves a title and Escape cancels an edit.
-Click the note icon beside the rename pencil, or click an existing note, to edit
-board context. Cards without notes use no extra row; the icon is highlighted when
-a note is saved. In task details, **Add note** remains beneath the title.
+Choose **More → Add note / Edit note**, or click an existing note, to edit
+board context. Cards without notes use no extra row. In task details,
+**Add note** remains beneath the title.
 Use the tick or Ctrl/Cmd+Enter to save a note and the cross or Escape to cancel.
 Clear its text and save to remove it. Longer notes have a three-line preview with
 **Show more**.

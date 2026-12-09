@@ -939,4 +939,25 @@ body { min-width:280px; }
 .card-drag-handle:focus-visible{outline:none}
 .grip-icon{display:block;width:12px;height:14px;fill:currentColor;flex-shrink:0}
 
+/* Per-task auto-resolution uses the existing metadata row. */
+.task-auto-control{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;color:var(--muted)}
+.task-auto-icon{display:inline-grid;place-items:center;flex-shrink:0;width:28px;height:28px;padding:0;border-radius:5px;background:transparent;color:var(--muted)}
+.task-auto-icon .icon{width:18px;height:18px;stroke-width:1.6}
+.task-auto-icon.is-active{color:var(--accent)}
+.task-auto-icon.is-active .icon{stroke-width:1.9}
+.task-auto-icon:hover{background:var(--hover)}
+.task-auto-icon.is-active:hover{background:var(--tint)}
+.task-auto-caption{font-size:12px;color:var(--ink)}
+.task-auto-reset{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:24px;min-height:28px;padding:0 3px;color:var(--accent);font-size:11px}
+.task-auto-reset .icon{width:12px;height:12px}
+.detail-state:has(.task-auto-control){flex-wrap:wrap}
+.detail-state .task-auto-control{margin-inline-start:auto}
+.card-title-row>.card-more-trigger{color:var(--muted)}
+.card-more-menu{position:fixed;inset:auto;margin:0;padding:5px;width:210px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.card-more-menu .card-more-action{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;height:auto;min-height:34px;padding:8px 10px;border-radius:4px;color:var(--ink);font-size:12px;text-align:left;white-space:normal}
+.card-more-action>.icon{width:14px;height:14px;color:var(--muted)}
+.card-more-menu .card-more-action:hover,.card-more-menu .card-more-action:focus-visible{background:var(--hover)}
+.card-more-menu .card-more-action:focus-visible{outline-offset:-2px}
+@media(max-width:760px){.task-auto-icon{width:32px;height:32px}}
+
 @media(max-width:760px){.card-drag-handle{flex-basis:30px;width:30px;height:28px}}

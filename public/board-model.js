@@ -8,6 +8,7 @@ export function projectName(value = '') {
 }
 
 export const isDone = task => Boolean(task.manualDone || task.autoResolve?.state === 'resolved' || (task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened && task.autoResolve?.state !== 'pending'));
+export const taskAutoResolveEnabled = (task, settings) => typeof task.autoResolveOverride === 'boolean' ? task.autoResolveOverride : Boolean(settings?.enabled);
 export const projectKey = task => task.repository || task.projectFolder || task.cwd || task.project || 'Codex';
 export const projectLabel = task => projectName(task.project || (task.projectFolder || task.cwd || '').split('/').filter(Boolean).at(-1) || 'Codex');
 

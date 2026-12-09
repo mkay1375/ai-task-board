@@ -17,9 +17,10 @@ function fixture(t, kind = 'chat', note = '', overrides = {}) {
     closest() { return null; },
   });
   const noteAction = element();
+  const moreAction = overrides.more ? element() : null;
   const preview = element();
   const host = { dataset: { highlightKey: `${kind}:sample-task` }, querySelector: selector =>
-    selector.includes('[data-note]') ? noteAction : preview };
+    selector === '.card-more-trigger' ? moreAction : selector.includes('[data-note]') ? noteAction : preview };
   document.createElement = element;
   document.querySelectorAll = () => [host];
   for (const [key, value] of Object.entries({ document, getComputedStyle: () => ({}) })) {
@@ -38,7 +39,7 @@ function fixture(t, kind = 'chat', note = '', overrides = {}) {
   editTaskField(options);
   const form = preview.replacement;
   const [input, actions] = form.children;
-  return { document, requests, form, input, actions: actions.children, noteAction, reopen: (trigger = noteAction) => editTaskField({ ...options, trigger, target: null }), refreshed: () => refreshed };
+  return { document, requests, form, input, actions: actions.children, noteAction, moreAction, reopen: (trigger = noteAction) => editTaskField({ ...options, trigger, target: null }), refreshed: () => refreshed };
 }
 
 test('cancelling an empty note keeps the compact controls and returns focus to the visible note action', t => {
@@ -52,6 +53,13 @@ test('cancelling an empty note keeps the compact controls and returns focus to t
   assert.equal(f.refreshed(), true);
   assert.equal(f.document.activeElement, f.noteAction);
   assert.deepEqual(f.requests, []);
+});
+
+test('cancelling a note opened from More returns focus to the visible menu trigger', t => {
+  const f = fixture(t, 'chat', '', { more: true });
+  f.actions[1].handlers.click();
+  assert.equal(isTaskEditing(), false);
+  assert.equal(f.document.activeElement, f.moreAction);
 });
 
 for (const kind of ['chat', 'todo']) {

@@ -215,6 +215,28 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         assert.deepEqual((await saved.json()).autoResolve, settings);
         await next(board => board.autoResolve?.enabled === false && board.autoResolve.delaySeconds === 45);
         assert.deepEqual(JSON.parse(readFileSync(join(stateDir, 'settings.json'), 'utf8')).autoResolve, settings);
+        const taskId = (await (await fetch(`http://127.0.0.1:${port}/api/board`)).json()).tasks[0].id;
+        const preferenceUrl = `http://127.0.0.1:${port}/api/tasks/${taskId}/auto-resolve`;
+        const preferenceRequest = enabled => ({ method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` },
+          body: JSON.stringify({ enabled }) });
+        const foreignPreference = preferenceRequest(true);
+        delete foreignPreference.headers.Origin;
+        assert.equal((await fetch(preferenceUrl, foreignPreference)).status, 403);
+        for (const value of [undefined, 'true', 1, {}]) {
+          assert.equal((await fetch(preferenceUrl, preferenceRequest(value))).status, 400);
+        }
+        const override = await fetch(preferenceUrl, preferenceRequest(true));
+        assert.equal(override.status, 200);
+        assert.equal((await override.json()).tasks[0].autoResolveEnabled, true);
+        await next(board => board.tasks[0]?.autoResolveOverride === true);
+        assert.equal(JSON.parse(readFileSync(join(stateDir, 'tasks.json'), 'utf8'))[0].autoResolveOverride, true);
+        const inherited = await fetch(preferenceUrl, preferenceRequest(null));
+        assert.equal(inherited.status, 200);
+        const inheritedTask = (await inherited.json()).tasks[0];
+        assert.equal(inheritedTask.autoResolveOverride, null);
+        assert.equal(inheritedTask.autoResolveEnabled, false);
+        assert.equal((await fetch(`http://127.0.0.1:${port}/api/tasks/not-found/auto-resolve`, preferenceRequest(false))).status, 404);
         // A reconnect starts with the latest snapshot rather than replaying stale data.
         await reader.cancel();
         const reconnected = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: AbortSignal.timeout(3000) });

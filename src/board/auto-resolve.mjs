@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { taskAutoResolveEnabled } from '../../public/board-model.js';
 
 export const autoResolveDelayMs = 30000;
 
 // Called only after a successful local lifecycle read. Never infer duration from
 // chat creation/update times: resumed chats can contain many separate requests.
 export function reconcileAutoResolve(task, previous, now = Date.now(), settings = { enabled: true, delaySeconds: autoResolveDelayMs / 1000 }) {
+  settings = { ...settings, enabled: taskAutoResolveEnabled(task, settings) };
   if ((task.autoResolve?.reason === 'merge' && task.pullState === 'merged') ||
       (task.autoResolve?.reason === 'close' && (task.pullState === 'closed' || task.autoResolve.state === 'cancelled'))) {
     if (task.autoResolve.state === 'pending' && (!settings.enabled || settings.resolvePulls === false ||
@@ -58,6 +60,7 @@ export function reconcileAutoResolve(task, previous, now = Date.now(), settings 
 
 // A newly confirmed PR closure gets its own countdown, even without turn timing.
 export function reconcileClosedPull(task, previous, now, settings) {
+  settings = { ...settings, enabled: taskAutoResolveEnabled(task, settings) };
   if (task.pullState === 'open' && task.autoResolve?.reason === 'close' &&
       ['pending', 'resolved'].includes(task.autoResolve.state)) {
     task.autoResolve = { ...task.autoResolve, state: 'cancelled' };

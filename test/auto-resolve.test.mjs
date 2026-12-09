@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createBoard } from '../src/board/board.mjs';
-import { reconcileClosedPull } from '../src/board/auto-resolve.mjs';
+import { reconcileAutoResolve, reconcileClosedPull } from '../src/board/auto-resolve.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 async function fixture(t) {
@@ -36,6 +36,101 @@ async function fixture(t) {
     },
     activity: value => { activity = value; },
   };
+}
+
+test('per-task overrides persist, follow Settings by default, and reset to the current default', async t => {
+  const f = await fixture(t);
+  f.activity({ status: 'Codex running' });
+  await f.board.refreshLocal();
+  assert.equal(f.task().autoResolveOverride, null);
+  assert.equal(f.task().autoResolveEnabled, true);
+  await f.board.setTaskAutoResolve('test-chat', false);
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 30 });
+  await f.board.setTaskAutoResolve('test-chat', true);
+  const restored = await f.create();
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolveOverride, true);
+  assert.equal(f.task(restored).autoResolveEnabled, true);
+  f.answer();
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'pending', 'An On override works when the default is Off');
+  await restored.setTaskAutoResolve('test-chat', null);
+  assert.equal(f.task(restored).autoResolveOverride, null);
+  assert.equal(f.task(restored).autoResolveEnabled, false);
+  assert.equal(f.task(restored).autoResolve.state, 'cancelled');
+  await restored.saveAutoResolve({ enabled: true, delaySeconds: 30 });
+  assert.equal(f.task(restored).autoResolveEnabled, true);
+});
+
+test('a task override cancels countdowns immediately and survives an in-flight read and restart', async t => {
+  const f = await fixture(t);
+  f.answer();
+  await f.board.refreshLocal();
+  const release = Promise.withResolvers();
+  f.hold(release);
+  const sync = f.board.refreshLocal();
+  await f.board.setTaskAutoResolve('test-chat', false);
+  assert.equal(f.task().autoResolve.state, 'cancelled');
+  release.resolve();
+  await sync;
+  f.hold(null);
+  const restored = await f.create();
+  f.advance(31000);
+  f.answer(40000, 'next-answer');
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolveEnabled, false);
+  assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  assert.notEqual(f.task(restored).autoResolve.state, 'pending');
+  await restored.setTaskAutoResolve('test-chat', true);
+  await restored.refreshLocal();
+  assert.equal(f.task(restored).autoResolve.state, 'pending');
+});
+
+test('changing the default preserves an On override and all other eligibility limits', async t => {
+  const f = await fixture(t);
+  f.answer();
+  await f.board.refreshLocal();
+  await f.board.setTaskAutoResolve('test-chat', true);
+  await f.board.saveAutoResolve({ enabled: false, delaySeconds: 30 });
+  assert.equal(f.task().autoResolve.state, 'pending');
+  f.advance(30000);
+  await f.board.refreshLocal();
+  assert.equal(f.task().autoResolve.state, 'resolved');
+  const task = { autoResolveOverride: true, codexStatus: 'Last turn completed', userMessageCount: 4,
+    turn: { id: 'too-many-messages', startedAt: Date.now() - 1000, completedAt: Date.now() } };
+  reconcileAutoResolve(task, undefined, Date.now(), { enabled: false, delaySeconds: 30, maxUserMessages: 3 });
+  assert.equal(task.autoResolve.state, 'skipped');
+});
+
+test('invalid overrides and missing tasks leave stored task preferences unchanged', async t => {
+  const f = await fixture(t);
+  f.activity({ status: 'Codex running' });
+  await f.board.refreshLocal();
+  for (const value of [undefined, 'true', 1, {}, []]) assert.equal(await f.board.setTaskAutoResolve('test-chat', value), false);
+  assert.equal(await f.board.setTaskAutoResolve('missing', true), false);
+  assert.equal(f.task().autoResolveOverride, null);
+});
+
+for (const pullState of ['closed', 'merged']) {
+  test(`per-task overrides govern ${pullState} PR countdowns and preserve the PR rule`, async t => {
+    const f = await fixture(t);
+    const settings = { enabled: true, delaySeconds: 30, resolvePulls: true };
+    const off = { pullState, autoResolveOverride: false };
+    reconcileClosedPull(off, { pullState: 'open' }, Date.now(), settings);
+    assert.equal(off.reopened, true);
+    assert.equal(off.autoResolve, undefined);
+    const on = { pullState, autoResolveOverride: true };
+    reconcileClosedPull(on, { pullState: 'open' }, Date.now(), { ...settings, enabled: false });
+    assert.equal(on.autoResolve.state, 'pending');
+    const excluded = { pullState, autoResolveOverride: true };
+    reconcileClosedPull(excluded, { pullState: 'open' }, Date.now(), { ...settings, resolvePulls: false });
+    assert.equal(excluded.autoResolve, undefined);
+    await writeFile(f.file, JSON.stringify([{ ...on, id: 'test-chat', threadId: 'chat', instanceId: 'test', updatedAt: Date.now() / 1000 }]));
+    const restored = await f.create();
+    await restored.setTaskAutoResolve('test-chat', false);
+    assert.equal(f.task(restored).autoResolve.state, 'cancelled');
+    assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
+  });
 }
 
 test('short completed turns resolve after a full 30 seconds, persist, and reopen without rearming', async t => {

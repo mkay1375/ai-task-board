@@ -72,6 +72,8 @@ const files = {
   '/board.js': ['board.js', 'text/javascript'],
   '/card-click.js': ['card-click.js', 'text/javascript'],
   '/card-drag.js': ['card-drag.js', 'text/javascript'],
+  '/card-more-actions.js': ['card-more-actions.js', 'text/javascript'],
+  '/task-auto-resolve.js': ['task-auto-resolve.js', 'text/javascript'],
   '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
   '/board-model.js': ['board-model.js', 'text/javascript'],
   '/pull-suggestions.js': ['pull-suggestions.js', 'text/javascript'],
@@ -256,6 +258,13 @@ const server = createServer(async (req, res) => {
     if (todo) {
       const action = todo[2] === 'send' ? todos.send : todos.remove;
       if (!await action(todo[1])) return json(res, 409, { error: 'This action is unavailable. Check the Todo status and Codex settings.' });
+      return json(res, 200, snapshot());
+    }
+    const autoResolvePreference = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/auto-resolve$/);
+    if (autoResolvePreference) {
+      const { enabled } = await readJson(req, 128) || {};
+      if (enabled !== null && typeof enabled !== 'boolean') return json(res, 400, { error: 'Choose On, Off, or null to follow Settings.' });
+      if (!await board.setTaskAutoResolve(autoResolvePreference[1], enabled)) return json(res, 404, { error: 'Chat was not found.' });
       return json(res, 200, snapshot());
     }
     const cancellation = method === 'POST' && path?.match(/^\/api\/tasks\/([\w-]+)\/cancel-auto-resolve$/);

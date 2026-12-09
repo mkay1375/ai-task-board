@@ -20,6 +20,8 @@ import { setupSettingsSections } from './settings-sections.js';
 import { setupDialogDismiss } from './dialog-dismiss.js';
 import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
+import { createTaskAutoResolveControl } from './task-auto-resolve.js';
+import { setupCardMoreActions } from './card-more-actions.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,6 +40,7 @@ const { markdown, renderTitle, renderNote } = createTaskMarkdown(markdownIt);
 let board;
 let serverOffset = 0;
 const pendingAutoCancel = new Set();
+const pendingAutoPreferences = new Set();
 const taskHighlights = new Map();
 const highlightDuration = 1800;
 let selectedProject = '';
@@ -246,6 +249,27 @@ function terminalButton(entry, detail = false) {
   });
   return button;
 }
+function taskAutoControl(task, location = 'card') {
+  return createTaskAutoResolveControl(task, board.autoResolve, {
+    location, busy: pendingAutoPreferences.has(task.id),
+    onChange: enabled => void setTaskAutoResolve(task, enabled, location),
+  });
+}
+async function setTaskAutoResolve(task, enabled, location) {
+  if (pendingAutoPreferences.has(task.id)) return;
+  pendingAutoPreferences.add(task.id);
+  renderTasks(true);
+  if (detailDialog.open) renderDetail();
+  try {
+    applyBoard(await request(`/api/tasks/${encodeURIComponent(task.id)}/auto-resolve`, post({ enabled })));
+  } catch (error) { toast(error.message); }
+  finally {
+    pendingAutoPreferences.delete(task.id);
+    renderTasks(true);
+    if (detailDialog.open) renderDetail();
+    document.querySelector(`[data-auto-task="${CSS.escape(task.id)}"][data-auto-location="${location}"]`)?.focus({ preventScroll: true });
+  }
+}
 function card(entry) {
   const { task, kind, status } = entry;
   const key = entryKey(entry);
@@ -255,7 +279,7 @@ function card(entry) {
   if (kind === 'todo' && task.threadId) item.dataset.motionAlias = `chat:${task.instanceId}-${task.threadId}`;
   const name = instanceName(task);
   const primary = taskClickActions(entry, cardClick.value).primary;
-  const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span>${timeMarkup(task)}</div>`, true);
+  const open = taskOpenControl(entry, primary, 'card-open', `<div class="card-context"><span class="instance"><span class="instance-letter">${html(name[0])}</span>${html(name)}</span></div>`, true);
   item.innerHTML = `<div class="card-title-row"><h3></h3></div><div class="card-footer">${statusMarkup(status, task)}</div>`;
   item.prepend(open);
   if (kind === 'chat') {
@@ -369,7 +393,10 @@ function card(entry) {
     }
   }
   if (actions.childElementCount) footer.append(actions);
-  if (kind === 'chat') item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
+  if (kind === 'chat') {
+    setupCardMoreActions(item, task, isDone(task) ? null : taskAutoControl(task));
+    item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
+  }
   return item;
 }
 function renderLane(lane, visible) {
@@ -511,7 +538,7 @@ function clearTaskFilters() {
 function renderTasks(force = false) {
   if (isTaskEditing() || cardDragging) return;
   const all = entries();
-  const key = JSON.stringify([all, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
+  const key = JSON.stringify([all, board?.autoResolve?.enabled, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
   if (!force && key === renderedKey) return;
   renderedKey = key;
   const nextMotionContext = JSON.stringify([filters(), view, mobileLane]);
@@ -584,6 +611,7 @@ function renderTasks(force = false) {
     const alternate = alternateTaskControl(entry);
     if (alternate) actions.append(alternate);
     actions.append(terminalButton(entry));
+    if (entry.kind === 'chat' && !isDone(entry.task)) actions.append(taskAutoControl(entry.task, 'list'));
   });
   applyTaskHighlights();
   updateCountdowns();
@@ -609,6 +637,7 @@ function applyTaskHighlights() {
   }
 }
 function applyBoard(data) {
+  const autoResolveDefaultChanged = board?.autoResolve?.enabled !== data.autoResolve?.enabled;
   const previousEntries = new Map(entries().map(entry => [entryKey(entry), entry]));
   for (const entry of boardEntries(data)) {
     const key = entryKey(entry);
@@ -651,7 +680,7 @@ function applyBoard(data) {
     const updated = entries().find(e => entryKey(e) === entryKey(selected))
       || (selected.kind === 'todo' && selected.task.threadId && entries().find(e => e.kind === 'chat' && e.task.id === `${selected.task.instanceId}-${selected.task.threadId}`));
     if (!updated) { detailDialog.close(); return; }
-    if (JSON.stringify(updated) !== JSON.stringify(selected)) { selected = updated; renderDetail(); }
+    if (autoResolveDefaultChanged || JSON.stringify(updated) !== JSON.stringify(selected)) { selected = updated; renderDetail(); }
   }
 }
 const load = () => feed.load();
@@ -733,7 +762,8 @@ async function moveTask(task, lane, focusRole) {
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
       const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
       const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
-      ((focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+      const more = focusRole === 'later' && [...$('board').querySelectorAll('.task-card')].find(card => card.dataset.highlightKey === `chat:${task.id}`)?.querySelector('.card-more-trigger');
+      (more || (focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
     }
   }
 }
@@ -813,6 +843,7 @@ function renderDetail() {
   const focusId = detailDialog.contains(document.activeElement) ? document.activeElement.id : '';
   $('detail-body').innerHTML = `<div class="drawer-meta"><span class="project-mark"></span>${html(projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span></div><div class="detail-title-row"><h2 id="detail-title" class="task-markdown">${renderTitle(task.title, { pending: task.titlePending })}</h2></div><div class="detail-state">${statusMarkup(status, task)}${timeMarkup(task)}</div>${attentionMarkup(task, kind, status)}${kind === 'chat' ? autoResolveMarkup(task) : ''}<div class="detail-tabs" role="tablist" aria-label="Task content"><button role="tab" id="prompt-tab" data-detail-tab="prompt" aria-selected="${detailTab === 'prompt'}" tabindex="${detailTab === 'prompt' ? 0 : -1}" aria-controls="detail-content">Details</button>${kind === 'chat' ? `<button role="tab" id="chat-tab" data-detail-tab="chat" aria-selected="${detailTab === 'chat'}" tabindex="${detailTab === 'chat' ? 0 : -1}" aria-controls="detail-content">Read chat</button>` : ''}</div><div id="detail-content" role="tabpanel" aria-labelledby="${detailTab}-tab"></div><section class="detail-section"><h3>Details</h3><div class="property"><span>Codex instance</span><strong>${html(instanceName(task))}</strong></div><div class="property"><span>Project</span><strong>${html(projectLabel(task))}</strong></div>${task.projectFolder || task.cwd ? `<div class="property"><span>Folder</span><strong>${html(task.projectFolder || task.cwd)}</strong></div>` : ''}${task.branch ? `<div class="property"><span>Branch</span><strong>${html(task.branch)}</strong></div>` : ''}${kind === 'chat' ? `<div class="property"><span>Pull request</span><button class="link-control" id="detail-link-pr">${icon(task.pull ? 'pr' : 'link')}${task.pull ? `#${html(task.pull.number)} · Change PR` : 'Link a pull request'}</button></div>${task.pull ? `<div class="property"><span>PR status</span><a href="${html(task.pull.url)}" target="_blank" rel="noopener noreferrer" class="link-control">${html(task.pullState || 'Checking…')}${icon('open')}</a></div>` : ''}` : ''}</section>`;
   $('detail-body').querySelector('.detail-title-row').after(noteControl(selected));
+  if (kind === 'chat' && !isDone(task)) $('detail-body').querySelector('.detail-state').append(taskAutoControl(task, 'detail'));
   if (kind === 'chat') appendPullSuggestions($('detail-body'), task, (suggestion, trigger) => openEditor(task, trigger, suggestion.url));
   const actions = $('detail-actions');
   $('detail-body').querySelector('.drawer-meta').innerHTML = `<span class="project-mark"></span>${projectLinksMarkup([selected], projectLabel(task))}${icon('chevron')}<span>${laneNames[lane]}</span>`;
@@ -1063,7 +1094,6 @@ $('settings').addEventListener('click', () => {
   $('auto-resolve-delay').value = board.autoResolve.delaySeconds;
   $('short-task-seconds').value = board.autoResolve.shortTaskSeconds;
   $('max-user-messages').value = board.autoResolve.maxUserMessages;
-  $('auto-resolve-delay').disabled = !board.autoResolve.enabled;
   $('instances').replaceChildren(...board.instances.map(instanceRow));
   $('settings-form').elements.cardClick.value = cardClick.value;
   theme.reset();
@@ -1079,7 +1109,6 @@ $('add-instance').addEventListener('click', () => {
   row.querySelector('input').focus();
 });
 $('auto-resolve-enabled').addEventListener('change', () => {
-  $('auto-resolve-delay').disabled = !$('auto-resolve-enabled').checked;
   updateSettingsSummaries();
 });
 $('close-settings').addEventListener('click', () => { if (!settingsSaving) settings.close(); });
