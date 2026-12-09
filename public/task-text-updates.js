@@ -1,6 +1,43 @@
 const fields = ['.card-title-row h3', '.task-note'];
 const duration = 320;
 
+// Remove obsolete siblings before inserting fresh controls so retained indicators
+// and their ancestors never leave the document (which restarts CSS animations).
+function replaceChildrenKeeping(parent, candidates, retained) {
+  const next = candidates.map(node => retained.get(node) || node);
+  const keep = new Set(next);
+  for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove();
+  next.forEach((node, index) => {
+    if (parent.childNodes[index] !== node) parent.insertBefore(node, parent.childNodes[index] || null);
+  });
+}
+
+function replaceTaskCardContent(card, candidate) {
+  const retained = new Map();
+  const footer = card.querySelector('.card-footer');
+  const nextFooter = candidate.querySelector('.card-footer');
+  if (footer && nextFooter) {
+    const status = footer.querySelector('.status.progress');
+    const nextStatus = nextFooter.querySelector('.status.progress');
+    const timer = status?.querySelector('[data-running-start]');
+    const nextTimer = nextStatus?.querySelector('[data-running-start]');
+    const sameStatus = status && nextStatus && status.title === nextStatus.title
+      && timer?.dataset.runningStart === nextTimer?.dataset.runningStart;
+    if (sameStatus && timer) timer.textContent = nextTimer.textContent;
+    replaceChildrenKeeping(footer, [...nextFooter.childNodes], sameStatus ? new Map([[nextStatus, status]]) : new Map());
+    retained.set(nextFooter, footer);
+  }
+  const runtime = card.querySelector('.task-runtime');
+  const nextRuntime = candidate.querySelector('.task-runtime');
+  if (runtime && nextRuntime && runtime.dataset.runtimeStart === nextRuntime.dataset.runtimeStart) {
+    runtime.dataset.runtimePhase = nextRuntime.dataset.runtimePhase;
+    runtime.style.setProperty('--runtime-progress', nextRuntime.style.getPropertyValue('--runtime-progress'));
+    retained.set(nextRuntime, runtime);
+  }
+  if (retained.size) replaceChildrenKeeping(card, [...candidate.childNodes], retained);
+  else card.replaceChildren(...candidate.childNodes);
+}
+
 // Decorative copies live outside cards so they never affect reconciliation,
 // event handlers, focus, or the accessible name of the updated controls.
 export function createTaskTextUpdates({ document = globalThis.document, reducedMotion } = {}) {
@@ -45,7 +82,7 @@ export function createTaskTextUpdates({ document = globalThis.document, reducedM
       return [{ selector, rect, ghost }];
     }) : [];
     clear(card);
-    card.replaceChildren(...candidate.childNodes);
+    replaceTaskCardContent(card, candidate);
     if (!previous.length) return;
     const state = { animations: [], ghosts: [], timer: undefined };
     active.set(card, state);
