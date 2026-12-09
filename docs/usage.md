@@ -30,6 +30,12 @@ The board automatically links explicit PR attachments, confirmed PR creation res
 
 ## Lanes and manual completion
 
+When you mark a task resolved, its card shows **Resolving…**, a spinner, and a moving activity line while the save finishes. Every action on that task pauses, including opening its chat, editing, links, Terminal, auto-resolve, and dragging; the cursor stays normal. Other tasks remain usable. The same lock follows the task into List or an open task drawer, and also applies to moving tasks between lanes or resolving a column. After six seconds, the card shows **Still resolving…** with a reassurance message. There is no minimum wait: controls return as soon as the operation finishes. Failed saves leave the task available with **Try again**. Reduced-motion preferences replace the animation with a static indicator. Reload the page after updating; no connector restart or reinstall is needed.
+
+![Resolving a task with its card actions disabled, using synthetic data](images/task-resolving-light.jpg)
+
+[View the resolving state in dark appearance](images/task-resolving-dark.jpg).
+
 **On Hold** holds open tasks you want to revisit and stays visible even when empty. Collapse it into a rail when you want more room for other columns. Choose **Move to On Hold** on a card or in its details, and **Move to Open** when ready to continue. This choice survives syncs and restarts, stops auto-resolution, and keeps deferred tasks visible across days.
 
 Click a column header to collapse it into a narrow vertical rail. Its name, task count, and attention count stay visible while the other columns share the freed width. Click the rail to reopen it. **Focus Open** collapses the other columns; **Expand all** restores them. Column layout is saved on the board server and shared across browsers and devices, including other open boards. The latest saved change wins. On the first visit after upgrading, the first browser seeds the shared layout from its existing preference; otherwise On Hold and Resolved start collapsed. On smaller screens, scroll the columns horizontally.
@@ -94,6 +100,8 @@ explicit overrides keep their own On or Off choice.
 Cards omit creation dates and keep the footer for activity and Resolve. Open
 **More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
 and Move to On Hold/Open. The Clock check icon is also available in List and task details.
+The More menu stays open through background updates and keeps the selected
+action focused. Choosing an action, clicking outside, or pressing Escape closes it.
 See [Setup](setup.md#sqlite-persistence-upgrade) for this update’s restart and installer requirements.
 
 ![Clock check task controls with synthetic data](images/task-auto-resolve-light.jpg)

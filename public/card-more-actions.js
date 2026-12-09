@@ -1,3 +1,22 @@
+const menuControls = new WeakMap();
+
+// Rendering can replace or move a card while its popover is in the top layer.
+// Reopen that task's current menu with the same action focused after the redraw.
+export function preserveCardMoreActions(root = document) {
+  const menu = root.querySelector('.card-more-menu:popover-open');
+  const focusedAction = menu?.contains(root.activeElement) ? root.activeElement.dataset.moreAction : null;
+  return () => {
+    if (!menu) return;
+    const replacement = root.getElementById(menu.id);
+    const controls = replacement && menuControls.get(replacement);
+    if (!controls || !controls.trigger.getClientRects().length) {
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      return;
+    }
+    if (replacement !== menu || !menu.matches(':popover-open')) controls.show(false, focusedAction);
+  };
+}
+
 export function setupCardMoreActions(item, task, autoControl) {
   const titleRow = item.querySelector('.card-title-row');
   const actions = item.querySelector('.card-actions');
@@ -26,6 +45,9 @@ export function setupCardMoreActions(item, task, autoControl) {
     action.dataset.taskFocusKey = item.dataset.highlightKey;
     action.dataset.taskFocusRole = 'more';
     action.dataset.taskFocusAction = 'more';
+    action.dataset.moreAction = action.dataset.rename ? 'rename' : action.dataset.note ? 'note'
+      : action.hasAttribute('data-later') ? 'later' : action.hasAttribute('data-auto-reset') ? 'reset'
+      : (action.getAttribute('aria-label') || 'Task action').split(':')[0];
     menu.append(action);
   }
   actions.querySelectorAll('.card-action-separator').forEach(separator => separator.remove());
@@ -45,22 +67,24 @@ export function setupCardMoreActions(item, task, autoControl) {
   titleRow.append(trigger, menu);
   const close = () => { if (menu.matches(':popover-open')) menu.hidePopover(); };
   const items = () => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
-  const show = (last = false) => {
+  const show = (last = false, focusedAction) => {
     menu.showPopover();
     const anchor = trigger.getBoundingClientRect();
     const bounds = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(12, Math.min(anchor.right - bounds.width, innerWidth - bounds.width - 12))}px`;
     menu.style.top = `${anchor.bottom + bounds.height + 6 <= innerHeight - 12 ? anchor.bottom + 6 : Math.max(12, anchor.top - bounds.height - 6)}px`;
     const options = items();
-    options[last ? options.length - 1 : 0]?.focus();
+    (options.find(action => action.dataset.moreAction === focusedAction) || options[last ? options.length - 1 : 0])?.focus();
   };
+  menuControls.set(menu, { trigger, show });
   trigger.addEventListener('click', () => menu.matches(':popover-open') ? close() : show());
   trigger.addEventListener('keydown', event => {
     if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
     event.preventDefault(); show(event.key === 'ArrowUp');
   });
   menu.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
-  menu.addEventListener('click', event => { if (event.target.closest('button, a')) close(); });
+  // Close before an action can synchronously render its pending state.
+  menu.addEventListener('click', event => { if (event.target.closest('button, a')) close(); }, true);
   menu.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); trigger.focus(); return; }
     const options = items();
