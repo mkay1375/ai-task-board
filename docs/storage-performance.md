@@ -8,11 +8,11 @@ Each value is the median across five independent process runs of that run’s p5
 
 | Tasks | JSON p50 (ms) | SQLite p50 (ms) | p50 speedup | JSON p95 (ms) | SQLite p95 (ms) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 1.894 | 0.889 | 2.13× | 4.646 | 2.727 |
-| 1,000 | 3.419 | 0.944 | 3.62× | 7.099 | 2.277 |
-| 10,000 | 19.400 | 4.984 | 3.89× | 30.233 | 11.969 |
+| 100 | 1.031 | 0.668 | 1.54× | 1.770 | 2.366 |
+| 1,000 | 2.001 | 1.163 | 1.72× | 3.755 | 2.885 |
+| 10,000 | 15.819 | 4.566 | 3.47× | 29.751 | 9.381 |
 
-The measured improvement grows with task count because saves update changed rows instead of serializing and rewriting the entire task collection. The migration also skips status serialization for unchanged task objects. Both implementations still copy and inspect in-memory task maps, so SQLite does not make the entire operation constant-time. SQLite’s acknowledged transaction also provides stronger durability than the old asynchronous write-and-rename path, which did not explicitly fsync.
+Changed-row writes improve median save latency in these runs, especially at 10,000 tasks. Small-board p95 latency was higher for SQLite in this run, so the improvement is not uniform across percentiles. The migration also skips status serialization for unchanged task objects. Both implementations still copy and inspect in-memory task maps, so SQLite does not make the entire operation constant-time. SQLite’s acknowledged transaction also provides stronger durability than the old asynchronous write-and-rename path, which did not explicitly fsync.
 
 ## Opening and disk usage
 
@@ -20,25 +20,37 @@ First open includes legacy JSON conversion for SQLite. Reopen creates a new boar
 
 | Tasks | JSON first open (ms) | SQLite first open including migration (ms) | JSON reopen (ms) | SQLite reopen (ms) | JSON active file (KiB) | SQLite active DB (KiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 2.909 | 6.957 | 1.517 | 1.573 | 26.7 | 100.0 |
-| 1,000 | 9.321 | 26.031 | 6.141 | 4.084 | 255.2 | 448.0 |
-| 10,000 | 38.513 | 338.218 | 33.361 | 30.039 | 2566.8 | 3836.0 |
+| 100 | 2.321 | 6.205 | 0.787 | 0.806 | 26.7 | 96.0 |
+| 1,000 | 5.625 | 24.362 | 3.677 | 2.420 | 255.2 | 444.0 |
+| 10,000 | 38.184 | 418.979 | 39.052 | 21.195 | 2566.8 | 3832.0 |
 
-SQLite takes more space for tables and indexes. Legacy JSON backups are retained in addition to the database: at 10,000 tasks the benchmark retained 2,626,671 bytes of legacy JSON alongside a 3,928,064-byte database. Migration is a one-time cost. At this scale store reopen was similar; these results do not establish a general startup improvement.
+SQLite takes more space for tables and indexes. Legacy JSON backups are retained in addition to the database: at 10,000 tasks the benchmark retained 2,626,671 bytes of legacy JSON alongside a 3,923,968-byte database. Migration is a one-time cost. Warm reopen was faster at 10,000 tasks in these runs, but this does not establish an end-to-end startup improvement.
 
 ## Run-to-run variation
 
 These are the individual run p50 values in milliseconds, in round order. The variation is why the report uses five runs rather than a single timing.
 
-| Tasks | JSON p50 by round | SQLite p50 by round |
-| ---: | --- | --- |
-| 100 | 3.278, 1.585, 2.186, 1.894, 1.542 | 1.303, 0.965, 0.889, 0.850, 0.821 |
-| 1,000 | 2.604, 3.923, 3.176, 3.419, 3.448 | 1.016, 0.942, 0.944, 0.848, 1.211 |
-| 10,000 | 19.400, 19.378, 25.863, 26.487, 19.044 | 4.984, 5.948, 3.981, 4.538, 8.673 |
+| Tasks | JSON p50 (ms) | SQLite p50 (ms) | p50 speedup | JSON p95 (ms) | SQLite p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 1.031 | 0.668 | 1.54× | 1.770 | 2.366 |
+| 1,000 | 2.001 | 1.163 | 1.72× | 3.755 | 2.885 |
+| 10,000 | 15.819 | 4.566 | 3.47× | 29.751 | 9.381 |
+
+## Snapshot reads
+
+After reopening, each process measures 20 calls to `board.snapshot()` with every synthetic task visible. These figures are medians of each run’s p50/p95. They exclude HTTP, JSON response encoding, Todo note merging, and browser rendering.
+
+| Tasks | JSON p50 (ms) | SQLite p50 (ms) | JSON p95 (ms) | SQLite p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.121 | 0.291 | 0.272 | 0.539 |
+| 1,000 | 1.037 | 1.545 | 1.758 | 2.046 |
+| 10,000 | 9.022 | 13.606 | 13.020 | 21.848 |
+
+Snapshot generation was slower with SQLite in this all-visible fixture: at 10,000 tasks, 9.02 ms became 13.61 ms. The new path performs an indexed SQL visibility query before mapping cached task objects, adding read overhead. The save improvement therefore does not mean every board operation is faster. Server snapshots join Todo notes in one pass over already-loaded Todos, avoiding an additional SQL query per task.
 
 ## Scope and reproducibility
 
-This measures the real board save API, including map copying, status reconciliation, and persistence. It excludes HTTP, SSE serialization, browser rendering, Codex scans, GitHub calls, and connector dispatch latency. It does not imply that page loads or remote sync are faster by the same ratio. Actual server restart and connector behavior are validated separately by integration tests.
+Save timings measure the real board save API, including map copying, status reconciliation, and persistence. Snapshot timings measure the board’s snapshot method separately. It excludes HTTP, SSE serialization, browser rendering, Codex scans, GitHub calls, and connector dispatch latency. It does not imply that page loads or remote sync are faster by the same ratio. Actual server restart and connector behavior are validated separately by integration tests.
 
 Prepare a separate checkout of the baseline commit with its locked dependencies installed, then run from the SQLite checkout:
 

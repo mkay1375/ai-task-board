@@ -41,11 +41,18 @@ async function worker(root, count, operations) {
     if (restored.snapshot().tasks.find(task => task.id === 'demo-chat-0')?.note !== 'Synthetic note 0') {
       throw new Error('Restart lost a saved note');
     }
+    const snapshots = [];
+    for (let index = 0; index < 20; index++) {
+      started = performance.now();
+      if (restored.snapshot().tasks.length !== count) throw new Error('Snapshot lost tasks');
+      snapshots.push(performance.now() - started);
+    }
     const sizes = {};
     for (const name of await readdir(directory)) sizes[name] = (await stat(join(directory, name))).size;
     board.close?.();
     restored.close?.();
-    return { count, operations, firstOpenMs, reopenMs, p50Ms: percentile(samples, 0.5),
+    return { count, operations, firstOpenMs, reopenMs, snapshotP50Ms: percentile(snapshots, 0.5),
+      snapshotP95Ms: percentile(snapshots, 0.95), p50Ms: percentile(samples, 0.5),
       p95Ms: percentile(samples, 0.95), totalWriteMs: samples.reduce((sum, value) => sum + value, 0), sizes };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
