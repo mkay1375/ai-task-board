@@ -1,11 +1,9 @@
-import { watch } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { writeJson } from './bridge.mjs';
+import { connectorDatabase, openConnectorStore } from './bridge.mjs';
 import { connectCodex, codexControlSocket } from '../integrations/codex.mjs';
 import { openCodexStore } from '../integrations/codex-store.mjs';
 import { loadInstances } from '../integrations/instances.mjs';
-import { randomUUID } from 'node:crypto';
 import { watchCodexHomes } from '../sync/local-changes.mjs';
 import { watchFile } from '../sync/watch-file.mjs';
 import { openChat, openTerminal } from './desktop-link.mjs';
@@ -13,16 +11,19 @@ import { mainProjectFolder } from '../integrations/project-folder.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
-const configuration = join(dirname(directory), 'instances.json');
-await mkdir(directory, { recursive: true, mode: 0o700 });
+const configuration = process.argv[3] || join(dirname(directory), 'board.sqlite');
+if (!isAbsolute(configuration)) throw new Error('Pass an absolute board database path.');
+const transport = openConnectorStore(directory);
 const localChanges = watchCodexHomes(() => {
-  void writeJson(join(directory, 'changes.json'), { revision: randomUUID(), changedAt: Date.now() })
-    .catch(error => console.error('Connector change notification:', error.message));
+  try { transport.notify(); } catch (error) {
+    console.error('Connector change notification:', error.message);
+  }
 });
 let reloading = Promise.resolve();
 function reloadWatches() {
   reloading = reloading.then(async () => {
-    const instances = await loadInstances(configuration);
+    const instances = await loadInstances(configuration, { readOnly: true });
+    instances.close();
     localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
   }).catch(error => console.error('Connector source watcher:', error.message));
 }
@@ -187,7 +188,8 @@ async function generateTitle(client, prompt) {
 
 async function handle(method, args) {
   if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open', 'terminal'].includes(method)) throw new Error('Unknown connector request.');
-  const instances = await loadInstances(configuration);
+  const instances = await loadInstances(configuration, { readOnly: true });
+  instances.close();
   if (method === 'open') return openChat(instances, args.url);
   if (method === 'terminal') return openTerminal(instances, args);
   const instance = instances.get(args.instanceId);
@@ -240,57 +242,36 @@ async function handle(method, args) {
   }
 }
 
-async function serve(name) {
-  const request = join(directory, name);
-  const id = name.slice(0, -8);
-  const active = join(directory, `${id}.active`);
+async function serve(request) {
+  const { id, method, args, expires } = request;
+  if (!(expires > Date.now()) || expires > Date.now() + 45000) return;
+  let result;
   try {
-    await rename(request, active);
+    result = { value: await handle(method, args) };
   } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
+    result = { error: error.message };
   }
-  try {
-    const { method, args, expires } = JSON.parse(await readFile(active, 'utf8'));
-    if (!(expires > Date.now()) || expires > Date.now() + 45000) return;
-    let result;
-    try {
-      result = { value: await handle(method, args) };
-    } catch (error) {
-      result = { error: error.message };
-    }
-    if (expires > Date.now()) await writeJson(join(directory, `${id}.response`), result);
-  } finally {
-    await rm(active, { force: true });
-  }
-}
-
-async function scan() {
-  const names = await readdir(directory);
-  for (const name of names) {
-    if (/^[\da-f-]{36}\.request$/.test(name)) {
-      void serve(name).catch(error => console.error(error.message));
-    } else if (/^[\da-f-]{36}\.(active|response)$/.test(name)) {
-      const file = join(directory, name);
-      const info = await stat(file).catch(() => null);
-      if (info && Date.now() - info.mtimeMs > 120000) await rm(file, { force: true });
-    }
-  }
+  transport.complete(id, result);
 }
 
 let scanning = false;
 function scanRequests() {
   if (scanning) return;
   scanning = true;
-  void scan().catch(error => console.error(error.message)).finally(() => { scanning = false; });
+  try {
+    transport.cleanup();
+    let request;
+    while ((request = transport.claim())) {
+      // A claimed request is never replayed, even if this process crashes after
+      // Codex accepts a send but before its response is saved. The client times
+      // out and marks that dispatch uncertain instead of creating another chat.
+      void serve(request).catch(error => console.error('Connector request:', error.message));
+    }
+  } catch (error) {
+    console.error('Connector queue:', error.message);
+  } finally { scanning = false; }
 }
 
-try {
-  watch(directory, (_event, file) => {
-    if (file?.endsWith('.request')) scanRequests();
-  }).on('error', error => console.error('Connector file watcher:', error.message));
-} catch (error) {
-  console.error('Connector file watcher:', error.message);
-}
+watchFile(connectorDatabase(directory), scanRequests, { pollMs: 50 });
 setInterval(scanRequests, 50);
 scanRequests();

@@ -20,9 +20,12 @@ mkdir -p "$HOME/Library/LaunchAgents"
 (umask 077; mkdir -p .board/connector)
 "$node" --input-type=module - "$agent" "$node" "$codex" "$project" "$PATH" <<'JS'
 import { writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { databasePath } from './src/storage/database.mjs';
 const [agent, node, codex, project, path] = process.argv.slice(2);
 const string = value => '<string>' + value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') + '</string>';
-const values = [node, project + '/src/connector/host.mjs', project + '/.board/connector'];
+const state = databasePath(process.env.AI_BOARD_STATE ? resolve(process.env.AI_BOARD_STATE) : join(project, '.board/board.sqlite'));
+const values = [node, project + '/src/connector/host.mjs', join(dirname(state), 'connector'), state];
 writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
