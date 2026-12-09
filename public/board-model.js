@@ -40,6 +40,15 @@ export function runningStartedAt(task) {
     && task.turn.startedAt > 0 && !Number.isFinite(task.turn.completedAt) ? task.turn.startedAt : null;
 }
 
+export function runningProgress(startedAt, now = Date.now()) {
+  const elapsed = Math.max(0, now - startedAt);
+  const pass = 30 * 60 * 1000;
+  return {
+    phase: Math.min(2, Math.floor(elapsed / pass)),
+    percent: elapsed >= 3 * pass ? 100 : elapsed % pass / pass * 100,
+  };
+}
+
 export function formatRunningTime(startedAt, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   if (seconds < 60) return `${seconds}s`;

@@ -131,8 +131,9 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .lane-symbol{height:11px;width:11px;border:1.7px solid var(--muted);border-radius:50%;display:grid;place-items:center}
 .lane-symbol.open{border-color:var(--blue);background:linear-gradient(90deg,var(--blue) 50%,transparent 50%)}
 .lane-symbol.later{border-color:var(--purple);background:var(--purple)}
-.lane-symbol.resolved{background:var(--green);border-color:var(--green);color:var(--surface)}
-.lane-symbol.resolved .icon{width:8px;height:8px;stroke-width:3}
+.lane-symbol.resolved{display:block;flex-shrink:0;border:0;background:none;color:var(--green)}
+.lane-symbol.resolved .icon{display:block;width:11px;height:11px;stroke:none}
+.resolved-check{fill:none;stroke:var(--surface);stroke-width:2.2}
 .lane-count{font-size:12px;background:var(--hover);color:var(--muted);border-radius:5px;padding:2px 5px;min-width:18px;text-align:center}
 .lane-hint{font-size:12px;color:var(--muted)}
 .group{margin-bottom:20px}
@@ -193,6 +194,17 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .status{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.5;color:var(--muted)}
 .status .icon{height:12px;width:12px}
 .running-time{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* A fixed full-width gradient is revealed over three 30-minute runtime passes. */
+:root{--runtime-a:#a7c7ed;--runtime-b:#e7cf9f;--runtime-c:#e8ad94}
+html[data-theme="dark"]{--runtime-a:#93afcf;--runtime-b:#c6b28c;--runtime-c:#c69988}
+@media(prefers-color-scheme:dark){html:not([data-theme="light"]):not([data-theme="dark"]){--runtime-a:#93afcf;--runtime-b:#c6b28c;--runtime-c:#c69988}}
+.task-runtime{--runtime-gradient:linear-gradient(90deg,var(--runtime-a),var(--runtime-b));height:4px;background:var(--line);overflow:hidden}
+.task-runtime[data-runtime-phase="1"]{--runtime-gradient:linear-gradient(90deg,var(--runtime-b),var(--runtime-c))}
+.task-runtime[data-runtime-phase="2"]{--runtime-gradient:var(--runtime-c)}
+.task-runtime-fill{width:100%;height:100%;background:var(--runtime-gradient);clip-path:inset(0 calc(100% - var(--runtime-progress,0%)) 0 0)}
+.task-card[data-task-pending]>.task-runtime{display:none}
+
 .status.running{color:var(--blue)}
 .status.waiting{color:var(--amber)}
 .status.merged,.status.complete{color:var(--green)}

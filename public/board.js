@@ -14,7 +14,7 @@ import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme, renderTaskPending, blockPendingTaskAction } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { setupCardDrag } from './card-drag.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, runningProgress, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
@@ -171,11 +171,24 @@ function statusMarkup(status, task) {
   return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime || age}</span>`;
 }
 
+function runningProgressMarkup(task) {
+  const startedAt = runningStartedAt(task);
+  if (!startedAt) return '';
+  const { phase, percent } = runningProgress(startedAt, Date.now() + serverOffset);
+  // The existing status and timer describe runtime to assistive technology.
+  return `<div class="task-runtime" data-runtime-start="${startedAt}" data-runtime-phase="${phase}" style="--runtime-progress:${percent}%" aria-hidden="true"><div class="task-runtime-fill"></div></div>`;
+}
+
 function updateActivityTimes() {
   const now = Date.now() + serverOffset;
   document.querySelectorAll('[data-running-start], [data-activity-at]').forEach(element => {
     const text = `· ${element.dataset.activityAt ? formatTimeAgo(Number(element.dataset.activityAt), now) : formatRunningTime(Number(element.dataset.runningStart), now)}`;
     if (element.textContent !== text) element.textContent = text;
+  });
+  document.querySelectorAll('[data-runtime-start]').forEach(element => {
+    const { phase, percent } = runningProgress(Number(element.dataset.runtimeStart), now);
+    element.dataset.runtimePhase = phase;
+    element.style.setProperty('--runtime-progress', `${percent}%`);
   });
 }
 function attentionMarkup(task, kind, status) {
@@ -401,6 +414,7 @@ function card(entry) {
     item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
     appendTaskMoveError(item, task);
     renderTaskPending(item, pendingDone.get(task.id));
+    item.insertAdjacentHTML('beforeend', runningProgressMarkup(task));
   }
   return item;
 }
@@ -609,7 +623,7 @@ function renderTasks(force = false) {
     const taskRow = row.querySelector('.list-row');
     const entry = visible[index];
     row.dataset.taskPendingKey = entryKey(entry);
-    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title, { pending: entry.task.titlePending })}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
+    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('resolved') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title, { pending: entry.task.titlePending })}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
     row.querySelector('.list-task-slot').replaceWith(open);
     taskRow.addEventListener('click', event => {
       if (!event.target.closest('a, button')) open.click();
