@@ -10,7 +10,7 @@ import { reconcileTaskList } from './reconcile-task-list.js';
 import { createTaskTextUpdates } from './task-text-updates.js';
 import { setupColumnCollapse } from './column-collapse.js';
 import { setupProjectCollapse } from './project-collapse.js';
-import { initializeTheme } from './task-actions.js';
+import { initializeTheme, renderTaskPending, blockPendingTaskAction } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { setupCardDrag } from './card-drag.js';
 import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
@@ -66,7 +66,9 @@ let undo;
 const detailData = new Map();
 const pendingTodos = new Set();
 const pendingTerminals = new Set();
-const pendingDone = new Set();
+const pendingDone = new Map();
+const taskMoveErrors = new Map();
+for (const type of ['click', 'auxclick', 'dblclick', 'dragstart', 'keydown']) document.addEventListener(type, blockPendingTaskAction, true);
 const detailDialog = $('detail-dialog');
 detailDialog.addEventListener('cancel', event => { if (!cancelTaskEdit()) event.preventDefault(); });
 detailDialog.addEventListener('close', () => cancelTaskEdit());
@@ -374,8 +376,6 @@ function card(entry) {
       later.dataset.later = task.id;
       later.title = label;
       later.setAttribute('aria-label', `${label}: ${task.title}`);
-      later.disabled = pendingDone.has(task.id);
-      later.setAttribute('aria-busy', String(later.disabled));
       later.innerHTML = icon(task.later ? 'undo' : 'clock');
       later.addEventListener('click', () => void markLater(task, !task.later, later));
       actions.append(later);
@@ -387,8 +387,6 @@ function card(entry) {
       done.dataset.done = task.id;
       done.title = label;
       done.setAttribute('aria-label', `${label}: ${task.title}`);
-      done.disabled = pendingDone.has(task.id);
-      done.setAttribute('aria-busy', String(done.disabled));
       done.innerHTML = icon(isDone(task) ? 'undo' : 'check');
       done.addEventListener('click', () => void markDone(task, !isDone(task), done));
       actions.append(done);
@@ -398,6 +396,8 @@ function card(entry) {
   if (kind === 'chat') {
     setupCardMoreActions(item, task, isDone(task) ? null : taskAutoControl(task));
     item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
+    appendTaskMoveError(item, task);
+    renderTaskPending(item, pendingDone.get(task.id));
   }
   return item;
 }
@@ -538,6 +538,7 @@ function clearTaskFilters() {
   $('search').focus();
 }
 function renderTasks(force = false) {
+  updatePendingTaskStates();
   if (isTaskEditing() || cardDragging) return;
   const all = entries();
   const key = JSON.stringify([all, board?.autoResolve?.enabled, filters(), view, mobileLane, cardClick.value, [...pendingTodos], [...pendingDone], new Date().toDateString()]);
@@ -604,6 +605,7 @@ function renderTasks(force = false) {
     actions.className = 'list-task-row';
     const taskRow = row.querySelector('.list-row');
     const entry = visible[index];
+    row.dataset.taskPendingKey = entryKey(entry);
     const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title, { pending: entry.task.titlePending })}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
     row.querySelector('.list-task-slot').replaceWith(open);
     taskRow.addEventListener('click', event => {
@@ -615,7 +617,9 @@ function renderTasks(force = false) {
     if (alternate) actions.append(alternate);
     actions.append(terminalButton(entry));
     if (entry.kind === 'chat' && !isDone(entry.task)) actions.append(taskAutoControl(entry.task, 'list'));
+    if (entry.kind === 'chat') appendTaskMoveError(row, entry.task);
   });
+  updatePendingTaskStates();
   applyTaskHighlights();
   updateCountdowns();
   animateCardPositions(positions);
@@ -720,7 +724,8 @@ for (const lane of ['open', 'later']) {
 }
 async function markColumnDone(tasks, restoring = false) {
   if (!tasks.length || tasks.some(task => pendingDone.has(task.id))) return;
-  tasks.forEach(task => pendingDone.add(task.id));
+  const destination = task => restoring ? (task.later ? 'later' : 'open') : 'resolved';
+  tasks.forEach(task => beginTaskMove(task, destination(task)));
   renderTasks(true);
   if (detailDialog.open) renderDetail();
   try {
@@ -731,6 +736,7 @@ async function markColumnDone(tasks, restoring = false) {
       }
     });
     const count = result.succeeded.length;
+    for (const { task } of result.failed) taskMoveErrors.set(task.id, { lane: destination(task) });
     const message = `${count} ${count === 1 ? 'task' : 'tasks'} ${restoring ? 'restored' : 'marked as done'}.`;
     showError('action-error', result.failed.length ? `${result.failed.length} tasks could not be ${restoring ? 'restored' : 'marked as done'}. ${result.failed[0].error.message}` : undefined);
     toast(message, !restoring && count ? () => void markColumnDone(result.succeeded, true) : undefined);
@@ -743,11 +749,43 @@ async function markColumnDone(tasks, restoring = false) {
     if (document.activeElement?.hidden) $('lane-open').querySelector('.column-toggle').focus({ preventScroll: true });
   }
 }
+function beginTaskMove(task, lane) {
+  pendingDone.set(task.id, { lane, startedAt: Date.now() });
+  taskMoveErrors.delete(task.id);
+  $('task-action-status').textContent = lane === 'resolved' ? `Resolving ${task.title}. Card actions are temporarily disabled.`
+    : `Moving ${task.title} to ${laneNames[lane]}. Card actions are temporarily disabled.`;
+}
+function appendTaskMoveError(root, task) {
+  const error = taskMoveErrors.get(task.id);
+  if (!error) return;
+  const message = document.createElement('div');
+  message.className = 'task-move-error';
+  message.setAttribute('role', 'alert');
+  const label = document.createElement('span');
+  label.textContent = error.lane === 'resolved' ? 'Couldn’t resolve this task.' : 'Couldn’t move this task.';
+  const retry = document.createElement('button');
+  retry.className = 'task-move-retry';
+  retry.textContent = 'Try again';
+  retry.addEventListener('click', () => void moveTask(task, error.lane));
+  message.append(label, retry);
+  root.append(message);
+}
+function updatePendingTaskStates() {
+  for (const root of document.querySelectorAll('#board .task-card, #list-view .list-entry')) {
+    const key = root.dataset.highlightKey || root.dataset.taskPendingKey;
+    renderTaskPending(root, key?.startsWith('chat:') ? pendingDone.get(key.slice(5)) : undefined);
+  }
+  if (selected) {
+    const pending = selected.kind === 'chat' ? pendingDone.get(selected.task.id) : undefined;
+    renderTaskPending($('detail-body'), pending);
+    renderTaskPending($('detail-actions'), pending);
+  }
+}
 async function moveTask(task, lane, focusRole) {
   if (pendingDone.has(task.id)) return;
   const previous = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
   if (!previous || previous === lane) return;
-  pendingDone.add(task.id);
+  beginTaskMove(task, lane);
   renderTasks(true);
   if (detailDialog.open) renderDetail();
   try {
@@ -756,12 +794,14 @@ async function moveTask(task, lane, focusRole) {
     showError('action-error');
     await load();
     toast(`Moved to ${laneNames[lane]}.`, () => moveTask(task, previous, focusRole));
-  } catch (error) { showError('action-error', error.message); toast(error.message); }
+  } catch (error) { taskMoveErrors.set(task.id, { lane }); showError('action-error', error.message); toast(error.message); }
   finally {
+    const restoreFocus = focusRole && (document.activeElement === document.body
+      || document.activeElement?.closest('.task-card')?.dataset.highlightKey === `chat:${task.id}`);
     pendingDone.delete(task.id);
     renderTasks(true);
     if (detailDialog.open) renderDetail();
-    if (focusRole) {
+    if (restoreFocus) {
       const attribute = focusRole === 'drag' ? 'dragTask' : focusRole;
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
       const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
@@ -881,16 +921,12 @@ function renderDetail() {
     if (!isDone(task)) {
       const later = document.createElement('button');
       later.id = 'detail-later'; later.className = 'btn quiet';
-      later.disabled = pendingDone.has(task.id);
-      later.setAttribute('aria-busy', String(later.disabled));
       later.innerHTML = `${icon(task.later ? 'undo' : 'clock')}${task.later ? 'Move to Open' : 'Move to On Hold'}`;
       later.addEventListener('click', () => void markLater(task, !task.later));
       actions.append(later);
     }
     const done = document.createElement('button');
     done.id = 'detail-done'; done.className = 'btn';
-    done.disabled = pendingDone.has(task.id);
-    done.setAttribute('aria-busy', String(done.disabled));
     done.innerHTML = `${icon(isDone(task) ? 'undo' : 'check')}${isDone(task) ? 'Move to Open' : 'Mark resolved'}`;
     done.addEventListener('click', () => void markDone(task, !isDone(task))); actions.append(done);
   }
@@ -901,6 +937,9 @@ function renderDetail() {
   }
   renderDetailContent();
   updateCountdowns();
+  if (kind === 'chat') appendTaskMoveError($('detail-body'), task);
+  renderTaskPending($('detail-body'), kind === 'chat' ? pendingDone.get(task.id) : undefined);
+  renderTaskPending(actions, kind === 'chat' ? pendingDone.get(task.id) : undefined);
   if (focusId) $(focusId)?.focus({ preventScroll: true });
 }
 function renderDetailContent() {
@@ -926,13 +965,16 @@ async function loadDetail(older = false, refresh = false) {
   if (state?.loading || (state?.data && !older && !refresh && !state.error)) return;
   state ||= {};
   state.loading = true; state.error = null; detailData.set(key, state);
-  if (detailDialog.open) renderDetailContent();
+  if (detailDialog.open) { renderDetailContent(); updatePendingTaskStates(); }
   try {
     const query = older && state.data?.nextCursor ? `?${new URLSearchParams({ before: state.data.nextCursor })}` : '';
     const data = await request(current.kind === 'todo' ? `/api/todos/${encodeURIComponent(current.task.id)}` : `/api/chats/${encodeURIComponent(current.task.id)}${query}`);
     state.data = older ? { ...data, messages: [...data.messages, ...state.data.messages] } : data;
   } catch (error) { state.error = error.message; }
-  finally { state.loading = false; if (detailDialog.open && selected && entryKey(selected) === key) renderDetailContent(); }
+  finally {
+    state.loading = false;
+    if (detailDialog.open && selected && entryKey(selected) === key) { renderDetailContent(); updatePendingTaskStates(); }
+  }
 }
 function chooseProject(key = '') { selectedProject = key; attentionOnly = false; renderTasks(); closeNavigation(); }
 let navigationAnimationTimer;
@@ -1198,5 +1240,6 @@ displaySettings.addEventListener('focusout', event => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
 setInterval(updateActivityTimes, 1000);
+setInterval(updatePendingTaskStates, 1000);
 renderTasks();
 void load();

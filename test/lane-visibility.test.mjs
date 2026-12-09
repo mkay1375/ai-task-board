@@ -32,7 +32,7 @@ test('empty and filtered On Hold stays available and keeps the selected mobile l
     html: String, projectCodexMarkup: () => '', projectRepositoryMarkup: () => '',
     renderLane() {}, columnCollapse: { update() {} }, applyTaskHighlights() {},
     statusFilter: { active: false, update() {} },
-    updateCountdowns() {}, animateCardPositions() {},
+    updateCountdowns() {}, updatePendingTaskStates() {}, animateCardPositions() {},
   });
   vm.runInContext(render, context);
   for (const filtered of [false, true]) {
