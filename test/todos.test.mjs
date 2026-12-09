@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import test from 'node:test';
 import { hostClient } from '../src/connector/bridge.mjs';
+import { startConnectorApi } from './helpers/connector-api.mjs';
 import { loadInstances } from '../src/integrations/instances.mjs';
 import { loadTodos } from '../src/board/todos.mjs';
 import { codexControlSocket } from '../src/integrations/codex.mjs';
@@ -35,6 +36,7 @@ test('persists additional profiles and dispatches a Todo with a native skill inp
   const websocketServer = new WebSocketServer({ server });
   const skill = join(root, 'SKILL.md');
   let helper;
+  let connectorApi;
   try {
     const threadId = 'c23740a2-7241-4b04-99b0-e074555a000';
     websocketServer.on('connection', (connection, request) => {
@@ -100,7 +102,8 @@ test('persists additional profiles and dispatches a Todo with a native skill inp
     const instance = reloaded.publicList().find(item => item.name === 'Three');
     assert.match(reloaded.link(instance.id, 'example'), /^ai-task-board:/);
 
-    helper = spawn(process.execPath, [new URL('../src/connector/host.mjs', import.meta.url).pathname, directory], {
+    connectorApi = await startConnectorApi(directory, reloaded);
+    helper = spawn(process.execPath, [new URL('../src/connector/host.mjs', import.meta.url).pathname, directory, String(connectorApi.port)], {
       env: { ...process.env, AI_BOARD_CODEX_BIN: '/must-not-launch-a-private-server' },
       stdio: ['ignore', 'ignore', 'inherit'],
     });
@@ -145,6 +148,7 @@ test('persists additional profiles and dispatches a Todo with a native skill inp
       helper.kill();
       await once(helper, 'close');
     }
+    await connectorApi?.close();
     for (const connection of websocketServer.clients) connection.terminate();
     await new Promise(resolve => websocketServer.close(resolve));
     await new Promise(resolve => server.close(resolve));

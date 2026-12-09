@@ -1,33 +1,36 @@
-import { watch } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
-import { writeJson } from './bridge.mjs';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
+import { openHostCache } from './host-cache.mjs';
+import { completeConnectorResponse, connectorHttpClient } from './http-client.mjs';
 import { connectCodex, codexControlSocket } from '../integrations/codex.mjs';
 import { openCodexStore } from '../integrations/codex-store.mjs';
-import { loadInstances } from '../integrations/instances.mjs';
-import { randomUUID } from 'node:crypto';
 import { watchCodexHomes } from '../sync/local-changes.mjs';
-import { watchFile } from '../sync/watch-file.mjs';
 import { openChat, openTerminal } from './desktop-link.mjs';
 import { mainProjectFolder } from '../integrations/project-folder.mjs';
 
 const directory = process.argv[2];
 if (!directory || !isAbsolute(directory)) throw new Error('Pass the board connector directory.');
-const configuration = join(dirname(directory), 'instances.json');
-await mkdir(directory, { recursive: true, mode: 0o700 });
+const requestBoard = connectorHttpClient(process.argv[3] || process.env.AI_BOARD_PORT || 4177);
+const instances = openHostCache(directory);
 const localChanges = watchCodexHomes(() => {
-  void writeJson(join(directory, 'changes.json'), { revision: randomUUID(), changedAt: Date.now() })
-    .catch(error => console.error('Connector change notification:', error.message));
+  void requestBoard('notify', {}).catch(error => reportError(error));
 });
-let reloading = Promise.resolve();
-function reloadWatches() {
-  reloading = reloading.then(async () => {
-    const instances = await loadInstances(configuration);
-    localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
-  }).catch(error => console.error('Connector source watcher:', error.message));
+function updateWatches() {
+  localChanges.update(instances.all().filter(instance => instance.enabled).map(instance => instance.home));
 }
-watchFile(configuration, reloadWatches);
-reloadWatches();
+updateWatches();
+let lastConfiguration = 0;
+async function reloadConfiguration() {
+  const value = await requestBoard('instances');
+  instances.update(value.instances);
+  updateWatches();
+  lastConfiguration = Date.now();
+}
+let lastError = '';
+function reportError(error) {
+  if (lastError !== error.message) console.error('Connector board connection:', error.message);
+  lastError = error.message;
+}
 
 async function listSkills(client, cwd) {
   const page = await client.call('skills/list', { cwds: [cwd] });
@@ -187,7 +190,7 @@ async function generateTitle(client, prompt) {
 
 async function handle(method, args) {
   if (!['threads', 'conversation', 'projects', 'models', 'skills', 'title', 'send', 'open', 'terminal'].includes(method)) throw new Error('Unknown connector request.');
-  const instances = await loadInstances(configuration);
+  await reloadConfiguration();
   if (method === 'open') return openChat(instances, args.url);
   if (method === 'terminal') return openTerminal(instances, args);
   const instance = instances.get(args.instanceId);
@@ -240,57 +243,35 @@ async function handle(method, args) {
   }
 }
 
-async function serve(name) {
-  const request = join(directory, name);
-  const id = name.slice(0, -8);
-  const active = join(directory, `${id}.active`);
+async function serve(request) {
+  const { id, method, args, expires } = request;
+  if (!(expires > Date.now()) || expires > Date.now() + 45000) return;
+  let result;
   try {
-    await rename(request, active);
+    result = { value: await handle(method, args) };
   } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
+    result = { error: error.message };
   }
-  try {
-    const { method, args, expires } = JSON.parse(await readFile(active, 'utf8'));
-    if (!(expires > Date.now()) || expires > Date.now() + 45000) return;
-    let result;
-    try {
-      result = { value: await handle(method, args) };
-    } catch (error) {
-      result = { error: error.message };
-    }
-    if (expires > Date.now()) await writeJson(join(directory, `${id}.response`), result);
-  } finally {
-    await rm(active, { force: true });
-  }
-}
-
-async function scan() {
-  const names = await readdir(directory);
-  for (const name of names) {
-    if (/^[\da-f-]{36}\.request$/.test(name)) {
-      void serve(name).catch(error => console.error(error.message));
-    } else if (/^[\da-f-]{36}\.(active|response)$/.test(name)) {
-      const file = join(directory, name);
-      const info = await stat(file).catch(() => null);
-      if (info && Date.now() - info.mtimeMs > 120000) await rm(file, { force: true });
-    }
-  }
+  await completeConnectorResponse(requestBoard, id, result);
 }
 
 let scanning = false;
-function scanRequests() {
+async function scanRequests() {
   if (scanning) return;
   scanning = true;
-  void scan().catch(error => console.error(error.message)).finally(() => { scanning = false; });
+  try {
+    if (Date.now() - lastConfiguration >= 1000) await reloadConfiguration();
+    for (let count = 0; count < 32; count++) {
+      const { request } = await requestBoard('claim', {});
+      if (!request) break;
+      // The server owns the queue database. A claimed request is never replayed
+      // after a host crash, including a send whose acknowledgement was lost.
+      void serve(request).catch(error => reportError(error));
+    }
+    lastError = '';
+  } catch (error) { reportError(error); }
+  finally { scanning = false; }
 }
 
-try {
-  watch(directory, (_event, file) => {
-    if (file?.endsWith('.request')) scanRequests();
-  }).on('error', error => console.error('Connector file watcher:', error.message));
-} catch (error) {
-  console.error('Connector file watcher:', error.message);
-}
-setInterval(scanRequests, 50);
-scanRequests();
+setInterval(() => { void scanRequests(); }, 50);
+void scanRequests();

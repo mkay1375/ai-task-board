@@ -16,7 +16,7 @@ services:
       AI_BOARD_PERSONAL_HOST_HOME: "${AI_BOARD_CODEX_PERSONAL_HOME:-${AI_BOARD_CODEX_HOME:-${HOME}/.codex}}"
       AI_BOARD_CONTAINER: "1"
       AI_BOARD_GITHUB_TOKEN_FILE: /run/secrets/github_token
-      AI_BOARD_STATE: /data/tasks.json
+      AI_BOARD_STATE: /data/board.sqlite
       AI_BOARD_POLL_SECONDS: "${AI_BOARD_POLL_SECONDS:-60}"
       AI_BOARD_HISTORY_DAYS: "${AI_BOARD_HISTORY_DAYS:-14}"
     volumes:
