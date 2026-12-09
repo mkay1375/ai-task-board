@@ -19,6 +19,8 @@ function fixture() {
         return selector.split(',').some(part => {
           part = part.trim();
           if (part === '[popover]') return this.hasAttribute('popover');
+          if (part === '[tabindex]') return this.hasAttribute('tabindex');
+          if (part === '[role="button"]') return this.getAttribute('role') === 'button';
           if (part === ':popover-open') return Boolean(this.popoverOpen);
           return part.startsWith('.') ? this.className.split(' ').includes(part.slice(1)) : this.tagName === part.toUpperCase();
         });
@@ -47,9 +49,10 @@ function fixture() {
   const originalStatus = document.createElement('span'); originalStatus.textContent = 'Turn completed'; status.append(originalStatus);
   const controls = ['button', 'input', 'textarea', 'select', 'a'].map(tag => document.createElement(tag));
   const link = controls.at(-1); link.setAttribute('href', '/demo-pr'); link.setAttribute('tabindex', '0');
+  const note = document.createElement('div'); note.className = 'task-note'; note.setAttribute('role', 'button'); note.tabIndex = 0;
   controls[0].disabled = true;
-  root.append(title, status, ...controls);
-  return { document, root, title, status, originalStatus, controls, link };
+  root.append(title, status, ...controls, note);
+  return { document, root, title, status, originalStatus, controls, link, note };
 }
 const pending = { lane: 'resolved', startedAt: 1000 };
 
@@ -66,6 +69,8 @@ test('pending tasks disable every control and link while retaining readable text
   assert.equal(f.link.getAttribute('href'), null);
   assert.equal(f.link.tabIndex, -1);
   assert.equal(f.link.getAttribute('aria-disabled'), 'true');
+  assert.equal(f.note.getAttribute('aria-disabled'), 'true');
+  assert.equal(f.note.tabIndex, -1);
   assert.equal(f.status.querySelector('.task-pending-label').textContent, 'Resolving…');
 });
 
@@ -99,6 +104,8 @@ test('unlocking reconciled controls restores original restrictions, link attribu
   assert.equal(f.link.getAttribute('href'), '/demo-pr');
   assert.equal(f.link.getAttribute('tabindex'), '0');
   assert.equal(f.link.hasAttribute('aria-disabled'), false);
+  assert.equal(f.note.tabIndex, 0);
+  assert.equal(f.note.hasAttribute('aria-disabled'), false);
   assert.equal(f.status.className, 'status complete');
   assert.equal(f.status.getAttribute('title'), 'Turn completed');
   assert.equal(f.status.childNodes[0], f.originalStatus);
@@ -128,6 +135,17 @@ test('a pending task closes an open action menu before its disabled controls can
   f.root.append(menu);
   renderTaskPending(f.root, pending, 1000);
   assert.equal(menu.popoverOpen, false);
+});
+
+test('keyboard activation on custom note buttons is blocked while Tab and navigation remain available', () => {
+  for (const key of ['Enter', ' ', 'Tab', 'ArrowDown', 'Escape']) {
+    let blocked = false;
+    blockPendingTaskAction({
+      type: 'keydown', key, target: { closest: () => ({}) },
+      preventDefault() { blocked = true; }, stopImmediatePropagation() {},
+    });
+    assert.equal(blocked, ['Enter', ' '].includes(key));
+  }
 });
 
 test('reopening and deferring tasks use the same lock with an accurate destination label', () => {

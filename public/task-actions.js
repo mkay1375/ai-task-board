@@ -4,6 +4,7 @@ const pendingStatuses = new WeakMap();
 const pendingFocus = new WeakMap();
 
 export function blockPendingTaskAction(event) {
+  if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
   if (!event.target.closest('[data-task-pending]')) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -32,20 +33,21 @@ export function renderTaskPending(root, pending, now = Date.now()) {
       pendingFocus.delete(root);
     }
   }
-  for (const control of root.querySelectorAll('button, input, textarea, select, a')) {
+  for (const control of root.querySelectorAll('button, input, textarea, select, a, [role="button"], [tabindex]')) {
+    const native = control.matches('button, input, textarea, select');
     if (pending) {
       if (!pendingControls.has(control)) pendingControls.set(control, {
         disabled: control.disabled,
         attributes: ['href', 'tabindex', 'aria-disabled'].map(name => [name, control.getAttribute(name)]),
       });
-      if (control.tagName === 'A') {
-        control.removeAttribute('href');
+      if (!native) {
+        if (control.tagName === 'A') control.removeAttribute('href');
         control.tabIndex = -1;
         control.setAttribute('aria-disabled', 'true');
       } else control.disabled = true;
     } else if (pendingControls.has(control)) {
       const saved = pendingControls.get(control);
-      if (control.tagName !== 'A') control.disabled = saved.disabled;
+      if (native) control.disabled = saved.disabled;
       for (const [name, value] of saved.attributes) {
         if (value === null) control.removeAttribute(name);
         else control.setAttribute(name, value);

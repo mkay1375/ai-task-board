@@ -68,7 +68,7 @@ const pendingTodos = new Set();
 const pendingTerminals = new Set();
 const pendingDone = new Map();
 const taskMoveErrors = new Map();
-for (const type of ['click', 'auxclick', 'dblclick', 'dragstart']) document.addEventListener(type, blockPendingTaskAction, true);
+for (const type of ['click', 'auxclick', 'dblclick', 'dragstart', 'keydown']) document.addEventListener(type, blockPendingTaskAction, true);
 const detailDialog = $('detail-dialog');
 detailDialog.addEventListener('cancel', event => { if (!cancelTaskEdit()) event.preventDefault(); });
 detailDialog.addEventListener('close', () => cancelTaskEdit());
