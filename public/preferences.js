@@ -22,8 +22,10 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
   let failure;
   let loading;
   async function request(body) {
+    const serialized = body === undefined ? undefined : JSON.stringify(body);
     const response = await fetch('/api/preferences', body === undefined ? undefined : {
-      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', keepalive: new TextEncoder().encode(serialized).length < 60000,
+      headers: { 'Content-Type': 'application/json' }, body: serialized,
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'The preference request failed');
@@ -60,9 +62,8 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
               if (value != null) legacy[key] = value;
             }
           } catch { /* Browser storage may be disabled. SQLite still works. */ }
-          let result = await request();
           // The server imports missing keys and records completion atomically.
-          result = await request({ legacy });
+          const result = await request({ legacy });
           values = new Map(Object.entries(result));
           saved = new Map(values);
           loaded = true;
