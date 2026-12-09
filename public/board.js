@@ -1,3 +1,4 @@
+import { preferenceStorage, initializePreferences } from './preferences.js';
 import { columnTasks, runTaskBatch } from './bulk-done.js';
 import { editTaskField, isTaskEditing, cancelTaskEdit } from './inline-task-editor.js';
 import { setupProjectFinder } from './project-finder.js';
@@ -22,6 +23,8 @@ import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 import { createTaskAutoResolveControl } from './task-auto-resolve.js';
 import { setupCardMoreActions } from './card-more-actions.js';
+
+await initializePreferences();
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,7 +84,7 @@ const projectCollapsed = setupProjectCollapse($('board'));
 const columnCollapse = setupColumnCollapse($('board'), $('column-layout'), (message, undo) => toast(message, undo), undefined,
   (columns, widthMode) => request('/api/column-layout', post({ collapsedColumns: columns, widthMode })).then(data => data.columnLayout));
 try {
-  const savedSort = localStorage.getItem('ai-board-sort');
+  const savedSort = preferenceStorage.getItem('ai-board-sort');
   if (['status', 'created'].includes(savedSort)) sortSelect.value = savedSort;
 } catch {}
 
@@ -945,7 +948,7 @@ function setNavigation(open) {
       navigationAnimationTimer = setTimeout(() => app.classList.remove('sidebar-animating'), 300);
     }
     app.classList.toggle('sidebar-collapsed', collapsed);
-    try { localStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
+    try { preferenceStorage.setItem('ai-board-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {}
   }
   $('rail').classList.toggle('open', mobile && open);
   $('rail').inert = mobile && !open;
@@ -964,7 +967,7 @@ function updateNavigationButton() {
   $('mobile-menu').title = mobile ? 'Open navigation' : open ? 'Collapse sidebar' : 'Expand sidebar';
 }
 function setupNavigation() {
-  try { document.querySelector('.app').classList.toggle('sidebar-collapsed', localStorage.getItem('ai-board-sidebar') !== 'expanded'); } catch {}
+  try { document.querySelector('.app').classList.toggle('sidebar-collapsed', preferenceStorage.getItem('ai-board-sidebar') !== 'expanded'); } catch {}
   const reset = () => {
     $('rail').classList.remove('open'); $('rail').inert = matchMedia('(max-width:760px)').matches;
     document.querySelector('.content').inert = false; $('rail').removeAttribute('role'); $('rail').removeAttribute('aria-modal'); updateNavigationButton();
@@ -979,7 +982,7 @@ $('search').addEventListener('input', () => renderTasks());
 $('instance-filter').addEventListener('change', () => renderTasks());
 todayFilter.addEventListener('change', () => renderTasks());
 sortSelect.addEventListener('change', () => {
-  try { localStorage.setItem('ai-board-sort', sortSelect.value); } catch {}
+  try { preferenceStorage.setItem('ai-board-sort', sortSelect.value); } catch {}
   renderTasks();
 });
 $('load-more').addEventListener('click', async () => {

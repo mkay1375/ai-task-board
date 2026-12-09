@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openPreferences } from '../src/storage/preferences.mjs';
+import { createPreferenceStorage, preferenceKeys } from '../public/preferences.js';
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'board-preferences-'));
+  const file = join(directory, 'board.sqlite');
+  const store = openPreferences(file);
+  t.after(() => { store.close(); return rm(directory, { recursive: true, force: true }); });
+  return { file, store };
+}
+
+test('preferences migrate once, preserve existing values, and survive restarts and deletion', async t => {
+  const { file, store } = await fixture(t);
+  store.update({ changes: { 'ai-board-theme': 'dark' } });
+  assert.deepEqual(store.update({ legacy: { 'ai-board-theme': 'light', 'ai-board-sort': 'created' } }),
+    { 'ai-board-theme': 'dark', 'ai-board-sort': 'created' });
+  store.update({ changes: { 'ai-board-sort': null } });
+  store.update({ legacy: { 'ai-board-sort': 'created', 'ai-board-sidebar': 'expanded' } });
+  assert.deepEqual(store.list(), { 'ai-board-theme': 'dark' });
+  const reopened = openPreferences(file);
+  try { assert.deepEqual(reopened.list(), { 'ai-board-theme': 'dark' }); } finally { reopened.close(); }
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test('invalid preference patches never partially apply or mark migration complete', async t => {
+  const { store } = await fixture(t);
+  for (const body of [null, [], {}, { legacy: {}, changes: {} }, { changes: [] },
+    { changes: { 'ai-board-theme': 'dark', unknown: 'bad' } }, { changes: { 'ai-board-theme': 42 } },
+    { legacy: { 'ai-board-sort': null } }, { changes: { 'ai-board-theme': 'x'.repeat(65537) } }]) {
+    assert.throws(() => store.update(body), error => error.status === 400);
+    assert.deepEqual(store.list(), {});
+  }
+  assert.deepEqual(store.update({ legacy: { 'ai-board-theme': 'light' } }), { 'ai-board-theme': 'light' });
+});
+
+function client(store, options = {}) {
+  const calls = [];
+  const errors = [];
+  let fail = false;
+  const storage = createPreferenceStorage({
+    onError: error => errors.push(error.message),
+    fetch: async (_url, request) => {
+      calls.push(request);
+      if (fail) throw new Error('Offline');
+      const body = request ? store.update(JSON.parse(request.body)) : store.list();
+      return { ok: true, json: async () => body };
+    }, ...options,
+  });
+  return { storage, calls, errors, fail: value => { fail = value; } };
+}
+
+test('browser storage imports only known keys without writing browser storage', async t => {
+  const { store } = await fixture(t);
+  const f = client(store);
+  const reads = [];
+  const legacy = { getItem(key) { reads.push(key); return key === 'ai-board-theme' ? 'dark' : null; },
+    setItem() { assert.fail('Must never write localStorage'); }, removeItem() { assert.fail('Must never delete localStorage'); } };
+  await f.storage.initialize(() => legacy);
+  assert.deepEqual(reads, preferenceKeys);
+  assert.equal(f.storage.getItem('ai-board-theme'), 'dark');
+  f.storage.setItem('ai-board-sort', 'created');
+  f.storage.setItem('ai-board-sort', 'status');
+  await f.storage.whenSaved();
+  assert.equal(store.list()['ai-board-sort'], 'status');
+  f.storage.removeItem('ai-board-theme');
+  await f.storage.whenSaved();
+  assert.equal(store.list()['ai-board-theme'], undefined);
+  const next = client(store);
+  await next.storage.initialize(() => legacy);
+  assert.equal(next.storage.getItem('ai-board-theme'), null);
+});
+
+test('failed writes are reported and all unsaved changes retry on the next change', async t => {
+  const { store } = await fixture(t);
+  const f = client(store);
+  await f.storage.initialize(() => null);
+  f.fail(true);
+  f.storage.setItem('ai-board-theme', 'dark');
+  await assert.rejects(f.storage.whenSaved(), /Offline/);
+  assert.deepEqual(f.errors, ['Offline']);
+  assert.deepEqual(store.list(), {});
+  f.fail(false);
+  f.storage.setItem('ai-board-sort', 'created');
+  await f.storage.whenSaved();
+  assert.deepEqual(store.list(), { 'ai-board-theme': 'dark', 'ai-board-sort': 'created' });
+});
+
+test('bootstrap failure disables persistence explicitly and reports the error', async t => {
+  const errors = [];
+  const storage = createPreferenceStorage({ fetch: async () => { throw new Error('Offline'); }, onError: error => errors.push(error.message) });
+  assert.equal(await storage.initialize(() => null), false);
+  assert.throws(() => storage.setItem('ai-board-theme', 'dark'), /not loaded/);
+  assert.deepEqual(errors, ['Offline']);
+  await assert.rejects(storage.whenSaved(), /Offline/);
+});

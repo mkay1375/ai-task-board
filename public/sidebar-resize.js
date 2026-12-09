@@ -1,4 +1,5 @@
-export function setupSidebarResize(app, rail, handle, viewport = window, getStorage = () => localStorage) {
+import { preferenceStorage } from './preferences.js';
+export function setupSidebarResize(app, rail, handle, viewport = window, getStorage = () => preferenceStorage) {
   const style = app.ownerDocument?.documentElement.style || app.style;
   const key = 'ai-board-sidebar-width';
   const min = 220;

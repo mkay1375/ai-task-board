@@ -1,3 +1,4 @@
+import { preferenceStorage } from './preferences.js';
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
 export function setTaskAction(element, icon, label, taskTitle) {
@@ -11,9 +12,9 @@ export function setTaskAction(element, icon, label, taskTitle) {
   element.setAttribute('aria-label', `${label}: ${taskTitle}`);
 }
 
-export function initializeTheme(select, { deferred = false } = {}) {
+export function initializeTheme(select, { deferred = false, storage = preferenceStorage } = {}) {
   let theme = 'system';
-  try { theme = localStorage.getItem('ai-board-theme') || 'system'; } catch {}
+  try { theme = storage.getItem('ai-board-theme') || 'system'; } catch {}
   if (!['system', 'light', 'dark'].includes(theme)) theme = 'system';
   document.documentElement.dataset.theme = theme;
   if (select) {
@@ -27,7 +28,7 @@ export function initializeTheme(select, { deferred = false } = {}) {
     reset() { if (select) select.value = theme; },
     save(value) {
       if (!['system', 'light', 'dark'].includes(value)) value = 'system';
-      localStorage.setItem('ai-board-theme', value);
+      storage.setItem('ai-board-theme', value);
       theme = value;
       document.documentElement.dataset.theme = theme;
       if (select) select.value = theme;
