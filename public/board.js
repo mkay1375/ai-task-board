@@ -13,7 +13,7 @@ import { setupProjectCollapse } from './project-collapse.js';
 import { initializeTheme } from './task-actions.js';
 import { createCardClickPreference, taskClickActions, preserveTaskFocus } from './card-click.js';
 import { setupCardDrag } from './card-drag.js';
-import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime } from './board-model.js';
+import { boardEntries, filterEntries, groupProjects, groupOpenStatuses, projectKey, projectLabel, projectTarget, isDone, taskHighlight, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from './board-model.js';
 import markdownIt from '/markdown-it.js';
 import { createTaskMarkdown } from './task-markdown.js';
 import { setupSettingsSections } from './settings-sections.js';
@@ -21,7 +21,6 @@ import { setupDialogDismiss } from './dialog-dismiss.js';
 import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 import { createTaskAutoResolveControl } from './task-auto-resolve.js';
-import { setupCardMoreActions } from './card-more-actions.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -160,14 +159,16 @@ function toast(message, action) {
 }
 function statusMarkup(status, task) {
   const startedAt = task && runningStartedAt(task);
+  const changedAt = task && status.kind !== 'progress' && activityChangedAt(task);
   const runtime = startedAt ? `<span class="running-time" data-running-start="${startedAt}" title="Elapsed time since this turn started">· ${formatRunningTime(startedAt, Date.now() + serverOffset)}</span>` : '';
-  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime}</span>`;
+  const age = changedAt ? `<span class="running-time activity-age" data-activity-at="${changedAt}" title="${html(new Date(changedAt).toLocaleString())}">· ${formatTimeAgo(changedAt, Date.now() + serverOffset)}</span>` : '';
+  return `<span class="status ${status.kind}" title="${html(status.label)}">${status.kind === 'progress' ? '<span class="status-dot"></span>' : icon(status.icon)}<span class="status-label">${html(status.label)}</span>${runtime || age}</span>`;
 }
 
-function updateRunningTimes() {
+function updateActivityTimes() {
   const now = Date.now() + serverOffset;
-  document.querySelectorAll('[data-running-start]').forEach(element => {
-    const text = `· ${formatRunningTime(Number(element.dataset.runningStart), now)}`;
+  document.querySelectorAll('[data-running-start], [data-activity-at]').forEach(element => {
+    const text = `· ${element.dataset.activityAt ? formatTimeAgo(Number(element.dataset.activityAt), now) : formatRunningTime(Number(element.dataset.runningStart), now)}`;
     if (element.textContent !== text) element.textContent = text;
   });
 }
@@ -394,7 +395,7 @@ function card(entry) {
   }
   if (actions.childElementCount) footer.append(actions);
   if (kind === 'chat') {
-    setupCardMoreActions(item, task, isDone(task) ? null : taskAutoControl(task));
+    if (!isDone(task)) item.querySelector('.card-top-row').insertBefore(taskAutoControl(task), item.querySelector('.card-drag-handle'));
     item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
   }
   return item;
@@ -762,8 +763,7 @@ async function moveTask(task, lane, focusRole) {
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
       const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
       const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
-      const more = focusRole === 'later' && [...$('board').querySelectorAll('.task-card')].find(card => card.dataset.highlightKey === `chat:${task.id}`)?.querySelector('.card-more-trigger');
-      (more || (focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+      ((focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
     }
   }
 }
@@ -1193,6 +1193,6 @@ displaySettings.addEventListener('focusout', event => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderTasks(); void load(); } });
 setInterval(updateCountdowns, 100);
-setInterval(updateRunningTimes, 1000);
+setInterval(updateActivityTimes, 1000);
 renderTasks();
 void load();

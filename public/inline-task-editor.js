@@ -34,8 +34,7 @@ export function editTaskField({ entry, field, target, request, apply, refresh, t
   const inDetail = Boolean(target.closest('.drawer'));
   const focusControl = () => {
     const host = inDetail ? document.querySelector('#detail-body') : [...document.querySelectorAll('.task-card')].find(card => card.dataset.highlightKey === `${entry.kind}:${entry.task.id}`);
-    const control = !inDetail && host?.querySelector('.card-more-trigger');
-    (control || host?.querySelector(field === 'title' ? '[data-rename], #detail-rename' : '[data-note], .task-note'))?.focus({ preventScroll: true });
+    host?.querySelector(field === 'title' ? '[data-rename], #detail-rename' : '[data-note], .task-note')?.focus({ preventScroll: true });
   };
   target.replaceWith(form);
   const state = { input, field, trigger, pending: false }; active = state;

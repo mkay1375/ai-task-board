@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, entryStatusKey, taskStatusFilters, runningStartedAt, formatRunningTime } from '../public/board-model.js';
+import { projectName, projectKey, projectLabel, projectTarget, boardEntries, filterEntries, groupProjects, groupOpenStatuses, taskStatus, entryStatusKey, taskStatusFilters, runningStartedAt, formatRunningTime, activityChangedAt, formatTimeAgo } from '../public/board-model.js';
+
+test('finished turn age uses its completion time rather than later metadata updates', () => {
+  const task = { codexStatus: 'Last turn completed', turn: { completedAt: 100000 }, statusChangedAt: 150, updatedAt: 200 };
+  assert.equal(activityChangedAt(task), 100000);
+  assert.equal(activityChangedAt({ ...task, updatedAt: 500 }), 100000);
+  assert.equal(activityChangedAt({ ...task, turn: null }), 150000);
+  assert.equal(activityChangedAt({ codexStatus: 'Last turn completed', updatedAt: 200 }), 200000);
+});
+
+test('resolution ages use the event represented by the displayed status', () => {
+  const task = { codexStatus: 'Last turn completed', turn: { completedAt: 100000 }, statusChangedAt: 150, updatedAt: 200 };
+  assert.equal(activityChangedAt({ ...task, manualDone: true }), 150000);
+  assert.equal(activityChangedAt({ ...task, autoResolve: { state: 'resolved', deadline: 120000 } }), 150000);
+  assert.equal(activityChangedAt({ autoResolve: { state: 'resolved', deadline: 120000 } }), 120000);
+  assert.equal(activityChangedAt({ manualDone: true, turn: { completedAt: 100000 }, autoResolve: { state: 'resolved', deadline: 120000 } }), 120000);
+  assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: '2026-01-01T12:00:00Z' }), Date.parse('2026-01-01T12:00:00Z'));
+  assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: 'invalid' }), 150000);
+  for (const change of [{ resolvePulls: false }, { reopened: true }]) {
+    assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: '2026-01-01T12:00:00Z', ...change }), 100000);
+  }
+});
+
+test('other statuses use their change time without reusing an old completion or creation date', () => {
+  for (const codexStatus of ['Codex running', 'Waiting for input', 'Waiting for approval', 'Turn interrupted', 'Activity unavailable']) {
+    assert.equal(activityChangedAt({ codexStatus, turn: { completedAt: 100000 }, statusChangedAt: 150, updatedAt: 200 }), 150000);
+    assert.equal(activityChangedAt({ codexStatus, updatedAt: 200 }), 200000);
+  }
+  assert.equal(activityChangedAt({ codexStatus: 'Last turn completed', pullState: 'open', turn: { completedAt: 100000 }, statusChangedAt: 160 }), 160000);
+  assert.equal(activityChangedAt({ codexStatus: 'Last turn completed', createdAt: 100, updatedAt: NaN }), null);
+});
+
+test('status ages show seconds, minutes, hours, and days and clamp clock skew', () => {
+  assert.equal(formatTimeAgo(1000, 1000), '0s ago');
+  assert.equal(formatTimeAgo(1000, 60999), '59s ago');
+  assert.equal(formatTimeAgo(1000, 61000), '1m ago');
+  assert.equal(formatTimeAgo(1000, 3601000), '1h ago');
+  assert.equal(formatTimeAgo(1000, 172801000), '2d ago');
+  assert.equal(formatTimeAgo(1000, 0), '0s ago');
+});
 
 test('running time uses the current turn only and formats elapsed seconds, minutes, and hours', () => {
   const task = { codexStatus: 'Codex running', turn: { id: 'current', startedAt: 1000 } };

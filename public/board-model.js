@@ -49,6 +49,27 @@ export function formatRunningTime(startedAt, now = Date.now()) {
   return `${hours}h ${minutes % 60}m`;
 }
 
+export function activityChangedAt(task) {
+  const status = taskStatus(task);
+  const changedAt = task.statusChangedAt * 1000;
+  const updatedAt = task.updatedAt * 1000;
+  const completedAt = task.turn?.completedAt;
+  const candidates = status.kind !== 'complete' ? [changedAt, updatedAt]
+    : task.autoResolve?.state === 'resolved' ? [changedAt, task.autoResolve.deadline, completedAt, updatedAt]
+    : task.manualDone ? [changedAt, completedAt, updatedAt]
+    : task.pullState === 'merged' && task.resolvePulls !== false && !task.reopened ? [Date.parse(task.mergedAt), changedAt, completedAt, updatedAt]
+    : [completedAt, changedAt, updatedAt];
+  return candidates.find(time => Number.isFinite(time) && time > 0) ?? null;
+}
+
+export function formatTimeAgo(changedAt, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - changedAt) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
 export function todoStatus(todo) {
   return { kind: todo.error || todo.status === 'uncertain' ? 'warning' : todo.status === 'sending' ? 'progress' : 'unknown',
     label: todo.status === 'uncertain' ? 'Dispatch unconfirmed' : todo.error ? 'Send failed'
