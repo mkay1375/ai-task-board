@@ -90,7 +90,7 @@ Open a task’s details and choose **Rename task** to change its title. Saved an
 Each open task has a **Clock check** icon in its header. Accent color means
 auto-resolve is On; gray means Off. Click it or focus it and press Space or Enter
 to set a task-specific override. Hover for its current state and whether it
-follows Settings. **More → Use Settings** restores the current board default.
+follows Settings. **Use Settings** in task details restores the current board default.
 Overrides persist across syncs, browser reloads, and server restarts. Turning a
 task Off immediately cancels its pending countdown. Turning it On uses the
 normal eligibility rules; it does not undo a cancelled countdown for the same
@@ -98,9 +98,8 @@ answer. The countdown, short-task and message limits, and PR rule still come
 from Board settings. Changing the default updates tasks that follow Settings;
 explicit overrides keep their own On or Off choice.
 
-Cards omit creation dates and keep the footer for activity and Resolve. Open
-**More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
-and Move to On Hold/Open. The Clock check icon is also available in List and task details.
+Cards omit creation dates and keep the footer for activity, the linked PR, Move to On Hold/Open, and Resolve. Open
+**More** beside the title for Rename task, Add/Edit note, and Open Terminal. The Clock check icon is also available in List and task details.
 The More menu stays open through background updates and keeps the selected
 action focused. Choosing an action, clicking outside, or pressing Escape closes it.
 Restart the board and reload the page after updating; no connector restart or

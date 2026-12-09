@@ -25,7 +25,7 @@ export function createTaskAutoResolveControl(task, settings, { location = 'card'
     caption.textContent = 'Auto resolve';
     control.append(caption);
   }
-  if (!inherited) {
+  if (!inherited && location !== 'card') {
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'task-auto-reset';

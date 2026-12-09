@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createTaskAutoResolveControl } from '../public/task-auto-resolve.js';
 import { setupCardMoreActions, preserveCardMoreActions } from '../public/card-more-actions.js';
 
 function fixture(t) {
@@ -19,6 +20,7 @@ function fixture(t) {
         ? name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()) in dataset : attributes.has(name),
       append(...children) {
         for (const child of children) {
+          if (typeof child === 'string') continue;
           if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
           child.parent = node;
           node.children.push(child);
@@ -29,7 +31,7 @@ function fixture(t) {
       querySelector: () => null,
       querySelectorAll: selector => selector.startsWith('[role="menuitem"]')
         ? node.children.filter(child => child.getAttribute('role') === 'menuitem' && !child.disabled)
-        : selector.startsWith(':scope > button') ? node.children.filter(child => child.tagName === 'button') : [],
+        : selector.startsWith(':scope > button') ? node.children.filter(child => child.tagName === 'button' && (!selector.includes(':not([data-later])') || !child.hasAttribute('data-later'))) : [],
       matches: () => node.open,
       getBoundingClientRect: () => ({ top: 40, right: 400, bottom: 60, width: 210, height: 160 }),
       getClientRects: () => node.visible ? [{}] : [],
@@ -61,7 +63,7 @@ function fixture(t) {
     Object.defineProperty(globalThis, name, { value, configurable: true });
     t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
   }
-  function card({ title = 'Demo task', reset = false, pull = false, later = false } = {}) {
+  function card({ title = 'Demo task', reset = false, pull = false, later = false, noteDisabled = false } = {}) {
     const titleRow = element('div'), actions = element('div');
     const action = (label, dataset) => {
       const button = element('button', dataset);
@@ -70,6 +72,7 @@ function fixture(t) {
     };
     titleRow.append(action('Rename task', { rename: 'chat:demo' }), action('Add note', { note: 'chat:demo' }));
     actions.append(action('Open Terminal', {}), action(later ? 'Move to Open' : 'Move to On Hold', { later: 'demo' }));
+    titleRow.children[1].disabled = noteDisabled;
     const link = pull ? action('Open PR #42', {}) : null;
     const resetAction = reset ? action('Use Settings', { autoReset: 'demo' }) : null;
     const item = {
@@ -80,7 +83,7 @@ function fixture(t) {
     };
     setupCardMoreActions(item, { id: 'demo', title, later }, resetAction ? { querySelector: () => resetAction } : null);
     const [trigger, menu] = titleRow.children;
-    return { trigger, menu, action: key => menu.children.find(child => child.dataset.moreAction === key) };
+    return { trigger, menu, actions, link, resetAction, action: key => menu.children.find(child => child.dataset.moreAction === key) };
   }
   function redraw(options) {
     const restore = preserveCardMoreActions(document);
@@ -97,12 +100,12 @@ function fixture(t) {
 test('background redraws keep the menu open and retain its selected action with fresh controls', t => {
   const f = fixture(t);
   f.document.current.trigger.click();
-  f.document.current.action('reset').focus();
+  f.document.current.action('note').focus();
   for (let index = 0; index < 5; index++) {
     const current = f.redraw({ title: `Demo task ${index}`, reset: true, pull: true });
     assert.equal(current.menu.open, true);
     assert.equal(current.trigger.getAttribute('aria-expanded'), 'true');
-    assert.equal(f.document.activeElement, current.action('reset'), 'new PR actions must not shift keyboard selection');
+    assert.equal(f.document.activeElement, current.action('note'), 'new PR actions must not shift keyboard selection');
     assert.equal(current.action('rename').getAttribute('aria-label'), `Rename task: Demo task ${index}`);
   }
 });
@@ -119,9 +122,10 @@ test('an unchanged connected menu retains its focus without being reopened', t =
 
 test('removed or hidden tasks do not reopen their menus and unavailable actions fall back safely', t => {
   const f = fixture(t);
+  f.document.current = f.card({ pull: true });
   f.document.current.trigger.click();
-  f.document.current.action('reset').focus();
-  const next = f.redraw({ reset: false });
+  f.document.current.action('note').focus();
+  const next = f.redraw({ noteDisabled: true });
   assert.equal(f.document.activeElement, next.action('rename'));
   const restore = preserveCardMoreActions(f.document);
   next.trigger.visible = false;
@@ -148,11 +152,45 @@ test('choosing an action closes before its pending-state redraw and uses the lat
   f.document.current.trigger.click();
   const latest = f.redraw({ title: 'Updated demo task' });
   let clicked = false;
-  latest.action('later').addEventListener('click', () => {
+  latest.action('note').addEventListener('click', () => {
     clicked = true;
     assert.equal(latest.menu.open, false, 'capture dismissal must precede the action handler');
     assert.equal(f.redraw({ later: true }).menu.open, false);
   });
-  latest.action('later').click();
+  latest.action('note').click();
   assert.equal(clicked, true);
+});
+
+test('hold controls stay in the footer and settings reset is absent from More', t => {
+  const f = fixture(t);
+  for (const later of [false, true]) {
+    const current = f.card({ later, reset: true });
+    assert.equal(current.action('later'), undefined);
+    assert.equal(current.action('reset'), undefined);
+    const hold = current.actions.children.find(child => child.hasAttribute('data-later'));
+    assert.ok(hold);
+    assert.equal(hold.getAttribute('aria-label'), `${later ? 'Move to Open' : 'Move to On Hold'}: Demo task`);
+  }
+});
+
+test('card auto-resolve overrides omit reset while details retain it', t => {
+  fixture(t);
+  const task = { id: 'demo', title: 'Demo task', autoResolveOverride: false };
+  const changes = [];
+  for (const location of ['card', 'detail', 'list']) {
+    const control = createTaskAutoResolveControl(task, { enabled: true }, { location, onChange: value => changes.push(value) });
+    const reset = control.children.find(child => child.hasAttribute('data-auto-reset'));
+    assert.equal(Boolean(reset), location !== 'card');
+    if (reset) reset.click();
+    control.children[0].click();
+  }
+  assert.deepEqual(changes, [true, null, true, null, true]);
+});
+
+test('linked PR stays in the footer instead of More', t => {
+  const f = fixture(t);
+  const current = f.card({ pull: true });
+  assert.ok(current.link);
+  assert.equal(current.link.parent, undefined, 'menu must not move the footer PR link');
+  assert.equal(current.action('Open PR #42'), undefined);
 });
