@@ -37,6 +37,9 @@ const preferences = openPreferences(dbFile);
 // SQLite locks never cross the Docker Desktop filesystem boundary.
 const connectorDirectory = join(dirname(stateFile), 'connector');
 const connector = openConnectorStore(connectorDirectory);
+// Queued IPC belongs to the previous server process. Discard it before the
+// connector can claim work; interrupted Todos are recovered as uncertain below.
+connector.discardOutstanding();
 const host = hostClient(connectorDirectory);
 const board = await createBoard(stateFile, days, instances, host, { todayFirst: true });
 let publish = () => {};

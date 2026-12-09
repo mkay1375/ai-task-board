@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { openConnectorStore } from '../src/connector/bridge.mjs';
+import { openBoardStore } from '../src/storage/board-store.mjs';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 async function fixture(t) {
@@ -111,7 +112,7 @@ test('connector HTTP rejects malformed and cross-origin requests without consumi
   assert.equal((await f.post('/api/connector/complete', { id, result: { value: 'x'.repeat(32 * 1024 * 1024) } })).status, 413);
 });
 
-test('claimed dispatches are never replayed after server restart and expired queue rows are cleaned up', { timeout: 20000 }, async t => {
+test('server restart discards pending and active dispatches and recovers interrupted Todos as uncertain', { timeout: 20000 }, async t => {
   const f = await fixture(t);
   const queue = openConnectorStore(join(f.directory, 'connector'));
   const active = randomUUID();
@@ -121,8 +122,19 @@ test('claimed dispatches are never replayed after server restart and expired que
   queue.close();
   assert.equal((await (await f.post('/api/connector/claim', {})).json()).request.id, active);
   await f.stop();
+  const pending = randomUUID();
+  const staleQueue = openConnectorStore(join(f.directory, 'connector'));
+  staleQueue.enqueue(pending, 'send', { taskId: 'interrupted-draft' }, Date.now() + 45000);
+  staleQueue.close();
+  const store = openBoardStore(join(f.directory, 'board.sqlite'));
+  const todo = { id: 'interrupted-draft', instanceId: 'local', title: 'Synthetic interrupted task',
+    prompt: 'Synthetic prompt', cwd: '/workspace/demo-project', skills: [], status: 'sending' };
+  store.transaction(() => store.replaceTodos(new Map(), new Map([[todo.id, todo]])));
+  store.close();
   await f.start();
   assert.equal((await (await f.post('/api/connector/claim', {})).json()).request, null);
+  const board = await (await fetch(f.url + '/api/board')).json();
+  assert.equal(board.todos.find(saved => saved.id === todo.id).status, 'uncertain');
   const reopened = openConnectorStore(join(f.directory, 'connector'));
   assert.equal(reopened.claim(), null);
   assert.equal(reopened.result(active), null);

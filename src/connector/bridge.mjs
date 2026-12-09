@@ -5,8 +5,9 @@ import { watchFile } from '../sync/watch-file.mjs';
 
 export const connectorDatabase = directory => join(directory, 'connector.sqlite');
 
-// DELETE journaling works across the Mac/Docker bind mount without a shared
-// WAL memory region. Never keep a transaction open while dispatching a request.
+// Only the board server opens this queue database. The Mac connector uses
+// localhost HTTP: file locks do not cross Docker Desktop reliably. Never keep
+// a transaction open while dispatching a request.
 export function openConnectorStore(directory) {
   const database = openDatabase(connectorDatabase(directory));
   try {
@@ -37,6 +38,7 @@ export function openConnectorStore(directory) {
     const result = database.prepare(`SELECT result FROM connector_requests WHERE id = ? AND state = 'done'`);
     const remove = database.prepare('DELETE FROM connector_requests WHERE id = ?');
     const cleanup = database.prepare('DELETE FROM connector_requests WHERE expires <= ?');
+    const discard = database.prepare('DELETE FROM connector_requests');
     const notify = database.prepare(`INSERT INTO connector_notifications VALUES ('codex', ?)
       ON CONFLICT(name) DO UPDATE SET revision = excluded.revision`);
     const revision = database.prepare(`SELECT revision FROM connector_notifications WHERE name = 'codex'`);
@@ -50,6 +52,9 @@ export function openConnectorStore(directory) {
       result(id) { const row = result.get(id); return row ? JSON.parse(row.result) : null; },
       remove(id) { remove.run(id); },
       cleanup(now = Date.now()) { cleanup.run(now); },
+      // Only server startup may discard requests: every caller from the previous
+      // process is gone, including pending sends that must never dispatch later.
+      discardOutstanding() { return discard.run().changes; },
       notify() { notify.run(randomUUID()); },
       revision() { return revision.get()?.revision ?? null; },
       close() { database.close(); },
