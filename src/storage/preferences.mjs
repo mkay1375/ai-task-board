@@ -1,6 +1,10 @@
 import { openDatabase } from './database.mjs';
 import { preferenceKeys } from '../../public/preferences.js';
 
+// Count UTF-16 code units, as browser storage does. JSON escaping can expand
+// this to six bytes per character; the HTTP route permits a 32 MiB body.
+export const preferenceCharacterLimit = 5 * 1024 * 1024;
+
 const invalid = () => Object.assign(new Error('Send known preference keys with text values or null.'), { status: 400 });
 
 export function openPreferences(file) {
@@ -24,13 +28,22 @@ export function openPreferences(file) {
       if (!importing && !Object.hasOwn(body, 'changes')) throw invalid();
       const values = importing ? body.legacy : body.changes;
       if (!values || typeof values !== 'object' || Array.isArray(values)) throw invalid();
+      let characters = 0;
       for (const [key, value] of Object.entries(values)) {
         if (!preferenceKeys.includes(key) || (typeof value !== 'string' && (value !== null || importing)) ||
-            (typeof value === 'string' && value.length > 65536)) throw invalid();
+            (typeof value === 'string' && value.length > preferenceCharacterLimit)) throw invalid();
+        characters += value?.length || 0;
+        if (characters > preferenceCharacterLimit) throw invalid();
       }
       db.exec('BEGIN IMMEDIATE');
       try {
         if (!importing || !migrated.get()) {
+          const next = list();
+          for (const [key, value] of Object.entries(values)) {
+            if (value === null) delete next[key];
+            else if (!importing || !Object.hasOwn(next, key)) next[key] = value;
+          }
+          if (Object.values(next).reduce((total, value) => total + value.length, 0) > preferenceCharacterLimit) throw invalid();
           for (const [key, value] of Object.entries(values)) {
             if (value === null) remove.run(key);
             else (importing ? seed : put).run(key, value);
