@@ -131,8 +131,9 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .lane-symbol{height:11px;width:11px;border:1.7px solid var(--muted);border-radius:50%;display:grid;place-items:center}
 .lane-symbol.open{border-color:var(--blue);background:linear-gradient(90deg,var(--blue) 50%,transparent 50%)}
 .lane-symbol.later{border-color:var(--purple);background:var(--purple)}
-.lane-symbol.resolved{background:var(--green);border-color:var(--green);color:var(--surface)}
-.lane-symbol.resolved .icon{width:8px;height:8px;stroke-width:3}
+.lane-symbol.resolved{display:block;flex-shrink:0;border:0;background:none;color:var(--green)}
+.lane-symbol.resolved .icon{display:block;width:11px;height:11px;stroke:none}
+.resolved-check{fill:none;stroke:var(--surface);stroke-width:2.2}
 .lane-count{font-size:12px;background:var(--hover);color:var(--muted);border-radius:5px;padding:2px 5px;min-width:18px;text-align:center}
 .lane-hint{font-size:12px;color:var(--muted)}
 .group{margin-bottom:20px}

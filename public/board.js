@@ -606,7 +606,7 @@ function renderTasks(force = false) {
     const taskRow = row.querySelector('.list-row');
     const entry = visible[index];
     row.dataset.taskPendingKey = entryKey(entry);
-    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('check') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title, { pending: entry.task.titlePending })}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
+    const open = taskOpenControl(entry, taskClickActions(entry, cardClick.value).primary, 'list-task', `<span class="lane-symbol ${entry.lane}">${entry.lane === 'resolved' ? icon('resolved') : ''}</span><span><strong class="task-markdown">${renderTitle(entry.task.title, { pending: entry.task.titlePending })}</strong><small>${laneNames[entry.lane]}${entry.task.pull ? ` · PR #${html(entry.task.pull.number)}` : ''}</small></span>`, true);
     row.querySelector('.list-task-slot').replaceWith(open);
     taskRow.addEventListener('click', event => {
       if (!event.target.closest('a, button')) open.click();
