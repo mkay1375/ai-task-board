@@ -1,5 +1,5 @@
-import { basename, dirname, join } from 'node:path';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { openBoardStore } from '../storage/board-store.mjs';
 import { autoResolveDelayMs, reconcileAutoResolve, reconcileClosedPull } from './auto-resolve.mjs';
 import { openThreadStore } from '../integrations/codex.mjs';
 import { mainProjectFolder } from '../integrations/project-folder.mjs';
@@ -20,41 +20,38 @@ async function inBatches(items, action) {
 }
 
 export async function createBoard(stateFile, historyDays, instances, host, { todayFirst = false } = {}) {
-  const settingsFile = join(dirname(stateFile), 'settings.json');
+  const store = openBoardStore(stateFile, { legacyId: instances.legacyId });
   let autoResolve = { enabled: true, delaySeconds: autoResolveDelayMs / 1000, shortTaskSeconds: 120, maxUserMessages: 3, resolvePulls: true };
   const validAutoResolve = value => typeof value?.enabled === 'boolean' &&
     (value.resolvePulls === undefined || typeof value.resolvePulls === 'boolean') &&
     Number.isInteger(value.delaySeconds) && value.delaySeconds >= 1 && value.delaySeconds <= 3600 &&
     (value.maxUserMessages === undefined || (Number.isSafeInteger(value.maxUserMessages) && value.maxUserMessages >= 0 && value.maxUserMessages <= 1000000)) &&
     (value.shortTaskSeconds === undefined || (Number.isInteger(value.shortTaskSeconds) && value.shortTaskSeconds >= 1 && value.shortTaskSeconds <= 86400));
-  try {
-    const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
-    if (!validAutoResolve(saved.autoResolve)) throw new Error('Invalid auto-resolve settings.');
-    autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds, shortTaskSeconds: saved.autoResolve.shortTaskSeconds ?? 120, maxUserMessages: saved.autoResolve.maxUserMessages ?? 3, resolvePulls: saved.autoResolve.resolvePulls ?? true };
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+  {
+    const saved = store.setting('settings');
+    if (saved !== null) {
+      if (!validAutoResolve(saved.autoResolve)) throw new Error('Invalid auto-resolve settings.');
+      autoResolve = { enabled: saved.autoResolve.enabled, delaySeconds: saved.autoResolve.delaySeconds, shortTaskSeconds: saved.autoResolve.shortTaskSeconds ?? 120, maxUserMessages: saved.autoResolve.maxUserMessages ?? 3, resolvePulls: saved.autoResolve.resolvePulls ?? true };
+    }
   }
-  const layoutFile = join(dirname(stateFile), 'column-layout.json');
   const validColumns = value => Array.isArray(value) && value.every(id => ['todo', 'open', 'later', 'resolved'].includes(id));
   let columnLayout = null;
-  try {
-    const saved = JSON.parse(await readFile(layoutFile, 'utf8'));
-    if ((saved.widthMode !== undefined && !['full', 'limited'].includes(saved.widthMode)) || !validColumns(saved.collapsedColumns) || !Number.isSafeInteger(saved.revision) || saved.revision < 1) throw new Error('Invalid column layout.');
-    columnLayout = saved;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+  {
+    const saved = store.setting('column-layout');
+    if (saved !== null) {
+      if ((saved.widthMode !== undefined && !['full', 'limited'].includes(saved.widthMode)) || !validColumns(saved.collapsedColumns) || !Number.isSafeInteger(saved.revision) || saved.revision < 1) throw new Error('Invalid column layout.');
+      columnLayout = saved;
+    }
   }
   let tasks = new Map();
-  try {
-    const saved = JSON.parse(await readFile(stateFile, 'utf8'));
+  {
+    const saved = store.tasks();
     for (const task of saved) {
       const instanceId = task.instanceId || instances.legacyId;
       const threadId = task.threadId || task.id;
       const id = `${instanceId}-${threadId}`;
       tasks.set(id, { ...task, id, threadId, instanceId });
     }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
   }
 
   let loadedDays = todayFirst ? 0 : historyDays;
@@ -83,24 +80,26 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   function commit(change) {
     const operation = writes.then(async () => {
       const updated = new Map(tasks);
-      await change(updated);
+      const settings = new Map();
+      const afterCommit = [];
+      await change(updated, settings, afterCommit);
       // Compare the final merged state so concurrent readers and manual actions
       // share one persistent clock. Discovery alone is not a status transition.
       const now = Date.now() / 1000;
       for (const [id, task] of updated) {
         const previous = tasks.get(id);
-        if (previous && !equal(statusKey(previous), statusKey(task))) {
+        if (previous && previous !== task && !equal(statusKey(previous), statusKey(task))) {
           updated.set(id, { ...task, statusChangedAt: now });
         }
       }
-      const serialized = JSON.stringify([...updated.values()]);
-      if (serialized === JSON.stringify([...tasks.values()])) return;
-      await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
-      const tmp = `${stateFile}.${process.pid}.tmp`;
-      await writeFile(tmp, serialized, { mode: 0o600 });
-      await rename(tmp, stateFile);
+      const changed = store.transaction(() => {
+        const changed = store.replaceTasks(tasks, updated);
+        for (const [key, value] of settings) store.saveSetting(key, value);
+        return changed;
+      });
       tasks = updated;
-      emit();
+      for (const apply of afterCommit) apply();
+      if (changed) emit();
     });
     writes = operation.catch(() => {});
     return operation;
@@ -385,6 +384,7 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
   }
 
   return {
+    close: () => store.close(),
     refresh,
     refreshLocal,
     refreshGithub,
@@ -397,15 +397,12 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     async saveColumnLayout(value, widthMode) {
       if (!validColumns(value) || (widthMode !== undefined && !['full', 'limited'].includes(widthMode))) return false;
       const columns = [...new Set(value)];
-      await commit(async () => {
+      await commit(async (_current, settings, afterCommit) => {
         const next = { collapsedColumns: columns, revision: (columnLayout?.revision || 0) + 1 };
         const width = widthMode ?? columnLayout?.widthMode;
         if (width !== undefined) next.widthMode = width;
-        await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
-        const tmp = `${layoutFile}.${process.pid}.tmp`;
-        await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
-        await rename(tmp, layoutFile);
-        columnLayout = next;
+        settings.set('column-layout', next);
+        afterCommit.push(() => { columnLayout = next; });
       });
       emit();
       return true;
@@ -413,12 +410,9 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
     async saveAutoResolve(value) {
       if (!validAutoResolve(value)) return false;
       const next = { enabled: value.enabled, delaySeconds: value.delaySeconds, shortTaskSeconds: value.shortTaskSeconds ?? autoResolve.shortTaskSeconds, maxUserMessages: value.maxUserMessages ?? autoResolve.maxUserMessages, resolvePulls: value.resolvePulls ?? autoResolve.resolvePulls };
-      await commit(async current => {
-        await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
-        const tmp = `${settingsFile}.${process.pid}.tmp`;
-        await writeFile(tmp, JSON.stringify({ autoResolve: next }), { mode: 0o600 });
-        await rename(tmp, settingsFile);
-        autoResolve = next;
+      await commit(async (current, settings, afterCommit) => {
+        settings.set('settings', { autoResolve: next });
+        afterCommit.push(() => { autoResolve = next; });
         for (const [id, task] of current) {
           if (task.autoResolve?.state === 'pending' && (!taskAutoResolveEnabled(task, next) ||
               (!next.resolvePulls && ['merged', 'closed'].includes(task.pullState)) ||
@@ -431,12 +425,13 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
       return true;
     },
     snapshot() {
+      const visible = store.visibleTaskIds(instances.all().filter(instance => instance.enabled).map(instance => instance.id), historySince());
       return {
         serverNow: Date.now(), historySince: historySince(), hasMore: todayFirst && loadedDays < 365, loadedDays,
         lastSync, refreshing: localRuns.size > 0, githubRefreshing: Boolean(githubRefreshing), sources,
         columnLayout: columnLayout ? { ...columnLayout, collapsedColumns: [...columnLayout.collapsedColumns] } : null,
         instances: instances.publicList(), autoResolve: { ...autoResolve },
-        tasks: [...tasks.values()].filter(task => instances.get(task.instanceId)?.enabled && (task.later || task.updatedAt >= historySince()))
+        tasks: [...tasks.values()].filter(task => visible.has(task.id))
           .map(({ repo, revision, pull, threadId, reply: _reply, ...task }) => ({
           openUrl: instances.link(task.instanceId, threadId),
           ...task, resolvePulls: autoResolve.resolvePulls, title: task.customTitle || task.title, repository: repo ? `${repo.owner}/${repo.name}` : null,

@@ -1,3 +1,4 @@
+import { preferenceStorage } from './preferences.js';
 import { projectName } from './board-model.js';
 import { setupSkillAutocomplete } from './skill-autocomplete.js';
 
@@ -25,7 +26,7 @@ export function setupTodos(request, reload, onSaved = () => {}) {
   let board;
   let preferences = {};
   try {
-    const stored = JSON.parse(localStorage.getItem(preferencesKey));
+    const stored = JSON.parse(preferenceStorage.getItem(preferencesKey));
     if (stored && typeof stored === 'object' && !Array.isArray(stored)) preferences = stored;
   } catch {}
 
@@ -39,7 +40,7 @@ export function setupTodos(request, reload, onSaved = () => {}) {
         [instance.value]: { cwd: folder.value, model: model.value, reasoningEffort: reasoning.value },
       },
     };
-    try { localStorage.setItem(preferencesKey, JSON.stringify(preferences)); } catch {}
+    try { preferenceStorage.setItem(preferencesKey, JSON.stringify(preferences)); } catch {}
   }
 
   function message(element, value = '') {

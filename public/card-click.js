@@ -1,7 +1,8 @@
+import { preferenceStorage } from './preferences.js';
 const storageKey = 'ai-board-card-click';
 const normalize = value => value === 'details' ? 'details' : 'codex';
 
-export function createCardClickPreference(getStorage = () => localStorage) {
+export function createCardClickPreference(getStorage = () => preferenceStorage) {
   let value = 'codex';
   try { value = normalize(getStorage().getItem(storageKey)); } catch {}
   return {

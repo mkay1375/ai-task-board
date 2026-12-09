@@ -1,6 +1,7 @@
+import { preferenceStorage } from './preferences.js';
 import { entryStatusKey, taskStatusFilters } from './board-model.js';
 
-export function setupStatusFilter(root, chipsRow, onChange, storage = () => localStorage) {
+export function setupStatusFilter(root, chipsRow, onChange, storage = () => preferenceStorage) {
   const document = root.ownerDocument;
   const window = document.defaultView;
   const find = id => document.getElementById(id);
