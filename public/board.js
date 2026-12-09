@@ -21,6 +21,7 @@ import { setupDialogDismiss } from './dialog-dismiss.js';
 import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 import { createTaskAutoResolveControl } from './task-auto-resolve.js';
+import { setupCardMoreActions } from './card-more-actions.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -395,7 +396,7 @@ function card(entry) {
   }
   if (actions.childElementCount) footer.append(actions);
   if (kind === 'chat') {
-    if (!isDone(task)) item.querySelector('.card-top-row').insertBefore(taskAutoControl(task), item.querySelector('.card-drag-handle'));
+    setupCardMoreActions(item, task, isDone(task) ? null : taskAutoControl(task));
     item.insertAdjacentHTML('beforeend', autoResolveMarkup(task));
   }
   return item;
@@ -763,7 +764,8 @@ async function moveTask(task, lane, focusRole) {
       const key = focusRole === 'drag' ? `chat:${task.id}` : task.id;
       const control = [...$('board').querySelectorAll('button, [data-drag-task]')].find(el => el.dataset[attribute] === key && el.getClientRects().length);
       const currentLane = entries().find(entry => entry.kind === 'chat' && entry.task.id === task.id)?.lane;
-      ((focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
+      const more = focusRole === 'later' && [...$('board').querySelectorAll('.task-card')].find(card => card.dataset.highlightKey === `chat:${task.id}`)?.querySelector('.card-more-trigger');
+      (more || (focusRole === 'drag' ? control?.querySelector('.card-drag-handle') : control) || $(`lane-${currentLane}`)?.querySelector('.column-toggle'))?.focus({ preventScroll: true });
     }
   }
 }

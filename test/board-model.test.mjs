@@ -32,13 +32,13 @@ test('other statuses use their change time without reusing an old completion or 
   assert.equal(activityChangedAt({ codexStatus: 'Last turn completed', createdAt: 100, updatedAt: NaN }), null);
 });
 
-test('status ages show seconds, minutes, hours, and days and clamp clock skew', () => {
-  assert.equal(formatTimeAgo(1000, 1000), '0s ago');
-  assert.equal(formatTimeAgo(1000, 60999), '59s ago');
+test('status ages show Now below a minute, then minutes, hours, and days, and clamp clock skew', () => {
+  assert.equal(formatTimeAgo(1000, 1000), 'Now');
+  assert.equal(formatTimeAgo(1000, 60999), 'Now');
   assert.equal(formatTimeAgo(1000, 61000), '1m ago');
   assert.equal(formatTimeAgo(1000, 3601000), '1h ago');
   assert.equal(formatTimeAgo(1000, 172801000), '2d ago');
-  assert.equal(formatTimeAgo(1000, 0), '0s ago');
+  assert.equal(formatTimeAgo(1000, 0), 'Now');
 });
 
 test('running time uses the current turn only and formats elapsed seconds, minutes, and hours', () => {

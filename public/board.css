@@ -952,6 +952,12 @@ body { min-width:280px; }
 .task-auto-reset .icon{width:12px;height:12px}
 .detail-state:has(.task-auto-control){flex-wrap:wrap}
 .detail-state .task-auto-control{margin-inline-start:auto}
+.card-title-row>.card-more-trigger{color:var(--muted)}
+.card-more-menu{position:fixed;inset:auto;margin:0;padding:5px;width:210px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.card-more-menu .card-more-action{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;height:auto;min-height:34px;padding:8px 10px;border-radius:4px;color:var(--ink);font-size:12px;text-align:left;white-space:normal}
+.card-more-action>.icon{width:14px;height:14px;color:var(--muted)}
+.card-more-menu .card-more-action:hover,.card-more-menu .card-more-action:focus-visible{background:var(--hover)}
+.card-more-menu .card-more-action:focus-visible{outline-offset:-2px}
 .list-row>.status{min-width:0}
 .list-row .status-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .list-task>span:last-child{min-width:0}

@@ -54,8 +54,8 @@ Remove individual selections with the chips below the toolbar, or choose **Reset
 
 Running tasks show elapsed time for the current turn beside **Codex running**, for example **2m 5s**. It updates every second in Board, List, and task details, and survives page refreshes. A new turn starts a new timer. Elapsed time is shown only when Codex supplies the current turn's start time. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating to load the timing changes, then reload the page.
 
-Other statuses show **x ago** in that same position, for example **20s ago**,
-**3m ago**, **2h ago**, or **1d ago**. Completed turns use their recorded finish
+Other statuses show **Now** for ages under a minute, then **x ago** in that same
+position, for example **3m ago**, **2h ago**, or **1d ago**. Completed turns use their recorded finish
 time; manually resolved tasks, automatic resolution, and merged PRs use their
 corresponding resolution time. Waiting, failed, PR-open, and other activity use
 the last known status change. The last activity timestamp is a fallback when a
@@ -84,7 +84,7 @@ Open a task’s details and choose **Rename task** to change its title. Saved an
 Each open task has a **Clock check** icon in its header. Accent color means
 auto-resolve is On; gray means Off. Click it or focus it and press Space or Enter
 to set a task-specific override. Hover for its current state and whether it
-follows Settings. The adjacent **Use Settings** arrow restores the current board default.
+follows Settings. **More → Use Settings** restores the current board default.
 Overrides persist across syncs, browser reloads, and server restarts. Turning a
 task Off immediately cancels its pending countdown. Turning it On uses the
 normal eligibility rules; it does not undo a cancelled countdown for the same
@@ -92,9 +92,9 @@ answer. The countdown, short-task and message limits, and PR rule still come
 from Board settings. Changing the default updates tasks that follow Settings;
 explicit overrides keep their own On or Off choice.
 
-Cards omit creation dates. The pencil and note icons remain beside the title;
-Terminal, PR links, Move to On Hold/Open, and Resolve remain directly available
-in the footer. The Clock check icon is also available in List and task details.
+Cards omit creation dates and keep the footer for activity and Resolve. Open
+**More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
+and Move to On Hold/Open. The Clock check icon is also available in List and task details.
 Restart the board and reload the page after updating; no connector restart or
 installer rerun is needed.
 
@@ -127,11 +127,11 @@ connector restart or installer rerun is needed.
 Screenshots with synthetic tasks: [light appearance](images/title-shimmer-light.jpg)
 and [dark appearance](images/title-shimmer-dark.jpg).
 
-Use the small pencil beside a task title to rename it in place. The tick saves
+Choose **More → Rename task** on a card to rename it in place. The tick saves
 and the cross cancels; Enter saves a title and Escape cancels an edit.
-Click the note icon beside the rename pencil, or click an existing note, to edit
-board context. Cards without notes use no extra row; the icon is highlighted when
-a note is saved. In task details, **Add note** remains beneath the title.
+Choose **More → Add note / Edit note**, or click an existing note, to edit
+board context. Cards without notes use no extra row. In task details,
+**Add note** remains beneath the title.
 Use the tick or Ctrl/Cmd+Enter to save a note and the cross or Escape to cancel.
 Clear its text and save to remove it. Longer notes have a three-line preview with
 **Show more**.
