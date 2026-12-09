@@ -60,6 +60,20 @@ Remove individual selections with the chips below the toolbar, or choose **Reset
 
 Running tasks show elapsed time for the current turn beside **Codex running**, for example **2m 5s**. It updates every second in Board, List, and task details, and survives page refreshes. A new turn starts a new timer. Elapsed time is shown only when Codex supplies the current turn's start time. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating to load the timing changes, then reload the page.
 
+Running cards also have a thin runtime bar attached to their bottom edge. It
+refills every 30 minutes: a pale blue-to-amber gradient for the first pass,
+amber-to-peach for the second, and solid peach for the third. Each gradient
+spans the full card width; elapsed time reveals it without stretching. After
+90 minutes the bar stays full while the timer keeps counting. It measures
+elapsed time, not estimated completion. A new turn resets the bar; completed,
+waiting, and resolved tasks do not show it. Tasks without a reliable turn start
+time omit it. Rebuild and restart the board, then reload the page; no connector
+restart or installer rerun is needed for this visual update.
+
+![Runtime bars on running cards with synthetic tasks](images/runtime-bars-light.jpg)
+
+[View runtime bars in dark appearance](images/runtime-bars-dark.jpg).
+
 Other statuses show **Now** for ages under a minute, then **x ago** in that same
 position, for example **3m ago**, **2h ago**, or **1d ago**. Completed turns use their recorded finish
 time; manually resolved tasks, automatic resolution, and merged PRs use their
