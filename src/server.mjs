@@ -3,12 +3,13 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadInstances } from './integrations/instances.mjs';
-import { hostClient } from './connector/bridge.mjs';
+import { hostClient, openConnectorStore } from './connector/bridge.mjs';
+import { databasePath } from './storage/database.mjs';
+import { openPreferences } from './storage/preferences.mjs';
 import { loadTodos } from './board/todos.mjs';
 import { createBoard } from './board/board.mjs';
 import { parsePullUrl } from './integrations/github.mjs';
 import { watchCodexHomes } from './sync/local-changes.mjs';
-import { watchFile } from './sync/watch-file.mjs';
 import { createBoardStream } from './board/board-stream.mjs';
 
 function numericSetting(name, fallback, min, max) {
@@ -27,23 +28,31 @@ const pollSeconds = numericSetting('AI_BOARD_POLL_SECONDS', 60, 10, 3600);
 const days = numericSetting('AI_BOARD_HISTORY_DAYS', 14, 1, 365);
 const stateFile = process.env.AI_BOARD_STATE
   ? resolve(process.env.AI_BOARD_STATE)
-  : fileURLToPath(new URL('../.board/tasks.json', import.meta.url));
+  : fileURLToPath(new URL('../.board/board.sqlite', import.meta.url));
 await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
-const instances = await loadInstances(join(dirname(stateFile), 'instances.json'));
-const host = hostClient(join(dirname(stateFile), 'connector'));
+const dbFile = databasePath(stateFile);
+const instances = await loadInstances(dbFile, { tasksFile: stateFile });
+const preferences = openPreferences(dbFile);
+// The server owns both databases; the Mac connector uses the HTTP bridge so
+// SQLite locks never cross the Docker Desktop filesystem boundary.
+const connectorDirectory = join(dirname(stateFile), 'connector');
+const connector = openConnectorStore(connectorDirectory);
+const host = hostClient(connectorDirectory);
 const board = await createBoard(stateFile, days, instances, host, { todayFirst: true });
 let publish = () => {};
-const todos = await loadTodos(join(dirname(stateFile), 'todos.json'), instances, host, () => {
+const todos = await loadTodos(dbFile, instances, host, () => {
   void board.refreshLocal();
 }, () => publish());
 function snapshot() {
   const state = board.snapshot();
   const savedTodos = todos.list();
-  state.tasks = state.tasks.map(task => ({ ...task, note: task.note ?? savedTodos.find(todo => `${todo.instanceId}-${todo.threadId}` === task.id)?.note ?? '' }));
+  state.tasks = state.tasks.map(task => ({ ...task,
+    note: task.note ?? todos.noteForThread(task.instanceId, task.id.slice(task.instanceId.length + 1)),
+  }));
   const imported = new Set(state.tasks.map(task => task.id));
   return { ...state, tasks: state.tasks.map(task => ({ ...task,
     projectOpenUrl: instances.projectLink(task.instanceId, task.mainProjectFolder || task.projectFolder || task.cwd),
-  })), pollSeconds, todos: todos.list().filter(todo =>
+  })), pollSeconds, todos: savedTodos.filter(todo =>
     todo.status !== 'sent' || !imported.has(`${todo.instanceId}-${todo.threadId}`)).map(todo => ({
       ...todo, openUrl: todo.threadId ? instances.link(todo.instanceId, todo.threadId) : null,
       projectOpenUrl: instances.projectLink(todo.instanceId, todo.projectFolder || todo.cwd),
@@ -58,11 +67,9 @@ function updateWatches() {
     .map(instance => instance.home));
 }
 updateWatches();
-// Host notifications cross the Docker boundary as a tiny atomic file. The
-// short fallback catches missed bind-mount notifications without copying stores.
-watchFile(join(dirname(stateFile), 'connector', 'changes.json'), () => { void board.refreshLocal(); }, { pollMs: 50 });
 const files = {
   '/': ['index.html', 'text/html'],
+  '/preferences.js': ['preferences.js', 'text/javascript'],
   '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
   '/task-actions.js': ['task-actions.js', 'text/javascript'],
   '/bulk-done.js': ['bulk-done.js', 'text/javascript'],
@@ -136,8 +143,45 @@ const server = createServer(async (req, res) => {
   }
 
   try {
+    if (method === 'GET' && path === '/api/connector/instances') {
+      return json(res, 200, { instances: instances.publicList() });
+    }
+    if (method === 'POST' && ['/api/connector/claim', '/api/connector/notify'].includes(path)) {
+      const value = await readJson(req, 4096);
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length) {
+        return json(res, 400, { error: 'Send an empty connector request.' });
+      }
+      if (path === '/api/connector/claim') {
+        connector.cleanup();
+        return json(res, 200, { request: connector.claim() });
+      }
+      connector.notify();
+      void board.refreshLocal();
+      return json(res, 200, { ok: true });
+    }
+    if (method === 'POST' && path === '/api/connector/complete') {
+      const value = await readJson(req, 32 * 1024 * 1024);
+      const result = value?.result;
+      if (!value || typeof value !== 'object' || Array.isArray(value) ||
+          Object.keys(value).length !== 2 || !Object.hasOwn(value, 'id') || !Object.hasOwn(value, 'result') ||
+          typeof value.id !== 'string' || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.id) ||
+          !result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length !== 1 ||
+          !(Object.hasOwn(result, 'value') || (Object.hasOwn(result, 'error') && typeof result.error === 'string'))) {
+        return json(res, 400, { error: 'Send a connector request ID and a value or error result.' });
+      }
+      // A repeated reply or a client that has already timed out is a harmless
+      // acknowledgement. Completing a request never makes it claimable again.
+      connector.complete(value.id, result);
+      return json(res, 200, { ok: true });
+    }
     if (method === 'GET' && path === '/api/events') {
       return events.connect(req, res);
+    }
+    if (method === 'GET' && path === '/api/preferences') {
+      return json(res, 200, preferences.list());
+    }
+    if (method === 'POST' && path === '/api/preferences') {
+      return json(res, 200, preferences.update(await readJson(req, 32 * 1024 * 1024)));
     }
     if (method === 'GET' && path === '/api/board') {
       return json(res, 200, snapshot());
