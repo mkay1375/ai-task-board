@@ -49,9 +49,12 @@ const todos = await loadTodos(dbFile, instances, host, () => {
 function snapshot() {
   const state = board.snapshot();
   const savedTodos = todos.list();
-  state.tasks = state.tasks.map(task => ({ ...task,
-    note: task.note ?? todos.noteForThread(task.instanceId, task.id.slice(task.instanceId.length + 1)),
-  }));
+  const todoNotes = new Map();
+  for (const todo of savedTodos) {
+    const id = `${todo.instanceId}-${todo.threadId}`;
+    if (!todoNotes.has(id)) todoNotes.set(id, todo.note ?? '');
+  }
+  state.tasks = state.tasks.map(task => ({ ...task, note: task.note ?? todoNotes.get(task.id) ?? '' }));
   const imported = new Set(state.tasks.map(task => task.id));
   return { ...state, tasks: state.tasks.map(task => ({ ...task,
     projectOpenUrl: instances.projectLink(task.instanceId, task.mainProjectFolder || task.projectFolder || task.cwd),

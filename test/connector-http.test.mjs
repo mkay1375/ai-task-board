@@ -49,7 +49,7 @@ async function fixture(t) {
   const post = (path, body, origin = url, contentType = 'application/json') => fetch(url + path, { method: 'POST',
     headers: { 'Content-Type': contentType, Origin: origin }, body: JSON.stringify(body) });
   await start();
-  return { directory, url, post, start, stop };
+  return { directory, url, post, start, stop, env };
 }
 
 test('HTTP connector claims exactly once, completes results, and publishes configuration and notifications', { timeout: 20000 }, async t => {
@@ -139,4 +139,36 @@ test('server restart discards pending and active dispatches and recovers interru
   assert.equal(reopened.claim(), null);
   assert.equal(reopened.result(active), null);
   reopened.close();
+});
+
+test('board HTTP snapshots preserve task notes and the first matching Todo note', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  await f.stop();
+  // Use a synthetic mounted profile so background discovery waits on the fake
+  // connector instead of launching Codex or reading a real profile.
+  f.env.AI_BOARD_CODEX_PERSONAL_STORE = join(f.directory, 'synthetic-store');
+  const store = openBoardStore(join(f.directory, 'board.sqlite'));
+  const tasks = ['duplicates', 'empty', 'own', 'none', 'first-blank'].map(threadId => ({
+    id: `personal-${threadId}`, threadId, instanceId: 'personal', updatedAt: Date.now() / 1000,
+    ...(threadId === 'empty' ? { note: '' } : threadId === 'own' ? { note: 'Own note' } : {}),
+  }));
+  const todos = [
+    { id: 'first', threadId: 'duplicates', note: 'First Todo note' },
+    { id: 'second', threadId: 'duplicates', note: 'Later Todo note' },
+    { id: 'empty-task', threadId: 'empty', note: 'Must not override an empty task note' },
+    { id: 'own-task', threadId: 'own', note: 'Must not override a task note' },
+    { id: 'blank-first', threadId: 'first-blank' },
+    { id: 'blank-second', threadId: 'first-blank', note: 'Must not override the first blank Todo' },
+  ].map(todo => ({ ...todo, instanceId: 'personal', status: 'sent' }));
+  store.transaction(() => {
+    store.replaceTasks(new Map(), new Map(tasks.map(task => [task.id, task])));
+    store.replaceTodos(new Map(), new Map(todos.map(todo => [todo.id, todo])));
+  });
+  store.close();
+  await f.start();
+  const board = await (await fetch(f.url + '/api/board')).json();
+  assert.deepEqual(Object.fromEntries(board.tasks.map(task => [task.id, task.note])), {
+    'personal-duplicates': 'First Todo note', 'personal-empty': '', 'personal-own': 'Own note',
+    'personal-none': '', 'personal-first-blank': '',
+  });
 });

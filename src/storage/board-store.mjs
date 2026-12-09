@@ -28,7 +28,6 @@ export function openBoardStore(file, { legacyId = 'local', kind = 'tasks', tasks
           instance_id TEXT, thread_id TEXT, status TEXT, position INTEGER NOT NULL
         ) STRICT;
         CREATE INDEX IF NOT EXISTS todos_position ON todos(position);
-        CREATE INDEX IF NOT EXISTS todos_thread ON todos(instance_id, thread_id, position);
         CREATE TABLE IF NOT EXISTS instances (id TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
       `);
@@ -108,10 +107,6 @@ export function openBoardStore(file, { legacyId = 'local', kind = 'tasks', tasks
       transaction: action => transaction(db, action),
       tasks: () => parseRows(db.prepare('SELECT payload FROM tasks ORDER BY position').all()),
       todos: () => parseRows(db.prepare('SELECT payload FROM todos ORDER BY position').all()),
-      todoForThread(instanceId, threadId) {
-        const row = db.prepare('SELECT payload FROM todos WHERE instance_id = ? AND thread_id = ? ORDER BY position LIMIT 1').get(instanceId, threadId);
-        return row ? JSON.parse(row.payload) : null;
-      },
       instances() {
         if (!this.setting('instances-initialized')) return null;
         return Object.fromEntries(db.prepare('SELECT id, payload FROM instances').all().map(row => [row.id, JSON.parse(row.payload)]));

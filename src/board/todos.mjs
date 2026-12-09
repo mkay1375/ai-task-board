@@ -44,7 +44,6 @@ export async function loadTodos(file, instances, host, onSent, onChange = () => 
 
   return {
     close: () => store.close(),
-    noteForThread: (instanceId, threadId) => store.todoForThread(instanceId, threadId)?.note ?? '',
     get(id) {
       const todo = records.get(id);
       return todo ? { ...todo, skills: [...(todo.skills || [])] } : null;
