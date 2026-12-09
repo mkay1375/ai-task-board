@@ -24,7 +24,7 @@ test('empty and filtered On Hold stays available and keeps the selected mobile l
     $: element, entries: () => boardEntries({ tasks }),
     filters: overrides => ({ today: false, search, ...overrides }),
     filterEntries, groupProjects, projectKey, columnTasks, laneNames: { open: 'Open', later: 'On Hold', resolved: 'Resolved' },
-    isTaskEditing: () => false, cardDragging: false, preserveTaskFocus: () => () => {}, document: {},
+    isTaskEditing: () => false, cardDragging: false, preserveTaskFocus: () => () => {}, preserveCardMoreActions: () => () => {}, document: {},
     board: { autoResolve: { enabled: true } },
     view: 'board', mobileLane: 'later', cardClick: {}, pendingTodos: [], pendingDone: new Set(),
     renderedKey: undefined, motionContext: undefined, selectedProject: '', attentionOnly: false,

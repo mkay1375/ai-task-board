@@ -95,6 +95,8 @@ explicit overrides keep their own On or Off choice.
 Cards omit creation dates and keep the footer for activity and Resolve. Open
 **More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
 and Move to On Hold/Open. The Clock check icon is also available in List and task details.
+The More menu stays open through background updates and keeps the selected
+action focused. Choosing an action, clicking outside, or pressing Escape closes it.
 Restart the board and reload the page after updating; no connector restart or
 installer rerun is needed.
 

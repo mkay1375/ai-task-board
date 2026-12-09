@@ -21,7 +21,7 @@ import { setupDialogDismiss } from './dialog-dismiss.js';
 import { appendPullSuggestions } from './pull-suggestions.js';
 import { setupStatusFilter } from './status-filter.js';
 import { createTaskAutoResolveControl } from './task-auto-resolve.js';
-import { setupCardMoreActions } from './card-more-actions.js';
+import { setupCardMoreActions, preserveCardMoreActions } from './card-more-actions.js';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -547,6 +547,7 @@ function renderTasks(force = false) {
   const positions = nextMotionContext === motionContext ? captureCardPositions() : new Map();
   motionContext = nextMotionContext;
   const restoreTaskFocus = preserveTaskFocus(document.activeElement);
+  const restoreMoreActions = preserveCardMoreActions();
   const visible = filterEntries(all, filters());
   statusFilter.update(filterEntries(all, filters({ statuses: null })), visible.length);
   const base = filterEntries(all, filters({ project: '', attention: false }));
@@ -621,6 +622,7 @@ function renderTasks(force = false) {
   const projectCount = new Set(visible.map(e => projectKey(e.task))).size;
   $('task-total').textContent = `${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}${projectCount > 1 ? ` across ${projectCount} projects` : ''}`;
   restoreTaskFocus();
+  restoreMoreActions();
 }
 function applyTaskHighlights() {
   for (const element of document.querySelectorAll('.task-card, .list-row')) {
