@@ -133,6 +133,20 @@ describe('board query transport', () => {
     expect(client.getQueryData(boardQueryKey)).toEqual(snapshot());
     transport.close();
   });
+  it('ignores a queued event from a closed connection after a restart', () => {
+    const client = new QueryClient();
+    const transport = createBoardTransport({ client, EventSource });
+    transport.start();
+    const old = Source.current;
+    transport.close();
+    transport.start();
+    Source.current.push(snapshot('Current connection'));
+    old.push(snapshot('Closed connection'));
+    expect(
+      client.getQueryData<BoardSnapshot>(boardQueryKey)?.tasks[0].title,
+    ).toBe('Current connection');
+    transport.close();
+  });
   it('keeps short background reads quiet and cancels delayed status after unmount', async () => {
     vi.useFakeTimers();
     const onSync = vi.fn();

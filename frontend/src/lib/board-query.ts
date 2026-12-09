@@ -109,18 +109,21 @@ export function createBoardTransport({
     closed = false;
     ++sequence;
     if (Source) {
-      source = new Source('/api/events');
+      const activeSource = new Source('/api/events');
+      source = activeSource;
       source.onopen = () => {
+        if (closed || source !== activeSource) return;
         connected = true;
         schedulePoll();
       };
       source.onerror = () => {
+        if (closed || source !== activeSource) return;
         const wasConnected = connected;
         connected = false;
         if (wasConnected) schedulePoll();
       };
       source.addEventListener('board', (event) => {
-        if (closed) return;
+        if (closed || source !== activeSource) return;
         try {
           const board = JSON.parse(event.data) as BoardSnapshot;
           if (!Array.isArray(board.tasks) || !Array.isArray(board.instances))
