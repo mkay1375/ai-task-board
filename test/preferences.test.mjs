@@ -98,3 +98,35 @@ test('bootstrap failure disables persistence explicitly and reports the error', 
   assert.deepEqual(errors, ['Offline']);
   await assert.rejects(storage.whenSaved(), /Offline/);
 });
+
+
+test('retrying the same preference selection waits for durable storage after a failed save', async t => {
+  const { store } = await fixture(t);
+  let release;
+  let online = false;
+  const storage = createPreferenceStorage({
+    onError: () => {},
+    fetch: async (_url, request) => {
+      const body = JSON.parse(request.body);
+      if (body.changes) {
+        if (!online) throw new Error('Offline');
+        await new Promise(resolve => { release = resolve; });
+      }
+      return { ok: true, json: async () => store.update(body) };
+    },
+  });
+  await storage.initialize(() => null);
+  storage.setItem('ai-board-theme', 'dark');
+  await assert.rejects(storage.whenSaved(), /Offline/);
+  online = true;
+  storage.setItem('ai-board-theme', 'dark');
+  let finished = false;
+  const saving = storage.whenSaved().then(() => { finished = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, false);
+  assert.equal(store.list()['ai-board-theme'], undefined);
+  release();
+  await saving;
+  assert.equal(finished, true);
+  assert.equal(store.list()['ai-board-theme'], 'dark');
+});

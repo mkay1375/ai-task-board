@@ -1153,15 +1153,13 @@ $('settings-form').addEventListener('submit', async event => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     });
     await request('/api/settings', post({ autoResolve }));
-    const previousClick = cardClick.value;
     try {
-      if (clickPreference !== cardClick.value) cardClick.save(clickPreference);
-      if (themePreference !== theme.value) theme.save(themePreference);
+      // Requeue unchanged selections too, so Save retries an earlier failed write.
+      cardClick.save(clickPreference);
+      theme.save(themePreference);
+      await preferenceStorage.whenSaved();
     } catch {
-      if (cardClick.value !== previousClick) {
-        try { cardClick.save(previousClick); } catch {}
-      }
-      throw new Error('Could not save browser preferences. Allow browser storage and try again.');
+      throw new Error('Could not save board preferences. Check the board connection and try Save again.');
     }
     renderTasks(true);
     settings.close();
