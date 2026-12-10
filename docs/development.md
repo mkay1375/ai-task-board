@@ -13,7 +13,7 @@ src/
   sync/            Local change notifications and file watchers
 frontend/src/      React components, typed API client, query state, and frontend tests
 frontend/e2e/      Playwright tests and isolated synthetic API fixtures
-public/            Shared browser helpers, existing CSS, and static assets
+public/            Shared task model helpers, existing CSS, and desktop-link launcher
 test/              Node test suite and temporary integration fixtures
 scripts/           Docker launcher and macOS installers
 docs/              Setup, usage, configuration, and development guides
@@ -39,7 +39,7 @@ For live frontend development, run the backend with `npm start` and `npm run dev
 
 Install the browser once with `npx playwright install chromium` before browser tests. `npm run test:e2e` starts its own synthetic API server on port 4199 and Vite on port 4189; it never connects to the live board.
 
-`npm test` runs Node backend tests and Vitest frontend tests; `npm run test:backend` and `npm run test:frontend` run either suite separately. `npm run format:check` checks frontend formatting.
+`npm test` builds the frontend, then runs Node backend tests and Vitest frontend tests; `npm run test:backend` and `npm run test:frontend` run either suite separately. `npm run format:check` checks frontend formatting.
 
 The integration suite binds temporary localhost ports and Unix sockets, writes only temporary stores, and cleans up its child processes. Run the full suite before submitting changes.
 

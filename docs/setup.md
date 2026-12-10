@@ -47,10 +47,10 @@ The app and CLI must support compatible daemon versions. A socket belonging to a
 
 ## Run directly
 
-Use Node.js 24 LTS with the `codex` and `gh` commands available. Run `npm ci` and `npm start`, then open [the board](http://127.0.0.1:4177). Keep the process running for background sync. The Mac connector is still required for desktop actions and dispatch.
+Use Node.js 24 LTS with the `codex` and `gh` commands available. Run `npm ci`, `npm run build`, and `npm start`, then open [the board](http://127.0.0.1:4177). Keep the process running for background sync. The Mac connector is still required for desktop actions and dispatch.
 
 ## Updating an existing installation
 
-After moving from the old root-level layout, rerun `./scripts/install-mac-connector.sh` once connector-dispatched turns have finished. The installed service must point to `src/connector/host.mjs`. Rebuild the board with `./scripts/start-compose.sh --wait`. Task state and instance settings remain in `.board/`.
+After moving from the old root-level layout, rerun `./scripts/install-mac-connector.sh` once connector-dispatched turns have finished. The installed service must point to `src/connector/host.mjs`. Rebuild the board with `./scripts/start-compose.sh --wait`. Task state and instance settings remain in `.board/`. Direct Node installations must run `npm ci` and `npm run build` after pulling frontend changes, then restart the board. The React migration does not require reinstalling the connector or desktop link handler.
 
 Rerun `./scripts/install-mac-links.sh` when the desktop URL handler changes. Stop the connector with `launchctl bootout gui/$(id -u)/local.ai-task-board.connector`; stop the board with `docker compose down`.

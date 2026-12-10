@@ -179,28 +179,43 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         assert.equal(boardEntries(waiting)[0].status.attention, true);
         appendFileSync(fixture.rollout, fixture.event('user_message'));
         await next(board => board.tasks[0]?.codexStatus === 'Last recorded turn is in progress');
-        for (const asset of ['/', '/sidebar-resize.js', '/sync-status.js', '/board-feed.js', '/reconcile-task-list.js', '/board.css', '/markdown-it.js', '/favicon.svg']) {
-          assert.equal((await fetch(`http://127.0.0.1:${port}${asset}`)).status, 200, asset);
+        const baseUrl = `http://127.0.0.1:${port}`;
+        for (const entry of ['/', '/chats/demo-chat']) {
+          const response = await fetch(`${baseUrl}${entry}`);
+          assert.equal(response.status, 200, entry);
+          assert.match(response.headers.get('content-type'), /^text\/html\b/);
+          const html = await response.text();
+          assert.match(html, /id="root"/);
+          const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+)"/g)].map(match => match[1]);
+          assert.ok(assets.some(asset => asset.endsWith('.js')), 'the built React entry is referenced');
+          for (const asset of assets) {
+            const bundled = await fetch(`${baseUrl}${asset}`);
+            assert.equal(bundled.status, 200, asset);
+            assert.match(bundled.headers.get('content-type'), asset.endsWith('.css') ? /^text\/css\b/ : /^text\/javascript\b/, asset);
+            assert.equal(bundled.headers.get('x-content-type-options'), 'nosniff');
+            assert.ok((await bundled.arrayBuffer()).byteLength > 0);
+          }
         }
-        // Exercise the real static allowlist for each browser entry point and
-        // its imports: an omitted module prevents the entire board from loading.
-        const modules = ['/board.js', '/chat.js', '/launch-codex.js'];
+        for (const asset of ['/board.css', '/favicon.svg', '/selection-check.svg', '/open-codex']) {
+          assert.equal((await fetch(`${baseUrl}${asset}`)).status, 200, asset);
+        }
+        const modules = ['/launch-codex.js'];
         const fetched = new Set();
         while (modules.length) {
           const asset = modules.shift();
           if (fetched.has(asset)) continue;
           fetched.add(asset);
-          const response = await fetch(`http://127.0.0.1:${port}${asset}`);
+          const response = await fetch(`${baseUrl}${asset}`);
           assert.equal(response.status, 200, asset);
           assert.match(response.headers.get('content-type'), /^text\/javascript\b/, asset);
           const source = await response.text();
           for (const [, dependency] of source.matchAll(/^\s*import\s+(?:[^'";]+\s+from\s+)?['"]([^'"]+)['"]/gm)) {
             if (dependency.startsWith('.') || dependency.startsWith('/')) {
-              modules.push(new URL(dependency, `http://127.0.0.1:${port}${asset}`).pathname);
+              modules.push(new URL(dependency, `${baseUrl}${asset}`).pathname);
             }
           }
         }
-        assert.ok(fetched.has('/card-click.js'), 'the board card-click preference module was served');
+        assert.ok(fetched.has('/open-codex.js'), 'the independent desktop launcher dependencies are served');
         const settingsUrl = `http://127.0.0.1:${port}/api/settings`;
         const settingsRequest = value => ({ method: 'POST',
           headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` },

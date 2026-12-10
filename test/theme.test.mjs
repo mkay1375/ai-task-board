@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initializeTheme } from '../public/task-actions.js';
+import { initializeTheme } from '../public/theme.js';
 
 function fixture(t, saved = null) {
   const document = { documentElement: { dataset: {} } };
