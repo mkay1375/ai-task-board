@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ApiError, post, request } from './api';
+import { ApiError, post, request } from './api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 

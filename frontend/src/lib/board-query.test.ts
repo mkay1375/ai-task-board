@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { boardQueryKey, createBoardTransport } from './board-query';
-import type { BoardSnapshot } from './types';
+import { boardQueryKey, createBoardTransport } from './board-query.ts';
+import type { BoardSnapshot } from './types.ts';
 
 function snapshot(title = 'Example task'): BoardSnapshot {
   return {
@@ -164,4 +164,69 @@ describe('board query transport', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(onSync).toHaveBeenCalledTimes(count);
   });
+});
+
+it('keeps the original sync delay through continuous snapshots and cancels it on errors', async () => {
+  vi.useFakeTimers();
+  const onSync = vi.fn();
+  const transport = createBoardTransport({
+    client: new QueryClient(),
+    EventSource: null,
+    onSync,
+  });
+  transport.start();
+  transport.applyBoard({ ...snapshot(), refreshing: true });
+  for (let index = 0; index < 2; index++) {
+    await vi.advanceTimersByTimeAsync(500);
+    transport.applyBoard({ ...snapshot(), refreshing: true });
+  }
+  await vi.advanceTimersByTimeAsync(499);
+  expect(onSync.mock.lastCall?.[0].busy).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(onSync.mock.lastCall?.[0]).toEqual({ busy: true, text: 'Syncing…' });
+  transport.applyBoard({ ...snapshot(), refreshing: false });
+  expect(onSync.mock.lastCall?.[0].busy).toBe(false);
+  transport.applyBoard({ ...snapshot(), refreshing: true });
+  transport.applyBoard({
+    ...snapshot(),
+    refreshing: true,
+    sources: { github: 'Unavailable' },
+  });
+  const count = onSync.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(onSync).toHaveBeenCalledTimes(count);
+  expect(onSync.mock.lastCall?.[0]).toEqual({
+    busy: false,
+    text: 'Sync issue',
+  });
+  transport.close();
+});
+
+it('makes manual refresh immediate and prevents a delayed status from replacing its error', async () => {
+  vi.useFakeTimers();
+  const onSync = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new Error('Offline');
+    }),
+  );
+  const transport = createBoardTransport({
+    client: new QueryClient(),
+    EventSource: null,
+    onSync,
+  });
+  transport.start();
+  transport.applyBoard({ ...snapshot(), refreshing: true });
+  await transport.refresh();
+  expect(onSync.mock.calls.some((call) => call[0].busy)).toBe(true);
+  expect(onSync.mock.lastCall?.[0]).toEqual({
+    busy: false,
+    text: 'Could not start sync',
+  });
+  const count = onSync.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(onSync).toHaveBeenCalledTimes(count);
+  transport.close();
+  vi.unstubAllGlobals();
 });

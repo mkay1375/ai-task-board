@@ -10,7 +10,15 @@ export default defineConfig({
   workers: 1,
   reporter: [
     ['list'],
-    ['html', { open: 'never', outputFolder: 'frontend/playwright-report' }],
+    [
+      'html',
+      {
+        open: 'never',
+        outputFolder: fileURLToPath(
+          new URL('./playwright-report', import.meta.url),
+        ),
+      },
+    ],
   ],
   outputDir: './test-results',
   use: {

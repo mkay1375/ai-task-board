@@ -243,15 +243,13 @@ it.each(['Escape', 'backdrop'])(
     try {
       await act(() =>
         mode === 'Escape'
-          ? f.container
-              .querySelector('#all-projects')!
-              .dispatchEvent(
-                new KeyboardEvent('keydown', {
-                  bubbles: true,
-                  cancelable: true,
-                  key: 'Escape',
-                }),
-              )
+          ? f.container.querySelector('#all-projects')!.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                bubbles: true,
+                cancelable: true,
+                key: 'Escape',
+              }),
+            )
           : f.container.querySelector<HTMLButtonElement>('#backdrop')!.click(),
       );
       expect(document.activeElement).toBe(

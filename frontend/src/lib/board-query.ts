@@ -4,8 +4,8 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { post, request } from './api';
-import type { BoardSnapshot, SyncStatus } from './types';
+import { post, request } from './api.ts';
+import type { BoardSnapshot, SyncStatus } from './types.ts';
 
 export const boardQueryKey = ['board'] as const;
 

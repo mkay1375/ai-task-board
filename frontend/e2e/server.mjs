@@ -1,0 +1,256 @@
+import { createServer } from 'node:http';
+
+export function createSnapshot() {
+  const now = Date.now();
+  const task = (id, title, codexStatus, extra = {}) => ({
+    id,
+    title,
+    codexStatus,
+    instanceId: 'demo',
+    threadId: id,
+    project: 'demo-project',
+    cwd: '/workspace/demo-project',
+    projectFolder: '/workspace/demo-project',
+    mainProjectFolder: '/workspace/demo-project',
+    projectOpenUrl: 'codex://project/demo',
+    openUrl: `codex://threads/${id}`,
+    createdAt: Math.floor(now / 1000),
+    updatedAt: Math.floor(now / 1000),
+    statusChangedAt: Math.floor(now / 1000),
+    ...extra,
+  });
+  return {
+    serverNow: now,
+    lastSync: now,
+    refreshing: false,
+    githubRefreshing: false,
+    sources: {},
+    hasMore: true,
+    historySince: Math.floor(now / 1000) - 86400,
+    loadedDays: 1,
+    instances: [{ id: 'demo', name: 'Codex', enabled: true, custom: false }],
+    autoResolve: {
+      enabled: false,
+      resolvePulls: true,
+      delaySeconds: 30,
+      shortTaskSeconds: 120,
+      maxUserMessages: 3,
+    },
+    columnLayout: {
+      collapsedColumns: ['later', 'resolved'],
+      widthMode: 'full',
+      revision: 1,
+    },
+    todos: [],
+    tasks: [
+      task('demo-running', 'Improve keyboard navigation', 'Codex running', {
+        turn: { id: 'turn-running', startedAt: now - 90000 },
+        note: 'Keep shortcuts consistent across views.',
+      }),
+      task('demo-waiting', 'Review the settings flow', 'Waiting for input'),
+      task('demo-complete', 'Add a compact list view', 'Last turn completed', {
+        turn: {
+          id: 'turn-complete',
+          startedAt: now - 180000,
+          completedAt: now - 30000,
+        },
+        pull: {
+          number: 42,
+          url: 'https://github.com/example/demo-project/pull/42',
+        },
+        pullState: 'open',
+      }),
+      task(
+        'demo-later',
+        'Explore saved project filters',
+        'Last turn completed',
+        { later: true },
+      ),
+      task('demo-resolved', 'Document local setup', 'Last turn completed', {
+        manualDone: true,
+      }),
+    ],
+  };
+}
+
+export async function startFixtureServer(port = 4199) {
+  let board = createSnapshot();
+  let calls = [];
+  let failures = {};
+  let delays = {};
+  let generation = 0;
+  const clients = new Set();
+  const publish = () => {
+    board.serverNow = Date.now();
+    for (const client of clients)
+      client.write(`event: board\ndata: ${JSON.stringify(board)}\n\n`);
+  };
+  const server = createServer(async (req, res) => {
+    const scenario = generation;
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const json = (body, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    try {
+      if (url.pathname === '/__fixture/health') return json({ ready: true });
+      if (url.pathname === '/api/events') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+        });
+        res.write(`event: board\ndata: ${JSON.stringify(board)}\n\n`);
+        clients.add(res);
+        req.on('close', () => clients.delete(res));
+        return;
+      }
+      let raw = '';
+      if (!['GET', 'HEAD'].includes(req.method))
+        for await (const chunk of req) raw += chunk;
+      const data = raw ? JSON.parse(raw) : {};
+      if (url.pathname === '/__fixture/reset') {
+        generation++;
+        board = createSnapshot();
+        calls = [];
+        failures = {};
+        delays = {};
+        publish();
+        return json(board);
+      }
+      if (url.pathname === '/__fixture/state') return json({ board, calls });
+      if (url.pathname === '/__fixture/update') {
+        if (data.task)
+          Object.assign(
+            board.tasks.find((task) => task.id === data.task.id),
+            data.task,
+          );
+        if (data.board) Object.assign(board, data.board);
+        publish();
+        return json(board);
+      }
+      if (url.pathname === '/__fixture/fail') {
+        failures[data.path] = data;
+        return json({});
+      }
+      if (url.pathname === '/__fixture/delay') {
+        delays[data.path] = data.ms;
+        return json({});
+      }
+      if (scenario !== generation)
+        return json({ error: 'Scenario reset' }, 410);
+      calls.push({ path: url.pathname, method: req.method, data });
+      if (delays[url.pathname])
+        await new Promise((resolve) =>
+          setTimeout(resolve, delays[url.pathname]),
+        );
+      if (scenario !== generation)
+        return json({ error: 'Scenario reset' }, 410);
+      if (failures[url.pathname]) {
+        const failure = failures[url.pathname];
+        delete failures[url.pathname];
+        return json(
+          { error: failure.error || 'The action could not be completed.' },
+          failure.status || 503,
+        );
+      }
+      if (url.pathname === '/api/board') return json(board);
+      if (url.pathname === '/api/projects')
+        return json([
+          {
+            name: 'Demo Project',
+            path: '/workspace/demo-project',
+            projectOpenUrl: 'codex://project/demo',
+          },
+          {
+            name: 'Sample Tools',
+            path: '/workspace/sample-tools',
+            projectOpenUrl: 'codex://project/sample',
+          },
+        ]);
+      if (url.pathname.startsWith('/api/chats/')) {
+        const id = url.pathname.split('/').at(-1);
+        return json({
+          id,
+          title:
+            board.tasks.find((task) => task.id === id)?.title || 'Demo task',
+          project: 'demo-project',
+          instance: 'Codex',
+          openUrl: `codex://threads/${id}`,
+          nextCursor: url.searchParams.has('before') ? null : 'earlier',
+          messages: url.searchParams.has('before')
+            ? [{ role: 'You', text: 'An earlier saved request.' }]
+            : [
+                {
+                  role: 'You',
+                  text: 'Keep the current interface and keyboard behavior.',
+                },
+                {
+                  role: 'Assistant',
+                  text: 'Verified **keyboard navigation**.\n\n- Preserved focus\n- Kept the existing styles\n\n[Reference](https://example.com)\n\n![Image description](https://example.com/image.png)\n\n<script>alert(1)</script>',
+                },
+              ],
+        });
+      }
+      if (req.method === 'POST') {
+        const match = url.pathname.match(/^\/api\/tasks\/([^/]+)\/([^/]+)$/);
+        if (match) {
+          const task = board.tasks.find((task) => task.id === match[1]);
+          if (!task) return json({ error: 'Task not found' }, 404);
+          if (match[2] === 'done') {
+            task.manualDone = data.done;
+            if (!data.done) {
+              task.later = false;
+              task.reopened = true;
+            }
+          }
+          if (match[2] === 'later') {
+            task.later = data.later;
+            if (data.later) task.manualDone = false;
+          }
+          if (match[2] === 'rename') task.title = data.title;
+          if (match[2] === 'note') task.note = data.note;
+          if (match[2] === 'auto-resolve')
+            task.autoResolveOverride = data.enabled;
+          if (match[2] === 'cancel-auto-resolve')
+            task.autoResolve = { ...task.autoResolve, state: 'cancelled' };
+          if (match[2] === 'pull')
+            task.pull = data.url
+              ? { number: Number(data.url.split('/').at(-1)), url: data.url }
+              : undefined;
+          task.statusChangedAt = Math.floor(Date.now() / 1000);
+        }
+        if (url.pathname === '/api/column-layout')
+          board.columnLayout = {
+            ...data,
+            revision: board.columnLayout.revision + 1,
+          };
+        if (url.pathname === '/api/settings')
+          board.autoResolve = data.autoResolve;
+        if (url.pathname === '/api/instances')
+          board.instances = data.map((instance, index) => ({
+            ...instance,
+            id: instance.id || `demo-custom-${index}`,
+            custom: Boolean(
+              instance.home ||
+              board.instances.find((previous) => previous.id === instance.id)
+                ?.custom,
+            ),
+          }));
+        if (url.pathname === '/api/history/more') board.hasMore = false;
+        if (url.pathname === '/api/refresh') board.lastSync = Date.now();
+        publish();
+        return json(board);
+      }
+      json({ error: 'Unknown fixture endpoint' }, 404);
+    } catch (error) {
+      json({ error: error.message }, 500);
+    }
+  });
+  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  return server;
+}
+
+if (process.argv[1] === new URL(import.meta.url).pathname) {
+  await startFixtureServer(Number(process.env.BOARD_FIXTURE_PORT || 4199));
+  console.log('Synthetic board API listening on localhost.');
+}
