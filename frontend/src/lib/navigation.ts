@@ -211,6 +211,14 @@ export function useNavigation(
     } else {
       rail.removeAttribute('role');
       rail.removeAttribute('aria-modal');
+      if (
+        mobile &&
+        previous.current.mobile &&
+        previous.current.open &&
+        !root.ownerDocument.querySelector('dialog[open]')
+      ) {
+        root.querySelector<HTMLElement>('#mobile-menu')?.focus();
+      }
     }
     previous.current = { mobile, open, collapsed };
   }, [rootRef, railRef, contentRef, mobile, open, collapsed]);
@@ -230,7 +238,6 @@ export function useNavigation(
       if (event.key === 'Escape') {
         event.preventDefault();
         setMobileOpen(false);
-        rootRef.current?.querySelector<HTMLElement>('#mobile-menu')?.focus();
       } else if (event.key === 'Tab') {
         const controls = [
           ...rail.querySelectorAll<HTMLElement>(

@@ -1,4 +1,4 @@
-import { act, createElement, useRef } from 'react';
+import { act, createElement, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createSidebarResize, useNavigation } from './navigation.ts';
@@ -137,5 +137,141 @@ it('focuses All tasks before an earlier brand link when mobile navigation opens'
     vi.unstubAllGlobals();
     delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
       .IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+function ClosingHarness() {
+  const root = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const resize = useRef<HTMLDivElement>(null);
+  const navigation = useNavigation(root, rail, content, resize);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (dialogOpen)
+      root.current?.querySelector<HTMLElement>('#dialog-control')?.focus();
+  }, [dialogOpen]);
+  return createElement(
+    'div',
+    { ref: root },
+    createElement(
+      'aside',
+      { ref: rail },
+      createElement('button', { id: 'all-projects' }, 'All tasks'),
+      createElement(
+        'button',
+        {
+          id: 'open-settings',
+          onClick: () => {
+            navigation.close();
+            setDialogOpen(true);
+          },
+        },
+        'Settings',
+      ),
+    ),
+    createElement(
+      'button',
+      {
+        id: 'backdrop',
+        onClick: () => {
+          navigation.close();
+          root.current?.querySelector<HTMLElement>('#mobile-menu')?.focus();
+        },
+      },
+      'Close navigation',
+    ),
+    createElement(
+      'div',
+      { ref: content },
+      createElement(
+        'button',
+        { id: 'mobile-menu', onClick: navigation.toggle },
+        'Open navigation',
+      ),
+    ),
+    createElement('div', { ref: resize }),
+    createElement(
+      'dialog',
+      { open: dialogOpen },
+      createElement('button', { id: 'dialog-control' }, 'Save settings'),
+    ),
+  );
+}
+async function mobileClosingFixture() {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width'),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const nativeFocus = HTMLElement.prototype.focus;
+  vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
+    this: HTMLElement,
+    options,
+  ) {
+    for (
+      let ancestor: HTMLElement | null = this;
+      ancestor;
+      ancestor = ancestor.parentElement
+    )
+      if (ancestor.inert) return;
+    nativeFocus.call(this, options);
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(() => root.render(createElement(ClosingHarness)));
+  await act(() =>
+    container.querySelector<HTMLButtonElement>('#mobile-menu')!.click(),
+  );
+  expect(document.activeElement).toBe(container.querySelector('#all-projects'));
+  return {
+    container,
+    async cleanup() {
+      await act(() => root.unmount());
+      vi.unstubAllGlobals();
+      delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+        .IS_REACT_ACT_ENVIRONMENT;
+    },
+  };
+}
+it.each(['Escape', 'backdrop'])(
+  'restores menu focus after the content becomes interactive on %s',
+  async (mode) => {
+    const f = await mobileClosingFixture();
+    try {
+      await act(() =>
+        mode === 'Escape'
+          ? f.container
+              .querySelector('#all-projects')!
+              .dispatchEvent(
+                new KeyboardEvent('keydown', {
+                  bubbles: true,
+                  cancelable: true,
+                  key: 'Escape',
+                }),
+              )
+          : f.container.querySelector<HTMLButtonElement>('#backdrop')!.click(),
+      );
+      expect(document.activeElement).toBe(
+        f.container.querySelector('#mobile-menu'),
+      );
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+it('preserves dialog focus when closing navigation opens settings', async () => {
+  const f = await mobileClosingFixture();
+  try {
+    await act(() =>
+      f.container.querySelector<HTMLButtonElement>('#open-settings')!.click(),
+    );
+    expect(document.activeElement).toBe(
+      f.container.querySelector('#dialog-control'),
+    );
+  } finally {
+    await f.cleanup();
   }
 });
