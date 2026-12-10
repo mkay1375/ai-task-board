@@ -11,6 +11,7 @@ import { createBoard } from './board/board.mjs';
 import { parsePullUrl } from './integrations/github.mjs';
 import { watchCodexHomes } from './sync/local-changes.mjs';
 import { createBoardStream } from './board/board-stream.mjs';
+import { readFrontendFile } from './frontend-assets.mjs';
 
 function numericSetting(name, fallback, min, max) {
   const value = Number(process.env[name] ?? fallback);
@@ -74,38 +75,12 @@ function updateWatches() {
 }
 updateWatches();
 const files = {
-  '/': ['index.html', 'text/html'],
   '/preferences.js': ['preferences.js', 'text/javascript'],
-  '/skill-autocomplete.js': ['skill-autocomplete.js', 'text/javascript'],
-  '/task-actions.js': ['task-actions.js', 'text/javascript'],
-  '/bulk-done.js': ['bulk-done.js', 'text/javascript'],
-  '/todos.js': ['todos.js', 'text/javascript'],
-  '/project-finder.js': ['project-finder.js', 'text/javascript'],
-  '/task-markdown.js': ['task-markdown.js', 'text/javascript'],
-  '/board.js': ['board.js', 'text/javascript'],
-  '/card-click.js': ['card-click.js', 'text/javascript'],
-  '/card-drag.js': ['card-drag.js', 'text/javascript'],
-  '/card-more-actions.js': ['card-more-actions.js', 'text/javascript'],
-  '/task-auto-resolve.js': ['task-auto-resolve.js', 'text/javascript'],
-  '/inline-task-editor.js': ['inline-task-editor.js', 'text/javascript'],
-  '/board-model.js': ['board-model.js', 'text/javascript'],
-  '/pull-suggestions.js': ['pull-suggestions.js', 'text/javascript'],
-  '/status-filter.js': ['status-filter.js', 'text/javascript'],
-  '/sidebar-resize.js': ['sidebar-resize.js', 'text/javascript'],
-  '/sync-status.js': ['sync-status.js', 'text/javascript'],
-  '/board-feed.js': ['board-feed.js', 'text/javascript'],
-  '/reconcile-task-list.js': ['reconcile-task-list.js', 'text/javascript'],
-  '/task-text-updates.js': ['task-text-updates.js', 'text/javascript'],
-  '/column-collapse.js': ['column-collapse.js', 'text/javascript'],
-  '/settings-sections.js': ['settings-sections.js', 'text/javascript'],
-  '/project-collapse.js': ['project-collapse.js', 'text/javascript'],
   '/board.css': ['board.css', 'text/css'],
-  '/dialog-dismiss.js': ['dialog-dismiss.js', 'text/javascript'],
-  '/markdown-it.js': ['../node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', 'text/javascript'],
   '/open-codex': ['open-codex.html', 'text/html'],
   '/launch-codex.js': ['launch-codex.js', 'text/javascript'],
   '/open-codex.js': ['open-codex.js', 'text/javascript'],
-  '/chat.js': ['chat.js', 'text/javascript'],
+  '/theme.js': ['theme.js', 'text/javascript'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/selection-check.svg': ['selection-check.svg', 'image/svg+xml'],
 };
@@ -377,8 +352,17 @@ const server = createServer(async (req, res) => {
       return json(res, 200, board.snapshot());
     }
 
-    const file = method === 'GET' && (path?.match(/^\/chats\/[\w-]+$/)
-      ? ['chat.html', 'text/html'] : Object.hasOwn(files, path) && files[path]);
+    const frontendEntry = path === '/' || /^\/chats\/[\w-]+$/.test(path || '');
+    if (method === 'GET' && (frontendEntry || path?.startsWith('/assets/'))) {
+      const frontend = await readFrontendFile(path);
+      if (!frontend) return json(res, frontendEntry ? 503 : 404, {
+        error: frontendEntry ? 'The frontend has not been built. Run npm run build, then reload the board.' : 'Asset was not found.',
+      });
+      res.writeHead(200, { 'Content-Type': `${frontend.type}; charset=utf-8` });
+      return res.end(frontend.body);
+    }
+
+    const file = method === 'GET' && Object.hasOwn(files, path) && files[path];
     if (file) {
       const [name, type] = file;
       const body = await readFile(new URL(`../public/${name}`, import.meta.url));

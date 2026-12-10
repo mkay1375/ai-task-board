@@ -4,11 +4,22 @@ export const preferenceKeys = [
   'ai-board-collapsed-columns', 'ai-board-task-preferences',
 ];
 
+let preferenceErrorHandler;
+export function setPreferenceErrorHandler(handler) {
+  preferenceErrorHandler = handler;
+}
+function clearError() {
+  preferenceErrorHandler?.(null, '');
+}
+
 function reportError(error) {
   const message = `Could not persist board preferences: ${error.message}. Your changes may be lost when this page closes. Reload the page or change a preference to retry.`;
-  const target = globalThis.document?.getElementById('action-error') ||
-    globalThis.document?.getElementById('chat-state') || globalThis.document?.getElementById('launch-status');
-  if (target) { target.textContent = message; target.hidden = false; }
+  if (preferenceErrorHandler) preferenceErrorHandler(error, message);
+  else {
+    const target = globalThis.document?.getElementById('action-error') ||
+      globalThis.document?.getElementById('chat-state') || globalThis.document?.getElementById('launch-status');
+    if (target) { target.textContent = message; target.hidden = false; }
+  }
   globalThis.console?.error(message);
 }
 
@@ -38,7 +49,7 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
       for (const key of preferenceKeys) {
         if (uncertain.has(key) || values.get(key) !== saved.get(key)) changes[key] = values.get(key) ?? null;
       }
-      if (!Object.keys(changes).length) { failure = undefined; return; }
+      if (!Object.keys(changes).length) { failure = undefined; if (onError === reportError) clearError(); return; }
       try {
         await request({ changes });
         for (const [key, value] of Object.entries(changes)) {
@@ -46,6 +57,7 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
           uncertain.delete(key);
         }
         failure = undefined;
+        if (onError === reportError) clearError();
       } catch (error) {
         // A lost response may follow a committed write. Reassert these keys
         // even if the user next selects the last acknowledged value.
@@ -72,6 +84,7 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
           values = new Map(Object.entries(result));
           saved = new Map(values);
           loaded = true;
+          if (onError === reportError) clearError();
           return true;
         } catch (error) {
           failure = error;

@@ -4,7 +4,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openPreferences, preferenceCharacterLimit } from '../src/storage/preferences.mjs';
-import { createPreferenceStorage, preferenceKeys } from '../public/preferences.js';
+import { createPreferenceStorage, preferenceKeys, setPreferenceErrorHandler } from '../public/preferences.js';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'board-preferences-'));
@@ -205,4 +205,38 @@ test('reverting after a lost response reasserts the acknowledged value and waits
   storage.setItem('ai-board-theme', 'light');
   await storage.whenSaved();
   assert.equal(attempts, 2);
+});
+
+
+test('React preference status receives bootstrap, failure and retry without mutating its DOM', async t => {
+  const statuses = [];
+  let offline = false;
+  let domReads = 0;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    getElementById() { domReads++; return null; },
+  } });
+  t.mock.method(console, 'error', () => {});
+  setPreferenceErrorHandler((error, message) => statuses.push({ error, message }));
+  t.after(() => {
+    setPreferenceErrorHandler(undefined);
+    if (original) Object.defineProperty(globalThis, 'document', original);
+    else delete globalThis.document;
+  });
+  const storage = createPreferenceStorage({ fetch: async () => {
+    if (offline) throw new Error('Offline');
+    return { ok: true, json: async () => ({}) };
+  } });
+  assert.equal(await storage.initialize(() => null), true);
+  assert.deepEqual(statuses.at(-1), { error: null, message: '' });
+  offline = true;
+  storage.setItem('ai-board-theme', 'dark');
+  await assert.rejects(storage.whenSaved(), /Offline/);
+  assert.equal(statuses.at(-1).error.message, 'Offline');
+  assert.match(statuses.at(-1).message, /Could not persist board preferences/);
+  offline = false;
+  storage.setItem('ai-board-theme', 'dark');
+  await storage.whenSaved();
+  assert.deepEqual(statuses.at(-1), { error: null, message: '' });
+  assert.equal(domReads, 0);
 });

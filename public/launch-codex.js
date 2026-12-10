@@ -1,5 +1,5 @@
 import { initializePreferences } from './preferences.js';
-import { initializeTheme } from './task-actions.js';
+import { initializeTheme } from './theme.js';
 import { requestOpenInCodex } from './open-codex.js';
 await initializePreferences();
 

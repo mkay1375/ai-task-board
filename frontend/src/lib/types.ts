@@ -1,0 +1,157 @@
+export type Lane = 'open' | 'later' | 'resolved' | 'todo';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type CardClickPreference = 'codex' | 'details';
+
+export interface Instance {
+  id: string;
+  name: string;
+  enabled: boolean;
+  home?: string;
+  profile?: string;
+  socket?: string;
+  custom: boolean;
+}
+
+export interface Pull {
+  url: string;
+  number: number;
+  repository: string;
+}
+
+export interface TaskTurn {
+  id: string;
+  startedAt?: number | null;
+  completedAt?: number | null;
+  durationMs?: number | null;
+}
+
+export interface AutoResolveState {
+  state: 'pending' | 'resolved' | 'cancelled' | 'skipped';
+  turnId: string;
+  sourceTurnId?: string | null;
+  reason?: 'merge' | 'close';
+  deadline?: number;
+  delayMs?: number;
+}
+
+export interface Task {
+  id: string;
+  instanceId: string;
+  title: string;
+  titlePending?: boolean;
+  customTitle?: string;
+  note?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  statusChangedAt?: number;
+  project?: string;
+  cwd?: string | null;
+  projectFolder?: string | null;
+  mainProjectFolder?: string | null;
+  projectOpenUrl?: string | null;
+  repository?: string | null;
+  repositoryUrl?: string | null;
+  branch?: string | null;
+  openUrl?: string | null;
+  threadId?: string;
+  codexStatus?: string;
+  manualDone?: boolean;
+  later?: boolean;
+  reopened?: boolean;
+  pull?: Pull | null;
+  pullState?: 'open' | 'closed' | 'merged' | null;
+  pullTitle?: string;
+  pullSuggestions?: Pull[];
+  mergedAt?: string | null;
+  githubError?: string | null;
+  match?: string | null;
+  resolvePulls?: boolean;
+  autoResolve?: AutoResolveState | null;
+  autoResolveOverride?: boolean | null;
+  autoResolveEnabled?: boolean;
+  turn?: TaskTurn | null;
+  userMessageCount?: number | null;
+  status?: 'draft' | 'sending' | 'sent' | 'uncertain';
+  error?: string | null;
+  prompt?: string;
+  skills?: string[];
+  model?: string;
+  reasoningEffort?: string;
+}
+
+export interface TaskStatus {
+  kind: 'complete' | 'progress' | 'warning' | 'open' | 'unknown';
+  label: string;
+  icon: string;
+  attention?: boolean;
+}
+
+export interface TaskEntry {
+  kind: 'chat' | 'todo';
+  task: Task;
+  lane: Lane;
+  status: TaskStatus;
+  order?: number;
+}
+
+export interface PendingTaskAction {
+  lane: Lane;
+  startedAt: number;
+}
+
+export interface AutoResolveSettings {
+  enabled: boolean;
+  resolvePulls: boolean;
+  delaySeconds: number;
+  shortTaskSeconds: number;
+  maxUserMessages: number;
+}
+
+export interface ColumnLayout {
+  collapsedColumns: string[];
+  revision: number;
+  widthMode?: 'full' | 'limited';
+}
+
+export interface BoardSnapshot {
+  serverNow: number;
+  historySince: number;
+  hasMore: boolean;
+  loadedDays: number;
+  lastSync: string | null;
+  refreshing: boolean;
+  githubRefreshing: boolean;
+  sources: Record<string, string | null>;
+  columnLayout: ColumnLayout | null;
+  instances: Instance[];
+  autoResolve: AutoResolveSettings;
+  tasks: Task[];
+  todos: Task[];
+  pollSeconds: number;
+}
+
+export interface ChatMessage {
+  role: string;
+  text: string;
+}
+
+export interface ChatData {
+  title: string;
+  project?: string;
+  instance?: string;
+  openUrl?: string | null;
+  messages: ChatMessage[];
+  nextCursor?: string | null;
+  prompt?: string;
+}
+
+export interface Project {
+  cwd: string;
+  name: string;
+  openUrl?: string | null;
+}
+
+export interface SyncStatus {
+  text: string;
+  busy: boolean;
+}

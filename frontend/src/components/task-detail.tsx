@@ -1,0 +1,739 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { projectLabel } from '../../../public/board-model.js';
+import { request } from '../lib/api.ts';
+import {
+  laneNames,
+  type EditField,
+  type TaskActions,
+} from '../lib/task-actions.ts';
+import type { BoardSnapshot, ChatData, TaskEntry } from '../lib/types.ts';
+import { Icon } from './icon.tsx';
+import {
+  AutoResolveControl,
+  AutoResolvePanel,
+  capturePending,
+  CodexLink,
+  entryKey,
+  InlineEditor,
+  instanceName,
+  PendingFeedback,
+  ProjectLinks,
+  StatusView,
+  TaskMarkdown,
+  TaskMoveError,
+  TaskNote,
+  taskIsDone,
+  TerminalButton,
+  useNativeDialog,
+  usePendingFocus,
+} from './task-shared.tsx';
+
+export interface TaskDetailProps {
+  entry: TaskEntry | null;
+  board: BoardSnapshot;
+  actions: TaskActions;
+  onClose: () => void;
+  onEditingChange?: (active: boolean) => void;
+}
+export function TaskDetail({
+  entry,
+  board,
+  actions,
+  onClose,
+  onEditingChange,
+}: TaskDetailProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const last = useRef(entry);
+  if (entry) last.current = entry;
+  const guard = useRef<() => boolean>(() => true);
+  const close = () => {
+    if (guard.current()) onClose();
+  };
+  useNativeDialog(dialog, Boolean(entry), onClose, () => guard.current());
+  return (
+    <dialog
+      ref={dialog}
+      className="drawer"
+      id="detail-dialog"
+      aria-labelledby="detail-title"
+    >
+      <header className="dialog-head">
+        <span className="subtle">Task details</span>
+        <button
+          type="button"
+          className="icon-btn"
+          data-close="detail-dialog"
+          aria-label="Close task details"
+          onClick={close}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
+      {last.current && (
+        <TaskDetailContent
+          key={entryKey(last.current)}
+          entry={last.current}
+          open={Boolean(entry)}
+          board={board}
+          actions={actions}
+          guard={guard}
+          onEditingChange={onEditingChange}
+        />
+      )}
+    </dialog>
+  );
+}
+function TaskDetailContent({
+  entry,
+  open,
+  board,
+  actions,
+  guard,
+  onEditingChange,
+}: {
+  entry: TaskEntry;
+  open: boolean;
+  board: BoardSnapshot;
+  actions: TaskActions;
+  guard: MutableRefObject<() => boolean>;
+  onEditingChange?: (active: boolean) => void;
+}) {
+  const { task, kind, lane, status } = entry;
+  const pending = kind === 'chat' ? actions.pending.get(task.id) : undefined;
+  const body = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLElement>(null);
+  usePendingFocus(body, pending);
+  usePendingFocus(footer, pending);
+  const [tab, setTab] = useState<'prompt' | 'chat'>('prompt');
+  const [editing, setEditing] = useState<EditField | null>(null);
+  const [editorPending, setEditorPending] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [suggestedUrl, setSuggestedUrl] = useState<string>();
+  const editCallback = useRef(onEditingChange);
+  editCallback.current = onEditingChange;
+  useEffect(() => {
+    editCallback.current?.(open && Boolean(editing));
+    return () => {
+      if (editing) editCallback.current?.(false);
+    };
+  }, [editing, open]);
+  useEffect(() => {
+    if (!open) {
+      setEditing(null);
+      setLinkOpen(false);
+      setTab('prompt');
+    }
+  }, [open]);
+  guard.current = () => {
+    if (editorPending) return false;
+    setEditing(null);
+    return true;
+  };
+  const finishEdit = () => {
+    setEditing(null);
+    requestAnimationFrame(() =>
+      body.current
+        ?.querySelector<HTMLElement>('#detail-rename, .task-note')
+        ?.focus({ preventScroll: true }),
+    );
+  };
+  const startEdit = (field: EditField) => {
+    const active = document.querySelector<HTMLTextAreaElement>(
+      '.task-inline-editor textarea',
+    );
+    if (active) {
+      active.focus();
+      return;
+    }
+    setEditing(field);
+  };
+  const key = ['task-content', kind, task.id] as const;
+  const client = useQueryClient();
+  const base =
+    '/api/' +
+    (kind === 'todo' ? 'todos' : 'chats') +
+    '/' +
+    encodeURIComponent(task.id);
+  const content = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => request<ChatData>(base, { signal }),
+    enabled: open,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const [contentError, setContentError] = useState('');
+  const updateContent = useMutation({
+    mutationFn: async (older: boolean) => {
+      const cursor = older ? content.data?.nextCursor : null;
+      const data = await request<ChatData>(
+        base + (cursor ? '?' + new URLSearchParams({ before: cursor }) : ''),
+      );
+      client.setQueryData<ChatData>(key, (previous) =>
+        older && previous
+          ? { ...data, messages: [...data.messages, ...previous.messages] }
+          : data,
+      );
+    },
+    onMutate: () => setContentError(''),
+    onError: (failure) =>
+      setContentError(
+        failure instanceof Error
+          ? failure.message
+          : 'The task content could not be loaded.',
+      ),
+  });
+  const loading = content.isFetching || updateContent.isPending;
+  const failure = contentError || content.error?.message;
+  const date = new Date((task.createdAt ?? task.updatedAt ?? NaN) * 1000);
+  const link = (url?: string) => {
+    setSuggestedUrl(url);
+    setLinkOpen(true);
+  };
+  return (
+    <>
+      <div
+        ref={body}
+        className="drawer-body"
+        id="detail-body"
+        data-task-pending={pending?.lane}
+        aria-busy={pending ? true : undefined}
+        tabIndex={pending ? -1 : undefined}
+        onClickCapture={(event) => capturePending(pending, event)}
+        onAuxClickCapture={(event) => capturePending(pending, event)}
+        onDoubleClickCapture={(event) => capturePending(pending, event)}
+        onKeyDownCapture={(event) => capturePending(pending, event)}
+      >
+        <div className="drawer-meta">
+          <span className="project-mark" />
+          <ProjectLinks
+            entries={[entry]}
+            name={projectLabel(task)}
+            board={board}
+            notify={actions.notify}
+            disabled={Boolean(pending)}
+          />
+          <Icon name="chevron" />
+          <span>{laneNames[lane]}</span>
+        </div>
+        <div className="detail-title-row">
+          {editing === 'title' ? (
+            <InlineEditor
+              task={task}
+              kind={kind}
+              field="title"
+              actions={actions}
+              onFinish={finishEdit}
+              onPendingChange={setEditorPending}
+              detail
+            />
+          ) : (
+            <h2 id="detail-title" className="task-markdown">
+              <TaskMarkdown
+                text={task.title}
+                title
+                pending={task.titlePending}
+              />
+            </h2>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            id="detail-rename"
+            title="Rename task"
+            aria-label="Rename task"
+            disabled={Boolean(pending)}
+            onClick={() => startEdit('title')}
+          >
+            <Icon name="rename" />
+          </button>
+        </div>
+        <TaskNote
+          entry={entry}
+          actions={actions}
+          editing={editing === 'note'}
+          onEdit={() => startEdit('note')}
+          onFinish={finishEdit}
+          onPendingChange={setEditorPending}
+          disabled={Boolean(pending)}
+          detail
+        />
+        <div className="detail-state">
+          <StatusView entry={entry} board={board} pending={pending} />
+          {Number.isNaN(date.getTime()) ? (
+            <span>Saved task</span>
+          ) : (
+            <time
+              dateTime={date.toISOString()}
+              title={'Created ' + date.toLocaleString()}
+            >
+              {new Intl.DateTimeFormat(undefined, {
+                month: 'short',
+                day: 'numeric',
+              }).format(date)}
+            </time>
+          )}
+          {kind === 'chat' && !taskIsDone(task) && (
+            <AutoResolveControl
+              task={task}
+              board={board}
+              actions={actions}
+              location="detail"
+              disabled={Boolean(pending)}
+            />
+          )}
+        </div>
+        {status.attention && (
+          <div className="attention-callout">
+            {kind === 'todo' ? (
+              task.error ||
+              'The dispatch could not be confirmed. Check Codex before retrying.'
+            ) : (
+              <>
+                <strong>{status.label}</strong>
+                {/Waiting/.test(status.label)
+                  ? 'Open the chat in Codex to respond and continue this task.'
+                  : task.githubError ||
+                    task.match ||
+                    'Review this task before continuing.'}
+              </>
+            )}
+          </div>
+        )}
+        {kind === 'chat' && (
+          <AutoResolvePanel
+            task={task}
+            board={board}
+            actions={actions}
+            disabled={Boolean(pending)}
+          />
+        )}
+        <div
+          className="detail-tabs"
+          role="tablist"
+          aria-label="Task content"
+          onKeyDown={(event) => {
+            if (
+              kind === 'chat' &&
+              ['ArrowLeft', 'ArrowRight'].includes(event.key)
+            ) {
+              event.preventDefault();
+              const next = tab === 'prompt' ? 'chat' : 'prompt';
+              setTab(next);
+              requestAnimationFrame(() =>
+                document.getElementById(next + '-tab')?.focus(),
+              );
+            }
+          }}
+        >
+          <button
+            role="tab"
+            id="prompt-tab"
+            data-detail-tab="prompt"
+            aria-selected={tab === 'prompt'}
+            tabIndex={tab === 'prompt' ? 0 : -1}
+            aria-controls="detail-content"
+            disabled={Boolean(pending)}
+            onClick={() => setTab('prompt')}
+          >
+            Details
+          </button>
+          {kind === 'chat' && (
+            <button
+              role="tab"
+              id="chat-tab"
+              data-detail-tab="chat"
+              aria-selected={tab === 'chat'}
+              tabIndex={tab === 'chat' ? 0 : -1}
+              aria-controls="detail-content"
+              disabled={Boolean(pending)}
+              onClick={() => setTab('chat')}
+            >
+              Read chat
+            </button>
+          )}
+        </div>
+        <div
+          id="detail-content"
+          role="tabpanel"
+          aria-labelledby={tab + '-tab'}
+          aria-busy={loading}
+        >
+          {failure ? (
+            <>
+              <p className="form-error" role="alert">
+                {failure}
+              </p>
+              <button
+                className="btn"
+                id="detail-retry"
+                disabled={Boolean(pending) || loading}
+                onClick={() => {
+                  setContentError('');
+                  if (content.isError) void content.refetch();
+                  else updateContent.mutate(false);
+                }}
+              >
+                Try again
+              </button>
+            </>
+          ) : !content.data ? (
+            <p className="prompt-content" role="status">
+              Loading task content…
+            </p>
+          ) : tab === 'prompt' ? (
+            <>
+              <h3 className="content-label">
+                {kind === 'todo' ? 'Prompt' : 'Latest saved request'}
+              </h3>
+              <p className="prompt-content">
+                {(kind === 'todo'
+                  ? content.data.prompt
+                  : [...content.data.messages]
+                      .reverse()
+                      .find((message) => message.role === 'You')?.text) ||
+                  'No saved request was found.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="chat-controls">
+                <a
+                  className="link-control"
+                  href={
+                    pending
+                      ? undefined
+                      : '/chats/' + encodeURIComponent(task.id)
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-disabled={Boolean(pending) || undefined}
+                  tabIndex={pending ? -1 : undefined}
+                >
+                  Open full transcript <Icon name="open" />
+                </a>
+                <button
+                  className="btn quiet"
+                  id="detail-refresh"
+                  disabled={Boolean(pending) || loading}
+                  onClick={() => updateContent.mutate(false)}
+                >
+                  Refresh chat
+                </button>
+              </div>
+              {content.data.nextCursor && (
+                <button
+                  className="btn"
+                  id="detail-older"
+                  disabled={Boolean(pending) || loading}
+                  onClick={() => updateContent.mutate(true)}
+                >
+                  {loading ? 'Loading…' : 'Load earlier messages'}
+                </button>
+              )}
+              <ol className="chat-messages">
+                {content.data.messages.map((message, index) => (
+                  <li
+                    className="chat-message"
+                    data-role={message.role}
+                    key={index}
+                  >
+                    <h3>{message.role}</h3>
+                    <div className="markdown">
+                      <TaskMarkdown text={message.text} />
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {!content.data.messages.length && (
+                <p className="prompt-content">No saved messages were found.</p>
+              )}
+            </>
+          )}
+        </div>
+        <section className="detail-section">
+          <h3>Details</h3>
+          <div className="property">
+            <span>Codex instance</span>
+            <strong>{instanceName(board, task)}</strong>
+          </div>
+          <div className="property">
+            <span>Project</span>
+            <strong>
+              <ProjectLinks
+                entries={[entry]}
+                name={projectLabel(task)}
+                board={board}
+                notify={actions.notify}
+                disabled={Boolean(pending)}
+              />
+            </strong>
+          </div>
+          {(task.projectFolder || task.cwd) && (
+            <div className="property">
+              <span>Folder</span>
+              <strong>{task.projectFolder || task.cwd}</strong>
+            </div>
+          )}
+          {task.branch && (
+            <div className="property">
+              <span>Branch</span>
+              <strong>{task.branch}</strong>
+            </div>
+          )}
+          {kind === 'chat' && (
+            <>
+              <div className="property">
+                <span>Pull request</span>
+                <button
+                  className="link-control"
+                  id="detail-link-pr"
+                  disabled={Boolean(pending)}
+                  onClick={() => link()}
+                >
+                  <Icon name={task.pull ? 'pr' : 'link'} />
+                  {task.pull
+                    ? '#' + task.pull.number + ' · Change PR'
+                    : 'Link a pull request'}
+                </button>
+              </div>
+              {task.pull && (
+                <div className="property">
+                  <span>PR status</span>
+                  <a
+                    href={pending ? undefined : task.pull.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="link-control"
+                    aria-disabled={Boolean(pending) || undefined}
+                    tabIndex={pending ? -1 : undefined}
+                  >
+                    {task.pullState || 'Checking…'}
+                    <Icon name="open" />
+                  </a>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+        {!task.pull && Boolean(task.pullSuggestions?.length) && (
+          <section className="detail-section pull-suggestions">
+            <h3>PRs mentioned in this chat</h3>
+            <p className="pull-suggestions-note">
+              These links are references. Link a PR only if it belongs to this
+              task.
+            </p>
+            {task.pullSuggestions?.map((suggestion) => (
+              <div className="property pull-suggestion" key={suggestion.url}>
+                <a
+                  className="link-control"
+                  href={pending ? undefined : suggestion.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-disabled={Boolean(pending) || undefined}
+                  tabIndex={pending ? -1 : undefined}
+                  aria-label={
+                    'View ' +
+                    suggestion.repository +
+                    ' PR #' +
+                    suggestion.number +
+                    ' on GitHub'
+                  }
+                >
+                  {suggestion.repository} #{suggestion.number}
+                </a>
+                <button
+                  type="button"
+                  className="btn quiet"
+                  disabled={Boolean(pending)}
+                  aria-label={
+                    'Link ' +
+                    suggestion.repository +
+                    ' PR #' +
+                    suggestion.number +
+                    ' to this task'
+                  }
+                  onClick={() => link(suggestion.url)}
+                >
+                  Link PR #{suggestion.number}
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+        {kind === 'chat' && <TaskMoveError task={task} actions={actions} />}
+        <PendingFeedback pending={pending} />
+      </div>
+      <footer
+        ref={footer}
+        className="drawer-actions"
+        id="detail-actions"
+        data-task-pending={pending?.lane}
+        aria-busy={pending ? true : undefined}
+        tabIndex={pending ? -1 : undefined}
+        onClickCapture={(event) => capturePending(pending, event)}
+        onAuxClickCapture={(event) => capturePending(pending, event)}
+        onKeyDownCapture={(event) => capturePending(pending, event)}
+      >
+        <TerminalButton
+          entry={entry}
+          actions={actions}
+          disabled={Boolean(pending)}
+          detail
+        />
+        {kind === 'chat' && (
+          <>
+            {!taskIsDone(task) && (
+              <button
+                type="button"
+                id="detail-later"
+                className="btn quiet"
+                disabled={Boolean(pending)}
+                onClick={() => {
+                  void actions.moveTask(task, task.later ? 'open' : 'later');
+                }}
+              >
+                <Icon name={task.later ? 'undo' : 'clock'} />
+                {task.later ? 'Move to Open' : 'Move to On Hold'}
+              </button>
+            )}
+            <button
+              type="button"
+              id="detail-done"
+              className="btn"
+              disabled={Boolean(pending)}
+              onClick={() => {
+                void actions.moveTask(
+                  task,
+                  taskIsDone(task) ? 'open' : 'resolved',
+                );
+              }}
+            >
+              <Icon name={taskIsDone(task) ? 'undo' : 'check'} />
+              {taskIsDone(task) ? 'Move to Open' : 'Mark resolved'}
+            </button>
+          </>
+        )}
+        {task.openUrl && (
+          <CodexLink
+            className="btn primary"
+            id="detail-open-codex"
+            url={task.openUrl}
+            notify={actions.notify}
+            disabled={Boolean(pending)}
+          >
+            Open in Codex
+            <Icon name="chatgpt" />
+          </CodexLink>
+        )}
+      </footer>
+      <PullLinkDialog
+        entry={entry}
+        open={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        actions={actions}
+        suggestedUrl={suggestedUrl}
+      />
+    </>
+  );
+}
+function PullLinkDialog({
+  entry,
+  open,
+  onClose,
+  actions,
+  suggestedUrl,
+}: {
+  entry: TaskEntry;
+  open: boolean;
+  onClose: () => void;
+  actions: TaskActions;
+  suggestedUrl?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const mutation = useMutation({
+    mutationFn: (url: string | null) => actions.linkPull(entry.task, url),
+    onSuccess: onClose,
+    onError: (failure) =>
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : 'The PR link could not be saved.',
+      ),
+  });
+  useNativeDialog(dialog, open, onClose, () => !mutation.isPending);
+  useEffect(() => {
+    if (open) {
+      setValue(suggestedUrl || entry.task.pull?.url || '');
+      setError('');
+      requestAnimationFrame(() => input.current?.focus());
+    }
+  }, [open, entry.task.id, suggestedUrl]);
+  return (
+    <dialog ref={dialog} id="link-dialog" aria-labelledby="dialog-title">
+      <form
+        id="link-form"
+        aria-busy={mutation.isPending || undefined}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!mutation.isPending) {
+            setError('');
+            mutation.mutate(value.trim());
+          }
+        }}
+      >
+        <h2 id="dialog-title">
+          {entry.task.pull ? 'Change pull request' : 'Link a pull request'}
+        </h2>
+        <p id="dialog-task">{entry.task.title}</p>
+        <label htmlFor="pull-url">Pull request URL</label>
+        <input
+          ref={input}
+          id="pull-url"
+          name="url"
+          type="url"
+          placeholder="https://github.com/owner/repo/pull/42"
+          required
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <p id="link-error" role="alert" hidden={!error}>
+          {error}
+        </p>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            id="auto-link"
+            className="text-button"
+            hidden={!entry.task.pull}
+            disabled={mutation.isPending}
+            onClick={() => {
+              setError('');
+              mutation.mutate(null);
+            }}
+          >
+            Use automatic matching
+          </button>
+          <button
+            type="button"
+            id="cancel"
+            disabled={mutation.isPending}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={mutation.isPending}
+          >
+            Save PR link
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
