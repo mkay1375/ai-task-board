@@ -234,27 +234,48 @@ export function normalizeStatuses(
   const selected = statusIds.filter((id) => value.includes(id));
   return selected.length === statusIds.length ? null : selected;
 }
+// Older saves classified merged PRs under completed or resolved. Versioned
+// selections distinguish those saves from a deliberate exclusion of Merged.
+export function readStatusSelection(saved: unknown): string[] | null {
+  const legacy = Array.isArray(saved);
+  const value = legacy
+    ? saved
+    : saved &&
+        typeof saved === 'object' &&
+        'version' in saved &&
+        saved.version === 2 &&
+        'statuses' in saved
+      ? saved.statuses
+      : null;
+  if (
+    !Array.isArray(value) ||
+    !value.every((id) => typeof id === 'string' && statusIds.includes(id))
+  )
+    return null;
+  const statuses =
+    legacy && (value.includes('resolved') || value.includes('completed'))
+      ? [...value, 'merged']
+      : value;
+  return normalizeStatuses(statuses);
+}
 export function useStatusFilterState() {
   const [statuses, update] = useState<string[] | null>(() => {
     try {
-      const saved: unknown = JSON.parse(
-        preferenceStorage.getItem(statusKey) || 'null',
+      return readStatusSelection(
+        JSON.parse(preferenceStorage.getItem(statusKey) || 'null'),
       );
-      if (
-        Array.isArray(saved) &&
-        saved.every((id) => typeof id === 'string' && statusIds.includes(id))
-      )
-        return normalizeStatuses(saved);
     } catch {
-      /* Browser storage is optional. */
+      return null;
     }
-    return null;
   });
   const setStatuses = useCallback((value: readonly string[] | null) => {
     const next = normalizeStatuses(value);
     update(next);
     try {
-      preferenceStorage.setItem(statusKey, JSON.stringify(next ?? statusIds));
+      preferenceStorage.setItem(
+        statusKey,
+        JSON.stringify({ version: 2, statuses: next }),
+      );
     } catch {
       /* Keep filters usable without storage. */
     }

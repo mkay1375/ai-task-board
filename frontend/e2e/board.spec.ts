@@ -13,11 +13,11 @@ async function openBoard(page: Page) {
   await expect(page.locator('#all-count')).toHaveText('5');
 }
 
-async function more(page: Page, id: string, action: string) {
+async function cardAction(page: Page, id: string, action: string) {
   const card = taskCard(page, id);
-  await card.getByRole('button', { name: /^More actions:/ }).click();
   await card
-    .getByRole('menuitem', { name: new RegExp(`^${action}(?::|$)`) })
+    .locator('.card-title-row, .card-actions')
+    .getByRole('button', { name: new RegExp(`^${action}(?::|$)`) })
     .click();
 }
 
@@ -59,20 +59,19 @@ test('persists status choices, handles no selection, and restores all statuses',
   await expect(page.locator('#lane-open .task-card')).toHaveCount(3);
 });
 
-test('keeps task menus and inline editing stable through pushed snapshots', async ({
+test('keeps direct task actions and inline editing stable through pushed snapshots', async ({
   page,
   request,
 }) => {
   await openBoard(page);
   const card = taskCard(page, 'demo-running');
-  await card.getByRole('button', { name: /^More actions:/ }).click();
   await request.post(`${fixtureUrl}/__fixture/update`, {
     data: { task: { id: 'demo-running', note: 'Updated in the background.' } },
   });
   await expect(
-    card.getByRole('menuitem', { name: /^Rename task(?::|$)/ }),
+    card.getByRole('button', { name: /^Rename task(?::|$)/ }),
   ).toBeVisible();
-  await card.getByRole('menuitem', { name: /^Rename task(?::|$)/ }).click();
+  await card.getByRole('button', { name: /^Rename task(?::|$)/ }).click();
   const title = card.getByRole('textbox', { name: 'Task title', exact: true });
   await title.fill('Preserve accessible shortcuts');
   await request.post(`${fixtureUrl}/__fixture/update`, {
@@ -81,7 +80,7 @@ test('keeps task menus and inline editing stable through pushed snapshots', asyn
   await expect(title).toHaveValue('Preserve accessible shortcuts');
   await title.press('Enter');
   await expect(card.locator('h3')).toHaveText('Preserve accessible shortcuts');
-  await more(page, 'demo-running', 'Edit note');
+  await cardAction(page, 'demo-running', 'Edit note');
   const note = card.getByRole('textbox', { name: 'Task note', exact: true });
   await note.fill('Keep the same appearance.');
   await card.getByRole('button', { name: 'Save note', exact: true }).click();
@@ -94,7 +93,7 @@ test('opens task details, reads saved chat, and loads earlier messages', async (
   page,
 }) => {
   await openBoard(page);
-  await more(page, 'demo-running', 'Open details');
+  await cardAction(page, 'demo-running', 'Open details');
   await expect(page.locator('#detail-dialog')).toBeVisible();
   await expect(page.locator('#detail-content')).toContainText(
     'Keep the current interface',
@@ -118,7 +117,7 @@ test('opens task details, reads saved chat, and loads earlier messages', async (
   await expect(page.locator('#detail-dialog')).not.toBeVisible();
   await expect(
     taskCard(page, 'demo-running').getByRole('button', {
-      name: /^More actions:/,
+      name: /^Open details:/,
     }),
   ).toBeFocused();
 });
@@ -141,7 +140,7 @@ test('shows pending moves, rejects duplicate actions, and supports undo', async 
   await expect(card).toHaveAttribute('aria-busy', 'true');
   await expect(card).toContainText('Resolving');
   await expect(
-    card.getByRole('button', { name: /^More actions:/ }),
+    card.getByRole('button', { name: /^Rename task:/ }),
   ).toBeDisabled();
   await expect(page.locator('#lane-resolved .task-card')).toHaveCount(2);
   await page.locator('#toast-action').click();
@@ -357,7 +356,7 @@ test('retains per-task auto-resolve overrides, reset, and countdown cancellation
     'aria-pressed',
     'true',
   );
-  await more(page, 'demo-running', 'Open details');
+  await cardAction(page, 'demo-running', 'Open details');
   await page.locator('#detail-body [data-auto-reset]').click();
   await page
     .getByRole('button', { name: 'Close task details', exact: true })
@@ -391,7 +390,7 @@ test('links a pull request and can return to automatic matching', async ({
   page,
 }) => {
   await openBoard(page);
-  await more(page, 'demo-running', 'Open details');
+  await cardAction(page, 'demo-running', 'Open details');
   await page.locator('#detail-link-pr').click();
   await page
     .locator('#pull-url')
@@ -492,7 +491,7 @@ test('keeps IME composition in an editor and returns focus on cancellation', asy
   page,
 }) => {
   await openBoard(page);
-  await more(page, 'demo-running', 'Rename task');
+  await cardAction(page, 'demo-running', 'Rename task');
   const card = taskCard(page, 'demo-running');
   const input = card.getByRole('textbox', { name: 'Task title', exact: true });
   await input.fill('Draft composed title');
@@ -501,7 +500,7 @@ test('keeps IME composition in an editor and returns focus on cancellation', asy
   await input.press('Escape');
   await expect(card.locator('h3')).toHaveText('Improve keyboard navigation');
   await expect(
-    card.getByRole('button', { name: /^More actions:/ }),
+    card.getByRole('button', { name: /^Rename task:/ }),
   ).toBeFocused();
 });
 
@@ -524,7 +523,7 @@ test('keeps mentioned PRs as suggestions until explicitly confirmed', async ({
     },
   });
   await openBoard(page);
-  await more(page, 'demo-running', 'Open details');
+  await cardAction(page, 'demo-running', 'Open details');
   await expect(page.locator('.pull-suggestions')).toContainText(
     'These links are references.',
   );
@@ -583,32 +582,33 @@ test('adds and removes a custom Codex instance through settings', async ({
   await expect(page.locator('#instance-filter option')).toHaveCount(2);
 });
 
-test('preserves task-menu keyboard navigation and Escape focus', async ({
+test('exposes direct action icons in keyboard order without a More menu', async ({
   page,
 }) => {
   await openBoard(page);
   const card = taskCard(page, 'demo-running');
-  const trigger = card.getByRole('button', { name: /^More actions:/ });
-  await trigger.focus();
-  await trigger.press('ArrowUp');
+  await expect(card.locator('.card-more-trigger, [role="menu"]')).toHaveCount(
+    0,
+  );
+  const rename = card.getByRole('button', { name: /^Rename task:/ });
+  await rename.focus();
+  await page.keyboard.press('Tab');
   await expect(
-    card.getByRole('menuitem', { name: /^Open Terminal:/ }),
+    card
+      .locator('.card-title-row')
+      .getByRole('button', { name: /^Edit note:/ }),
   ).toBeFocused();
-  await page.keyboard.press('Home');
+  await card.getByRole('button', { name: /^Open details:/ }).focus();
+  await page.keyboard.press('Tab');
   await expect(
-    card.getByRole('menuitem', { name: /^Rename task:/ }),
+    card.getByRole('button', { name: /^Open Terminal:/ }),
   ).toBeFocused();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
+  await expect(card.locator('.card-actions .open-codex-link')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(
-    card.getByRole('menuitem', { name: /^Edit note:/ }),
+    card.getByRole('button', { name: /^Move to On Hold:/ }),
   ).toBeFocused();
-  await page.keyboard.press('End');
-  await expect(
-    card.getByRole('menuitem', { name: /^Open Terminal:/ }),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('imports legacy browser preferences once without writing them and preserves canonical board preferences on reload', async ({
@@ -730,14 +730,9 @@ test('keeps task moves and linked pull requests directly in the card footer', as
     'href',
     'https://github.com/example/demo-project/pull/42',
   );
-  await linked.getByRole('button', { name: /^More actions:/ }).click();
-  await expect(linked.getByRole('menuitem', { name: /^Open PR/ })).toHaveCount(
+  await expect(linked.locator('.card-more-trigger, [role="menu"]')).toHaveCount(
     0,
   );
-  await expect(
-    linked.getByRole('menuitem', { name: /^Move to On Hold:/ }),
-  ).toHaveCount(0);
-  await page.keyboard.press('Escape');
   const card = taskCard(page, 'demo-running');
   await card.locator('.card-footer [data-later]').click();
   await expect(page.locator('#lane-later .task-card')).toHaveCount(2);
@@ -805,4 +800,172 @@ test('preserves running indicator nodes and pulse animation through title and no
     );
   });
   expect(unchanged).toBe(true);
+});
+
+test('groups sort in Display and combines instance, today, and status in Filters', async ({
+  page,
+  request,
+}) => {
+  await openBoard(page);
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: {
+      task: {
+        id: 'demo-complete',
+        updatedAt: Math.floor(Date.now() / 1000) - 86400,
+        instanceId: 'laptop',
+      },
+      board: {
+        instances: [
+          { id: 'demo', name: 'Demo desktop', enabled: true, custom: false },
+          { id: 'laptop', name: 'Demo laptop', enabled: true, custom: false },
+        ],
+      },
+    },
+  });
+  await expect(page.locator('#status-trigger')).toHaveAccessibleName(
+    'Filters, 1 active',
+  );
+  await page.locator('#display-settings summary').click();
+  await expect(page.locator('#display-settings #task-sort')).toBeVisible();
+  await page.locator('#task-sort').selectOption('created');
+  await page.locator('#status-trigger').click();
+  await expect(page.locator('#display-settings')).not.toHaveAttribute(
+    'open',
+    '',
+  );
+  await expect(page.locator('#status-panel #today-only')).toBeFocused();
+  await page.locator('#instance-filter').selectOption('laptop');
+  await expect(page.locator('#status-result-count')).toHaveText(
+    '0 tasks shown',
+  );
+  await page.locator('#today-only').uncheck();
+  await expect(page.locator('#status-result-count')).toHaveText('1 task shown');
+  await page.locator('#all-statuses').uncheck();
+  await page.locator('#status-pr').check();
+  await expect(page.locator('#status-result-count')).toHaveText('1 task shown');
+  await expect(page.locator('#status-trigger')).toHaveAccessibleName(
+    'Filters, 2 active',
+  );
+  await page.locator('#reset-all-filters').click();
+  await expect(page.locator('#instance-filter')).toHaveValue('');
+  await expect(page.locator('#all-statuses')).toBeChecked();
+  await expect(page.locator('#today-only')).not.toBeChecked();
+  await expect(page.locator('#status-result-count')).toHaveText(
+    '5 tasks shown',
+  );
+  await page.locator('#done-status').click();
+  await page.locator('#list-view-button').click();
+  await page.locator('#display-settings summary').click();
+  await expect(page.locator('#task-sort')).toHaveValue('created');
+  await expect(page.locator('#column-layout')).not.toBeVisible();
+  await page.reload();
+  await page.locator('#display-settings summary').click();
+  await expect(page.locator('#task-sort')).toHaveValue('created');
+});
+
+test('shows merged PRs as Merged in cards, list, and status filters', async ({
+  page,
+  request,
+}) => {
+  await openBoard(page);
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: {
+      task: {
+        id: 'demo-complete',
+        pullState: 'merged',
+        autoResolve: { state: 'resolved', reason: 'merge' },
+      },
+    },
+  });
+  await page.locator('#lane-resolved .column-toggle').click();
+  const card = taskCard(page, 'demo-complete');
+  await expect(card.locator('.status-label')).toHaveText('Merged');
+  await expect(card.locator('.pr-number .lucide-git-merge')).toBeVisible();
+  await page.locator('#status-trigger').click();
+  await page.locator('#all-statuses').uncheck();
+  await page.locator('#status-merged').check();
+  await expect(page.locator('#status-result-count')).toHaveText('1 task shown');
+  await page.locator('#done-status').click();
+  await page.locator('#list-view-button').click();
+  await expect(page.locator('#list-view .list-entry')).toHaveCount(1);
+  await expect(page.locator('#list-view .status-label')).toHaveText('Merged');
+});
+
+test('shows fresh syncs as Synced now and older syncs with their time', async ({
+  page,
+  request,
+}) => {
+  await openBoard(page);
+  await expect(page.locator('#sync-status')).toHaveText('Synced now');
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: { board: { lastSync: Date.now() - 60000 } },
+  });
+  await expect(page.locator('#sync-status')).toHaveText(/^Synced at /);
+  await page.locator('#refresh').click();
+  await expect(page.locator('#sync-status')).toHaveText('Synced now');
+});
+
+test('keeps grouped controls reachable on mobile in light and dark themes', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const theme of ['light', 'dark']) {
+    await request.post(`${fixtureUrl}/__fixture/update`, {
+      data: { preferences: { 'ai-board-theme': theme } },
+    });
+    await openBoard(page);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.locator('#status-trigger').click();
+    await expect(page.locator('#instance-filter')).toBeVisible();
+    await expect(page.locator('#done-status')).toBeInViewport();
+    const bounds = await page.locator('#status-panel').boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#status-trigger')).toBeFocused();
+    await page.locator('#display-settings summary').click();
+    await expect(page.locator('#task-sort')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#display-settings summary')).toBeFocused();
+    await page.keyboard.press('/');
+    await expect(page.locator('#search')).toBeFocused();
+  }
+});
+
+test('dismisses native select pickers before their surrounding panels', async ({
+  page,
+}) => {
+  await openBoard(page);
+  await page.locator('#display-settings summary').click();
+  await page.locator('#task-sort').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#task-sort')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#task-sort')).not.toBeVisible();
+  await page.locator('#status-trigger').click();
+  await page.locator('#instance-filter').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#status-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#status-panel')).not.toBeVisible();
+});
+
+test('wraps card actions without hiding activity on narrow columns', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  const card = taskCard(page, 'demo-complete');
+  const status = card.locator('.status-label');
+  await expect(status).toHaveText('PR open');
+  const statusBounds = await status.boundingBox();
+  expect(statusBounds!.width).toBeGreaterThan(30);
+  const actionsBounds = await card.locator('.card-actions').boundingBox();
+  const footerBounds = await card.locator('.card-footer').boundingBox();
+  expect(actionsBounds!.x).toBeGreaterThanOrEqual(footerBounds!.x);
+  expect(actionsBounds!.x + actionsBounds!.width).toBeLessThanOrEqual(
+    footerBounds!.x + footerBounds!.width,
+  );
+  expect(actionsBounds!.y).toBeGreaterThan(statusBounds!.y);
 });

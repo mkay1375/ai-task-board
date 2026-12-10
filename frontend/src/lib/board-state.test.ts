@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createColumnLayoutController,
   normalizeStatuses,
+  readStatusSelection,
 } from './board-state.ts';
 import type { ColumnLayout } from './types.ts';
 
@@ -149,6 +150,7 @@ it('distinguishes all statuses from none and normalizes order and duplicates', (
       'completed',
       'running',
       'pr',
+      'merged',
       'resolved',
       'other',
     ]),
@@ -163,4 +165,23 @@ vi.mock('../../../public/preferences.js', async () => ({
 afterEach(() => {
   resetTestPreferences();
   vi.restoreAllMocks();
+});
+
+it('imports legacy status selections while preserving an explicit exclusion of Merged', () => {
+  const previous = [
+    'attention',
+    'completed',
+    'running',
+    'pr',
+    'resolved',
+    'other',
+  ];
+  expect(readStatusSelection(previous)).toBeNull();
+  expect(readStatusSelection(['resolved'])).toEqual(['merged', 'resolved']);
+  expect(readStatusSelection(['running'])).toEqual(['running']);
+  expect(readStatusSelection([])).toEqual([]);
+  expect(readStatusSelection({ version: 2, statuses: previous })).toEqual(
+    previous,
+  );
+  expect(readStatusSelection({ version: 2, statuses: null })).toBeNull();
 });
