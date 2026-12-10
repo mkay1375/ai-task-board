@@ -340,6 +340,10 @@ export function BoardApp() {
     [board],
   );
   const highlights = useTaskHighlights(liveEntries);
+  const displayedHighlights = useRef(highlights);
+  // React must keep card classes stable while the drag controller owns the lift.
+  // Releasing the lift uses the live map, including highlights that expired meanwhile.
+  if (!dragging) displayedHighlights.current = highlights;
   const [dragAnnouncement, setDragAnnouncement] = useState('');
   const drag = useCardDrag(boardRoot, {
     entries: liveEntries,
@@ -616,7 +620,7 @@ export function BoardApp() {
       actions={actions}
       onOpenDetails={openDetails}
       onEditingChange={editingHandler(entryKey(entry))}
-      highlight={highlights.get(entryKey(entry))}
+      highlight={displayedHighlights.current.get(entryKey(entry))}
     />
   );
   function laneGroups(lane: BoardLane) {
@@ -1389,7 +1393,9 @@ export function BoardApp() {
                       cardClick={shown.cardClick}
                       actions={actions}
                       onOpenDetails={openDetails}
-                      highlight={highlights.get(entryKey(entry))}
+                      highlight={displayedHighlights.current.get(
+                        entryKey(entry),
+                      )}
                     />
                   ))
                 ) : (
