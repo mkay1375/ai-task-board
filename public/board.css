@@ -569,6 +569,7 @@ body { min-width:280px; }
 .card-actions .icon-btn { color:var(--accent); }
 .card-actions .icon-btn:hover { background:var(--tint); }
 .card-actions .mark-done-button { color:var(--green); }
+.card-actions .icon,.task-card .task-auto-icon .icon { width:14px; height:14px; }
 .attention-strip { width:100%; text-align:left; }
 .list-project { overflow-wrap:anywhere; }
 @media (min-width:761px) {

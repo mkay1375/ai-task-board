@@ -228,6 +228,11 @@ test('saves board preferences only after saving settings', async ({
     .click();
   await expect(page.locator('#settings-dialog')).not.toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const card = taskCard(page, 'demo-running');
+  await expect(card.locator('.card-actions .open-details-button')).toHaveCount(
+    0,
+  );
+  await expect(card.locator('.card-actions .open-codex-link')).toBeVisible();
   const state = await (
     await request.get(`${fixtureUrl}/__fixture/state`)
   ).json();
@@ -245,6 +250,10 @@ test('saves board preferences only after saving settings', async ({
   await expect(page.locator('#detail-dialog')).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(card.locator('.card-actions .open-codex-link')).toBeVisible();
+  await expect(card.locator('.card-actions .open-details-button')).toHaveCount(
+    0,
+  );
 });
 
 test('keeps failed settings edits available for retry', async ({
@@ -604,11 +613,32 @@ test('exposes direct action icons in keyboard order without a More menu', async 
     card.getByRole('button', { name: /^Open Terminal:/ }),
   ).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(card.locator('.card-actions .open-codex-link')).toBeFocused();
-  await page.keyboard.press('Tab');
+  await expect(card.locator('.card-actions .open-codex-link')).toHaveCount(0);
   await expect(
     card.getByRole('button', { name: /^Move to On Hold:/ }),
   ).toBeFocused();
+});
+
+test('matches footer and auto-resolve icons at 14px while keeping their hit areas', async ({
+  page,
+}) => {
+  await openBoard(page);
+  const card = taskCard(page, 'demo-running');
+  await expect(
+    card.locator('.card-actions .open-details-button'),
+  ).toBeVisible();
+  for (const icon of await card
+    .locator('.card-actions .icon, .task-auto-icon .icon')
+    .all()) {
+    await expect(icon).toHaveCSS('width', '14px');
+    await expect(icon).toHaveCSS('height', '14px');
+  }
+  const footerButton = await card.locator('.open-details-button').boundingBox();
+  expect(footerButton!.width).toBe(31);
+  expect(footerButton!.height).toBe(31);
+  const autoButton = await card.locator('.task-auto-icon').boundingBox();
+  expect(autoButton!.width).toBeGreaterThanOrEqual(28);
+  expect(autoButton!.height).toBeGreaterThanOrEqual(28);
 });
 
 test('imports legacy browser preferences once without writing them and preserves canonical board preferences on reload', async ({

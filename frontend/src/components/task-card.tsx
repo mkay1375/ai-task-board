@@ -131,8 +131,10 @@ export function TaskCard({
     String(task.titlePending) + ':' + task.title,
     task.note,
   );
-  const primary = taskClickActions(entry, cardClick).primary as
-    'codex' | 'details';
+  const { primary, alternate } = taskClickActions(entry, cardClick) as {
+    primary: 'codex' | 'details';
+    alternate: 'codex' | 'details' | null;
+  };
   const name = instanceName(board, task);
   const [editing, setEditing] = useState<EditField | null>(null);
   const editingCallback = useRef(onEditingChange);
@@ -325,22 +327,24 @@ export function TaskCard({
           </a>
         )}
         <div className="card-actions">
-          <TaskOpen
-            entry={entry}
-            action="details"
-            className="icon-btn open-details-button"
-            actions={actions}
-            onOpenDetails={onOpenDetails}
-            disabled={Boolean(pending)}
-          >
-            <Icon name="details" />
-          </TaskOpen>
+          {alternate === 'details' && (
+            <TaskOpen
+              entry={entry}
+              action="details"
+              className="icon-btn open-details-button"
+              actions={actions}
+              onOpenDetails={onOpenDetails}
+              disabled={Boolean(pending)}
+            >
+              <Icon name="details" />
+            </TaskOpen>
+          )}
           <TerminalButton
             entry={entry}
             actions={actions}
             disabled={Boolean(pending)}
           />
-          {task.openUrl && (
+          {alternate === 'codex' && (
             <TaskOpen
               entry={entry}
               action="codex"

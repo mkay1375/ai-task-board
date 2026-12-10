@@ -227,7 +227,7 @@ it('retains the editor draft through server snapshots and rejects empty titles',
   expect(input.value).toBe('A draft title');
 });
 
-it('keeps details and Codex actions available regardless of the primary card-click preference', async () => {
+it('shows only the alternate footer action for the primary card-click preference', async () => {
   const item = entry();
   const controller = actions();
   const details = vi.fn();
@@ -249,14 +249,35 @@ it('keeps details and Codex actions available regardless of the primary card-cli
       container.querySelector('.card-title-row [data-rename]'),
     ).toBeTruthy();
     expect(container.querySelector('.card-title-row [data-note]')).toBeTruthy();
+    const alternate = container.querySelectorAll(
+      '.card-footer [data-task-focus-role="alternate"]',
+    );
+    expect(alternate).toHaveLength(1);
+    expect(alternate[0].getAttribute('data-task-focus-action')).toBe(
+      preference === 'codex' ? 'details' : 'codex',
+    );
     expect(
       container
-        .querySelector('.card-footer .open-codex-link')
-        ?.getAttribute('href'),
-    ).toContain('open-codex');
+        .querySelector('.task-title-open')
+        ?.getAttribute('data-task-focus-action'),
+    ).toBe(preference);
+    if (preference === 'codex') {
+      expect(
+        container.querySelector('.card-footer .open-codex-link'),
+      ).toBeNull();
+    } else {
+      expect(
+        container.querySelector('.card-footer .open-details-button'),
+      ).toBeNull();
+      expect(alternate[0].getAttribute('href')).toContain('open-codex');
+    }
     await act(() =>
       container
-        .querySelector<HTMLButtonElement>('.card-footer .open-details-button')!
+        .querySelector<HTMLButtonElement>(
+          preference === 'codex'
+            ? '.card-footer .open-details-button'
+            : '.task-title-open',
+        )!
         .click(),
     );
     expect(details).toHaveBeenLastCalledWith(item);
@@ -268,6 +289,34 @@ it('keeps details and Codex actions available regardless of the primary card-cli
         .click(),
     );
     expect(controller.openTerminal).toHaveBeenLastCalledWith(item.task, 'chat');
+  }
+});
+
+it('opens unlinked tasks in details without a redundant footer shortcut', async () => {
+  const item = entry();
+  delete item.task.openUrl;
+  const details = vi.fn();
+  for (const preference of ['codex', 'details'] as const) {
+    await act(() =>
+      root.render(
+        <TaskCard
+          entry={item}
+          board={snapshot()}
+          cardClick={preference}
+          actions={actions()}
+          onOpenDetails={details}
+        />,
+      ),
+    );
+    expect(
+      container.querySelector(
+        '.card-actions [data-task-focus-role="alternate"]',
+      ),
+    ).toBeNull();
+    await act(() =>
+      container.querySelector<HTMLButtonElement>('.task-title-open')!.click(),
+    );
+    expect(details).toHaveBeenLastCalledWith(item);
   }
 });
 
@@ -381,7 +430,7 @@ it.each([false, true])(
     expect(hold.dataset.taskFocusAction).toBe('later');
     expect(
       card.querySelectorAll('.card-actions > button, .card-actions > a'),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
     expect(
       card.querySelector('.card-more-menu, .card-more-trigger'),
     ).toBeNull();
