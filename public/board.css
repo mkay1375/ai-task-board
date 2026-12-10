@@ -80,7 +80,7 @@ kbd{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 4px;
 .crumb strong{font-weight:500;color:var(--ink)}
 .crumb .separator{color:var(--line)}
 .sync-controls{display:flex;align-items:center;gap:13px;font-size:13px;color:var(--muted)}
-#sync-status{display:inline-block;min-width:19ch;font-variant-numeric:tabular-nums}
+#sync-status{display:inline-block;font-variant-numeric:tabular-nums}
 .sync-controls .online{margin-right:5px}
 .icon-btn{width:31px;height:31px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;color:var(--muted)}
 .icon-btn:hover{background:var(--hover);color:var(--ink)}
@@ -1017,7 +1017,6 @@ body { min-width:280px; }
 @container(max-width:850px){
  .compact-toolbar{flex-basis:100%;justify-content:flex-start;flex-wrap:nowrap}
  .compact-toolbar>.search{flex:1;max-width:none}
- .display-panel{left:0;right:auto}
 }
 @media(max-width:760px){
  .compact-toolbar{gap:6px;flex-wrap:nowrap}
@@ -1026,6 +1025,5 @@ body { min-width:280px; }
  .compact-toolbar .search kbd{display:none}
  .status-trigger,.display-settings summary{padding-inline:9px}
  .status-option{min-height:40px}
- .display-panel{left:0;right:auto}
  .task-card .card-actions{gap:1px}
 }

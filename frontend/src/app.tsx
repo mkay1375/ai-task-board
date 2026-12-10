@@ -1044,6 +1044,45 @@ export function BoardApp() {
                   </div>
                 </div>
                 <div className="compact-toolbar">
+                  <label className="search">
+                    <Icon name="search" />
+                    <input
+                      ref={searchInput}
+                      id="search"
+                      type="search"
+                      aria-label="Search tasks"
+                      placeholder="Search tasks…"
+                      value={search}
+                      onChange={(event) =>
+                        changeFilters(() => setSearch(event.target.value))
+                      }
+                    />
+                    <kbd aria-hidden="true">/</kbd>
+                  </label>
+                  <StatusFilter
+                    entries={result.statusEntries}
+                    visibleCount={visible.length}
+                    statuses={statusFilter.statuses}
+                    onChange={(value) =>
+                      changeFilters(() => statusFilter.setStatuses(value))
+                    }
+                    instances={board?.instances || []}
+                    instance={instance}
+                    onInstanceChange={(value) =>
+                      changeFilters(() => setInstance(value))
+                    }
+                    today={today}
+                    onTodayChange={(value) =>
+                      changeFilters(() => setToday(value))
+                    }
+                    onReset={() =>
+                      changeFilters(() => {
+                        setToday(false);
+                        setInstance('');
+                        statusFilter.reset();
+                      })
+                    }
+                  />
                   <details
                     className="display-settings"
                     id="display-settings"
@@ -1155,45 +1194,6 @@ export function BoardApp() {
                       </div>
                     </div>
                   </details>
-                  <StatusFilter
-                    entries={result.statusEntries}
-                    visibleCount={visible.length}
-                    statuses={statusFilter.statuses}
-                    onChange={(value) =>
-                      changeFilters(() => statusFilter.setStatuses(value))
-                    }
-                    instances={board?.instances || []}
-                    instance={instance}
-                    onInstanceChange={(value) =>
-                      changeFilters(() => setInstance(value))
-                    }
-                    today={today}
-                    onTodayChange={(value) =>
-                      changeFilters(() => setToday(value))
-                    }
-                    onReset={() =>
-                      changeFilters(() => {
-                        setToday(false);
-                        setInstance('');
-                        statusFilter.reset();
-                      })
-                    }
-                  />
-                  <label className="search">
-                    <Icon name="search" />
-                    <input
-                      ref={searchInput}
-                      id="search"
-                      type="search"
-                      aria-label="Search tasks"
-                      placeholder="Search tasks…"
-                      value={search}
-                      onChange={(event) =>
-                        changeFilters(() => setSearch(event.target.value))
-                      }
-                    />
-                    <kbd aria-hidden="true">/</kbd>
-                  </label>
                 </div>
               </div>
               <StatusFilterChips
