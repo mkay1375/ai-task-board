@@ -185,7 +185,9 @@ export function useTaskActions({
             const card = [
               ...document.querySelectorAll<HTMLElement>('.task-card'),
             ].find(
-              (element) => element.dataset.highlightKey === 'chat:' + task.id,
+              (element) =>
+                element.dataset.highlightKey === 'chat:' + task.id &&
+                !element.closest('[inert]'),
             );
             const selector =
               focusRole === 'drag'
@@ -341,6 +343,7 @@ export function useTaskActions({
             .find(
               (element) =>
                 element.dataset.done === task.id &&
+                !element.closest('[inert]') &&
                 element.getClientRects().length,
             )
             ?.focus({ preventScroll: true }),

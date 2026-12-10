@@ -181,6 +181,7 @@ export class TaskFocusBoundary extends Component<
           .highlightKey;
       return (
         key === snapshot.key &&
+        !element.closest('[inert]') &&
         element.dataset.taskFocusRole === snapshot.role &&
         element.dataset.taskFocusAction === snapshot.action &&
         element.dataset.moreAction === snapshot.moreAction &&

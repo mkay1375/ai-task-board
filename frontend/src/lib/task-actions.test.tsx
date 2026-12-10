@@ -217,3 +217,35 @@ it('bulk Undo restores originally deferred tasks and excludes failed tasks', asy
     { path: '/api/tasks/sample/done', body: { done: false } },
   ]);
 });
+
+it('uses the lane fallback instead of an inert motion copy after a moved card leaves the current view', async () => {
+  const snapshot = initial();
+  await mount(snapshot);
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([
+    {},
+  ] as unknown as DOMRectList);
+  const lane = document.createElement('section');
+  lane.id = 'lane-later';
+  lane.innerHTML = '<button class="column-toggle">On Hold</button>';
+  const ghost = document.createElement('li');
+  ghost.className = 'task-card card-motion-ghost';
+  ghost.dataset.highlightKey = 'chat:sample';
+  ghost.setAttribute('inert', '');
+  ghost.innerHTML = '<button class="card-drag-handle">Move task</button>';
+  document.body.append(lane, ghost);
+  const copiedFocus = vi.spyOn(ghost.querySelector('button')!, 'focus');
+  try {
+    await act(() => controller.moveTask(snapshot.tasks[0], 'later', 'drag'));
+    await act(() => frames.splice(0).forEach((callback) => callback(0)));
+    expect(document.activeElement).toBe(lane.querySelector('button'));
+    expect(copiedFocus).not.toHaveBeenCalled();
+  } finally {
+    lane.remove();
+    ghost.remove();
+  }
+});

@@ -339,3 +339,46 @@ it('respects intentional child focus when a previously focused menu item becomes
   );
   expect(document.activeElement).toBe(el('#preserved-trigger'));
 });
+
+it('restores lane focus when a shared layout hides a control while its inert motion copy remains', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(
+    function (this: HTMLElement) {
+      return (this.closest('[hidden]') ? [] : [{}]) as unknown as DOMRectList;
+    },
+  );
+  const entries = boardEntries(snapshot()) as TaskEntry[];
+  const content = (collapsed: boolean) => (
+    <TaskFocusBoundary entries={entries}>
+      <section id="lane-open">
+        <button className="column-toggle">Open</button>
+        <div hidden={collapsed}>
+          <button
+            id="live-drag-handle"
+            data-task-focus-key="chat:first"
+            data-task-focus-role="drag"
+          >
+            Move task
+          </button>
+        </div>
+      </section>
+    </TaskFocusBoundary>
+  );
+  await act(() => root.render(content(false)));
+  const ghost = document.createElement('li');
+  ghost.className = 'card-motion-ghost';
+  ghost.setAttribute('inert', '');
+  ghost.setAttribute('aria-hidden', 'true');
+  const copy = el('#live-drag-handle').cloneNode(true) as HTMLButtonElement;
+  copy.removeAttribute('id');
+  ghost.append(copy);
+  document.body.append(ghost);
+  const copiedFocus = vi.spyOn(copy, 'focus');
+  try {
+    el('#live-drag-handle').focus();
+    await act(() => root.render(content(true)));
+    expect(document.activeElement).toBe(el('#lane-open .column-toggle'));
+    expect(copiedFocus).not.toHaveBeenCalled();
+  } finally {
+    ghost.remove();
+  }
+});
