@@ -213,3 +213,20 @@ it('does not arm from card content or let another pointer move a held card', asy
   expect(f.card.parentElement).toBe(f.list);
   expect(f.move).not.toHaveBeenCalled();
 });
+
+it('ignores delegated non-element targets and announces drag-start cleanup before lifting', async () => {
+  const f = fixture();
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'k', metaKey: true }),
+  );
+  expect(f.controller.active).toBe(false);
+  let originalParent: Element | null = null;
+  const cleanup = () => {
+    originalParent = f.card.parentElement;
+  };
+  document.addEventListener('board-card-drag-start', cleanup);
+  f.pointer('pointerdown');
+  await vi.advanceTimersByTimeAsync(180);
+  expect(originalParent).toBe(f.list);
+  document.removeEventListener('board-card-drag-start', cleanup);
+});

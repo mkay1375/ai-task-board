@@ -289,3 +289,17 @@ it('keeps task highlights anchored to activity changes and expires after 1.8 sec
     delete environment.IS_REACT_ACT_ENVIRONMENT;
   }
 });
+
+it('clears in-flight movement overlays when a card pickup starts', () => {
+  const f = boardFixture();
+  f.motion.update('all', 'open');
+  f.second.append(f.card);
+  f.rect({ left: 400, top: 50, width: 300, height: 140 });
+  f.motion.update('all', 'later');
+  expect(document.querySelector('.card-motion-ghost')).not.toBeNull();
+  f.root.dispatchEvent(new Event('board-card-drag-start', { bubbles: true }));
+  expect(document.querySelector('.card-motion-ghost')).toBeNull();
+  expect(
+    f.playbacks.every((value) => value.animation.cancel.mock.calls.length),
+  ).toBe(true);
+});

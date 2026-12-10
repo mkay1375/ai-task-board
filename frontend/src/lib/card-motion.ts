@@ -188,6 +188,7 @@ export function createCardMotion(
   const visibility = () => {
     if (document.hidden) reset();
   };
+  document.addEventListener('board-card-drag-start', clear);
   viewport.addEventListener('resize', reset);
   document.addEventListener('scroll', reset, true);
   document.addEventListener('visibilitychange', visibility);
@@ -198,6 +199,7 @@ export function createCardMotion(
     clear,
     destroy() {
       clear();
+      document.removeEventListener('board-card-drag-start', clear);
       viewport.removeEventListener('resize', reset);
       document.removeEventListener('scroll', reset, true);
       document.removeEventListener('visibilitychange', visibility);
@@ -447,6 +449,7 @@ export function createTaskTextMotion(
   const visibility = () => {
     if (document.hidden) reset();
   };
+  document.addEventListener('board-card-drag-start', clear);
   viewport.addEventListener('resize', reset);
   document.addEventListener('scroll', reset, true);
   document.addEventListener('visibilitychange', visibility);
@@ -457,6 +460,7 @@ export function createTaskTextMotion(
     clear,
     destroy() {
       clear();
+      document.removeEventListener('board-card-drag-start', clear);
       viewport.removeEventListener('resize', reset);
       document.removeEventListener('scroll', reset, true);
       document.removeEventListener('visibilitychange', visibility);

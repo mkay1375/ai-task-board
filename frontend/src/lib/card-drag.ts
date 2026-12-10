@@ -152,6 +152,7 @@ export function createCardDrag(
       return;
     viewport.clearTimeout(current.timer);
     current.active = true;
+    root.dispatchEvent(new Event('board-card-drag-start', { bubbles: true }));
     options.onActiveChange(true);
     const rect = current.card.getBoundingClientRect();
     const placeholder = document.createElement('li');
@@ -236,9 +237,9 @@ export function createCardDrag(
       return;
     if (drag) finish();
     swallowClick = false;
-    const handle = (event.target as Element | null)?.closest(
-      '.card-drag-handle',
-    );
+    const handle = (
+      event.target instanceof Element ? event.target : null
+    )?.closest('.card-drag-handle');
     const card = handle?.closest<HTMLElement>('.task-card[data-drag-task]');
     if (
       !card ||
@@ -319,7 +320,11 @@ export function createCardDrag(
     true,
   );
   listen(document, 'dragstart', (event) => {
-    if ((event.target as Element | null)?.closest('.card-drag-handle'))
+    if (
+      (event.target instanceof Element ? event.target : null)?.closest(
+        '.card-drag-handle',
+      )
+    )
       event.preventDefault();
   });
   listen(document, 'contextmenu', (event) => {
@@ -336,9 +341,9 @@ export function createCardDrag(
       finish();
       return;
     }
-    const handle = (event.target as Element | null)?.closest<HTMLElement>(
-      '.card-drag-handle',
-    );
+    const handle = (
+      event.target instanceof Element ? event.target : null
+    )?.closest<HTMLElement>('.card-drag-handle');
     const card = handle?.closest<HTMLElement>('.task-card[data-drag-task]');
     if (
       !card ||

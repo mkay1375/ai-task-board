@@ -1,0 +1,1474 @@
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  boardEntries,
+  filterEntries,
+  groupProjects,
+  groupOpenStatuses,
+  projectKey,
+  projectTarget,
+} from '../../public/board-model.js';
+import { useBoard } from './lib/board-query.ts';
+import { post, request } from './lib/api.ts';
+import { usePreferences } from './lib/preferences.ts';
+import { useTaskActions, laneNames, type Notify } from './lib/task-actions.ts';
+import {
+  boardLanes,
+  useColumnLayout,
+  useProjectCollapse,
+  useStatusFilterState,
+  type BoardLane,
+} from './lib/board-state.ts';
+import { useCardDrag } from './lib/card-drag.ts';
+import { useCardMotion, useTaskHighlights } from './lib/card-motion.ts';
+import { useNavigation } from './lib/navigation.ts';
+import type {
+  BoardSnapshot,
+  CardClickPreference,
+  Task,
+  TaskEntry,
+} from './lib/types.ts';
+import { Icon } from './components/icon.tsx';
+import { Button } from './components/ui/button.tsx';
+import { SettingsDialog } from './components/settings-dialog.tsx';
+import { ProjectFinder } from './components/project-finder.tsx';
+import {
+  StatusFilter,
+  StatusFilterChips,
+  StatusNoResults,
+} from './components/status-filter.tsx';
+import { TaskCard, TaskListEntry } from './components/task-card.tsx';
+import { TaskDetail } from './components/task-detail.tsx';
+import {
+  CodexLink,
+  ProjectLinks,
+  instanceName,
+  entryKey,
+} from './components/task-shared.tsx';
+
+const emptyBoard: BoardSnapshot = {
+  serverNow: 0,
+  historySince: 0,
+  hasMore: false,
+  loadedDays: 0,
+  lastSync: null,
+  refreshing: false,
+  githubRefreshing: false,
+  sources: {},
+  columnLayout: null,
+  instances: [],
+  tasks: [],
+  todos: [],
+  pollSeconds: 60,
+  autoResolve: {
+    enabled: true,
+    resolvePulls: true,
+    delaySeconds: 30,
+    shortTaskSeconds: 120,
+    maxUserMessages: 3,
+  },
+};
+interface Filters {
+  project: string;
+  instance: string;
+  today: boolean;
+  search: string;
+  attention: boolean;
+  statuses: string[] | null;
+  sort: 'status' | 'created';
+}
+interface ProjectGroup {
+  key: string;
+  name: string;
+  entries: TaskEntry[];
+}
+interface StatusGroup {
+  key: string;
+  name: string;
+  entries: TaskEntry[];
+}
+interface RenderModel {
+  board: BoardSnapshot | undefined;
+  filters: Filters;
+  view: 'board' | 'list';
+  mobileLane: BoardLane;
+  cardClick: CardClickPreference;
+}
+export function boardView(
+  entries: TaskEntry[],
+  filters: Filters,
+  now = new Date(),
+) {
+  const filter = filterEntries as (
+    entries: TaskEntry[],
+    filters: Filters,
+    now: Date,
+  ) => TaskEntry[];
+  const select = (overrides: Partial<Filters> = {}) =>
+    filter(entries, { ...filters, ...overrides }, now);
+  return {
+    visible: select(),
+    statusEntries: select({ statuses: null }),
+    base: select({ project: '', attention: false }),
+    sidebar: select({ project: '' }),
+    attention: select({ attention: true }),
+  };
+}
+
+interface FocusSnapshot {
+  key: string;
+  role?: string;
+  action?: string;
+  moreAction?: string;
+  element: HTMLElement;
+}
+export class TaskFocusBoundary extends Component<
+  { entries: TaskEntry[]; children: ReactNode },
+  object,
+  FocusSnapshot | null
+> {
+  getSnapshotBeforeUpdate() {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return null;
+    const key =
+      active.dataset.taskFocusKey ||
+      active.closest<HTMLElement>('[data-highlight-key]')?.dataset.highlightKey;
+    return key
+      ? {
+          key,
+          role: active.dataset.taskFocusRole,
+          action: active.dataset.taskFocusAction,
+          moreAction: active.dataset.moreAction,
+          element: active,
+        }
+      : null;
+  }
+  componentDidUpdate(
+    _previous: Readonly<{ entries: TaskEntry[]; children: ReactNode }>,
+    _state: object,
+    snapshot: FocusSnapshot | null,
+  ) {
+    if (
+      !snapshot ||
+      (snapshot.element.isConnected && snapshot.element.getClientRects().length)
+    )
+      return;
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== snapshot.element &&
+      active.isConnected &&
+      active.getClientRects().length
+    )
+      return;
+    const controls = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-task-focus-key], [data-more-action]',
+      ),
+    ];
+    const replacement = controls.find((element) => {
+      const key =
+        element.dataset.taskFocusKey ||
+        element.closest<HTMLElement>('[data-highlight-key]')?.dataset
+          .highlightKey;
+      return (
+        key === snapshot.key &&
+        element.dataset.taskFocusRole === snapshot.role &&
+        element.dataset.taskFocusAction === snapshot.action &&
+        element.dataset.moreAction === snapshot.moreAction &&
+        element.getClientRects().length
+      );
+    });
+    const entry = this.props.entries.find(
+      (value) => entryKey(value) === snapshot.key,
+    );
+    (
+      replacement ||
+      (entry
+        ? document.querySelector<HTMLElement>(
+            '#lane-' + entry.lane + ' .column-toggle',
+          )
+        : null)
+    )?.focus({ preventScroll: true });
+  }
+  render() {
+    return this.props.children;
+  }
+}
+
+function ProjectActions({
+  group,
+  board,
+  notify,
+}: {
+  group: ProjectGroup;
+  board: BoardSnapshot;
+  notify: Notify;
+}) {
+  const task = projectTarget(group.entries) as Task | undefined;
+  const urls = [
+    ...new Set(
+      group.entries
+        .map((entry) => entry.task.repositoryUrl)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ];
+  return (
+    <>
+      {task?.projectOpenUrl && (
+        <CodexLink
+          className="project-codex-link"
+          url={task.projectOpenUrl}
+          notify={notify}
+          data-project-open={task.projectOpenUrl}
+          title={`New chat in ${group.name} · ${instanceName(board, task)} · ${task.mainProjectFolder || task.projectFolder || task.cwd}`}
+          aria-label={`Open ${group.name} in Codex for a new chat`}
+        >
+          <Icon name="chatgpt" />
+        </CodexLink>
+      )}
+      {urls.map((url) => (
+        <a
+          key={url}
+          className="project-repo-link"
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Open ${group.name} on GitHub · ${url}`}
+          aria-label={`Open ${group.name} repository on GitHub`}
+        >
+          <Icon name="github" />
+        </a>
+      ))}
+    </>
+  );
+}
+
+function useDay() {
+  const [day, setDay] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const update = () => setDay(new Date().toDateString());
+    const timer = setInterval(update, 60000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+  return day;
+}
+
+export function BoardApp() {
+  const { board, sync, load, refresh, applyBoard } = useBoard();
+  const preferences = usePreferences();
+  const root = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const resize = useRef<HTMLDivElement>(null);
+  const boardRoot = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const display = useRef<HTMLDetailsElement>(null);
+  const navigation = useNavigation(root, rail, content, resize);
+  const [toast, setToast] = useState<{
+    message: string;
+    undo?: () => void;
+  } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const notify = useCallback<Notify>((message, undo) => {
+    clearTimeout(toastTimer.current);
+    setToast({ message, undo });
+    toastTimer.current = setTimeout(() => setToast(null), undo ? 10000 : 4500);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  const actions = useTaskActions({ board, applyBoard, load, notify });
+  const columns = useColumnLayout(board?.columnLayout, notify);
+  const projects = useProjectCollapse();
+  const statusFilter = useStatusFilterState();
+  const [selectedProject, setSelectedProject] = useState('');
+  const [instance, setInstance] = useState('');
+  const [today, setToday] = useState(true);
+  const [search, setSearch] = useState('');
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [sort, setSort] = useState<'status' | 'created'>(() => {
+    try {
+      return localStorage.getItem('ai-board-sort') === 'created'
+        ? 'created'
+        : 'status';
+    } catch {
+      return 'status';
+    }
+  });
+  const [view, setView] = useState<'board' | 'list'>('board');
+  const [mobileLane, setMobileLane] = useState<BoardLane>('open');
+  const [selectedTask, setSelectedTask] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyPending = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [editingCount, setEditingCount] = useState(0);
+  const editingKeys = useRef(new Set<string>());
+  const editingCallbacks = useRef(new Map<string, (active: boolean) => void>());
+  const editingHandler = (key: string) => {
+    let handler = editingCallbacks.current.get(key);
+    if (!handler) {
+      handler = (active) => {
+        if (active) editingKeys.current.add(key);
+        else editingKeys.current.delete(key);
+        setEditingCount(editingKeys.current.size);
+      };
+      editingCallbacks.current.set(key, handler);
+    }
+    return handler;
+  };
+  const liveEntries = useMemo(
+    () =>
+      (boardEntries(board || {}) as TaskEntry[]).filter(
+        (entry) => entry.kind === 'chat',
+      ),
+    [board],
+  );
+  const highlights = useTaskHighlights(liveEntries);
+  const [dragAnnouncement, setDragAnnouncement] = useState('');
+  const drag = useCardDrag(boardRoot, {
+    entries: liveEntries,
+    canDrag: (entry) =>
+      !editingKeys.current.size && !actions.pending.has(entry.task.id),
+    move: (entry, lane) => actions.moveTask(entry.task, lane, 'drag'),
+    onActiveChange: setDragging,
+    announce: setDragAnnouncement,
+  });
+  const filters: Filters = {
+    project: selectedProject,
+    instance,
+    today,
+    search,
+    attention: attentionOnly,
+    statuses: statusFilter.statuses,
+    sort,
+  };
+  const model = useRef<RenderModel>({
+    board,
+    filters,
+    view,
+    mobileLane,
+    cardClick: preferences.cardClick,
+  });
+  if (!dragging && !editingCount)
+    model.current = {
+      board,
+      filters,
+      view,
+      mobileLane,
+      cardClick: preferences.cardClick,
+    };
+  const shown = model.current;
+  const shownBoard = shown.board || emptyBoard;
+  const entries = useMemo(
+    () =>
+      (boardEntries(shown.board || {}) as TaskEntry[]).filter(
+        (entry) => entry.kind === 'chat',
+      ),
+    [shown.board],
+  );
+  const day = useDay();
+  const result = useMemo(
+    () => boardView(entries, shown.filters),
+    [
+      entries,
+      shown.filters.project,
+      shown.filters.instance,
+      shown.filters.today,
+      shown.filters.search,
+      shown.filters.attention,
+      shown.filters.statuses,
+      shown.filters.sort,
+      day,
+    ],
+  );
+  const { visible } = result;
+  const groups = groupProjects(entries) as ProjectGroup[];
+  const currentProject = groups.find(
+    (group) => group.key === shown.filters.project,
+  );
+  const target = projectTarget(currentProject?.entries || []) as
+    Task | undefined;
+  const folder =
+    target?.mainProjectFolder || target?.projectFolder || target?.cwd;
+  const noStatusMatches =
+    shown.filters.statuses !== null && Boolean(shown.board) && !visible.length;
+  const contextKey = JSON.stringify([
+    shown.filters,
+    shown.view,
+    shown.mobileLane,
+  ]);
+  const layoutKey = JSON.stringify(
+    boardLanes.map((lane) => [
+      lane,
+      (
+        groupProjects(
+          visible.filter((entry) => entry.lane === lane),
+        ) as ProjectGroup[]
+      ).map((group) => [
+        group.key,
+        lane === 'open'
+          ? (groupOpenStatuses(group.entries) as StatusGroup[]).map(
+              (status) => [status.key, status.entries.map(entryKey)],
+            )
+          : group.entries.map(entryKey),
+      ]),
+    ]),
+  );
+  useCardMotion(boardRoot, contextKey, layoutKey);
+  const changeFilters = (change: () => void) => {
+    drag.cancel();
+    change();
+  };
+  const chooseProject = (key = '') =>
+    changeFilters(() => {
+      setSelectedProject(key);
+      setAttentionOnly(false);
+      navigation.close();
+    });
+  const clearFilters = () =>
+    changeFilters(() => {
+      setSelectedProject('');
+      setInstance('');
+      setToday(false);
+      setSearch('');
+      setAttentionOnly(false);
+      statusFilter.reset();
+      searchInput.current?.focus();
+    });
+  const openDetails = (entry: TaskEntry) => {
+    if (editingKeys.current.size) return;
+    drag.cancel();
+    actions.closeMenu();
+    setSelectedTask(entryKey(entry));
+  };
+  const selectedEntry = selectedTask
+    ? liveEntries.find((entry) => entryKey(entry) === selectedTask) || null
+    : null;
+  useEffect(() => {
+    if (!board) return;
+    if (
+      selectedProject &&
+      !liveEntries.some((entry) => projectKey(entry.task) === selectedProject)
+    )
+      setSelectedProject('');
+    if (instance && !board.instances.some((value) => value.id === instance))
+      setInstance('');
+    if (selectedTask && !selectedEntry) setSelectedTask(null);
+  }, [
+    board,
+    liveEntries,
+    selectedProject,
+    instance,
+    selectedTask,
+    selectedEntry,
+  ]);
+  const priorSnapshot = useRef<BoardSnapshot | undefined>(undefined);
+  useEffect(() => {
+    if (!board) return;
+    const previous = priorSnapshot.current;
+    const resolved = board.tasks.filter(
+      (task) =>
+        task.autoResolve?.state === 'resolved' &&
+        previous?.tasks.some(
+          (before) =>
+            before.id === task.id &&
+            before.autoResolve?.state === 'pending' &&
+            before.autoResolve.turnId === task.autoResolve?.turnId,
+        ),
+    );
+    priorSnapshot.current = board;
+    if (resolved.length === 1)
+      notify(
+        'Quick task automatically moved to Resolved.',
+        () => void actions.moveTask(resolved[0], 'open'),
+      );
+    else if (resolved.length > 1)
+      notify(`${resolved.length} quick tasks automatically moved to Resolved.`);
+  }, [board, notify, actions.moveTask]);
+  const shortcuts = useRef({
+    dragging,
+    finderOpen,
+    mobileLane,
+    changeFilters,
+    navigation,
+    setFinderOpen,
+  });
+  shortcuts.current = {
+    dragging,
+    finderOpen,
+    mobileLane,
+    changeFilters,
+    navigation,
+    setFinderOpen,
+  };
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      const current = shortcuts.current;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (!current.finderOpen && document.querySelector('dialog[open]'))
+          return;
+        drag.cancel();
+        current.navigation.close();
+        setFinderOpen(!current.finderOpen);
+        return;
+      }
+      const lane =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('[data-lane]')
+          : null;
+      if (lane && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        const index = boardLanes.indexOf(current.mobileLane);
+        const next =
+          boardLanes[
+            (index + (event.key === 'ArrowRight' ? 1 : boardLanes.length - 1)) %
+              boardLanes.length
+          ];
+        current.changeFilters(() => setMobileLane(next));
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>(`[data-lane="${next}"]`)?.focus(),
+        );
+        return;
+      }
+      if (
+        event.defaultPrevented ||
+        current.dragging ||
+        document.querySelector('dialog[open]') ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        (document.activeElement instanceof HTMLElement &&
+          (document.activeElement.matches('input,textarea,select') ||
+            document.activeElement.isContentEditable))
+      )
+        return;
+      if (event.key === '/') {
+        event.preventDefault();
+        searchInput.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', keyboard);
+    return () => document.removeEventListener('keydown', keyboard);
+  }, [drag.cancel]);
+  useEffect(() => {
+    const outside = (event: MouseEvent) => {
+      if (
+        event.target instanceof Node &&
+        !display.current?.contains(event.target) &&
+        display.current
+      )
+        display.current.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && display.current?.open) {
+        display.current.open = false;
+        display.current.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('click', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('click', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+  async function loadHistory() {
+    if (historyPending.current) return;
+    historyPending.current = true;
+    setHistoryBusy(true);
+    try {
+      await request('/api/history/more', post());
+      setToday(false);
+      await load();
+      setHistoryError('');
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error ? error.message : 'Could not load older chats.',
+      );
+    } finally {
+      historyPending.current = false;
+      setHistoryBusy(false);
+    }
+  }
+  const renderCard = (entry: TaskEntry) => (
+    <TaskCard
+      key={entryKey(entry)}
+      entry={entry}
+      board={shownBoard}
+      cardClick={shown.cardClick}
+      actions={actions}
+      onOpenDetails={openDetails}
+      onEditingChange={editingHandler(entryKey(entry))}
+      highlight={highlights.get(entryKey(entry))}
+    />
+  );
+  function laneGroups(lane: BoardLane) {
+    const laneEntries = visible.filter((entry) => entry.lane === lane);
+    const grouped = groupProjects(laneEntries) as ProjectGroup[];
+    if (!grouped.length)
+      return (
+        <li className="empty">
+          {!shown.board
+            ? 'Connecting to Codex…'
+            : shown.filters.attention
+              ? 'No tasks need attention here.'
+              : shown.filters.search ||
+                  shown.filters.project ||
+                  shown.filters.instance ||
+                  shown.filters.statuses !== null
+                ? 'No matching tasks. Try changing your filters.'
+                : lane === 'later'
+                  ? 'Tasks you want to revisit will appear here.'
+                  : lane === 'open'
+                    ? 'Active chats will appear here.'
+                    : 'Completed chats will appear here.'}
+        </li>
+      );
+    return grouped.map((group) => {
+      const key = JSON.stringify([lane, group.key]);
+      const collapsed = projects.isCollapsed(lane, group.key);
+      const cardsId = 'project-tasks-' + encodeURIComponent(key);
+      return (
+        <li
+          className={'group' + (collapsed ? ' project-collapsed' : '')}
+          key={group.key}
+          data-render-key={group.key}
+        >
+          <h3 className="group-header" title={group.key}>
+            <button
+              type="button"
+              className="project-collapse"
+              data-project-collapse={key}
+              data-project-name={group.name}
+              aria-expanded={!collapsed}
+              aria-controls={cardsId}
+              aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${group.name}`}
+              onClick={() => projects.toggle(lane, group.key)}
+            >
+              <Icon name="chevron" />
+            </button>
+            <Icon name="folder" />
+            <ProjectLinks
+              entries={group.entries}
+              name={group.name}
+              board={shownBoard}
+              notify={notify}
+            />
+            <small>{group.entries.length}</small>
+          </h3>
+          <div className="project-content">
+            <ul className="project-tasks" id={cardsId}>
+              {lane === 'open'
+                ? (groupOpenStatuses(group.entries) as StatusGroup[]).map(
+                    (status) => (
+                      <li
+                        className="status-group"
+                        key={status.key}
+                        data-render-key={status.key}
+                      >
+                        <h4 className="status-group-header">
+                          {status.name} · {status.entries.length}
+                        </h4>
+                        <ul aria-label={`${group.name}: ${status.name}`}>
+                          {status.entries.map(renderCard)}
+                        </ul>
+                      </li>
+                    ),
+                  )
+                : group.entries.map(renderCard)}
+            </ul>
+          </div>
+        </li>
+      );
+    });
+  }
+  const focusOpen = boardLanes.every(
+    (lane) => columns.collapsed.has(lane) === (lane !== 'open'),
+  );
+  const projectCount = new Set(visible.map((entry) => projectKey(entry.task)))
+    .size;
+  const navLabel = navigation.mobile
+    ? 'Open navigation'
+    : navigation.open
+      ? 'Collapse sidebar'
+      : 'Expand sidebar';
+  const error = actions.error || historyError;
+  const issues = Object.values(board?.sources || {})
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <>
+      <p id="card-drag-help" className="sr-only">
+        Use the grip in the task header to drag a card to another lane. With the
+        keyboard, press Enter or Space to pick up, use arrow keys to choose a
+        lane, then Enter or Space to drop. Escape cancels.
+      </p>
+      <p id="task-auto-help" className="sr-only">
+        The Clock check icon controls automatic resolution. Accent color means
+        On; gray means Off. Click or press Space to toggle it. Tasks follow
+        Settings until overridden; More → Use Settings restores the default.
+        Eligibility rules still apply.
+      </p>
+      <p
+        id="card-drag-status"
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {dragAnnouncement}
+      </p>
+      <p
+        id="task-action-status"
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {actions.announcement}
+      </p>
+      <div className="app" ref={root}>
+        <aside
+          className="rail"
+          id="rail"
+          aria-label="Workspace navigation"
+          ref={rail}
+        >
+          <a className="brand" href="/" id="home-link">
+            <span className="logo">
+              <Icon name="logo" />
+            </span>
+            AI Task Board
+          </a>
+          <div className="workspace">
+            <div className="workspace-avatar">W</div>
+            <div className="workspace-name">
+              My workspace<small>Personal workspace</small>
+            </div>
+          </div>
+          <nav aria-label="Task views">
+            <button
+              className={
+                'nav-item' +
+                (!shown.filters.project && !shown.filters.attention
+                  ? ' active'
+                  : '')
+              }
+              id="all-projects"
+              aria-label="All tasks"
+              title="All tasks"
+              aria-current={
+                !shown.filters.project && !shown.filters.attention
+                  ? 'page'
+                  : undefined
+              }
+              onClick={() => chooseProject()}
+            >
+              <Icon name="board" />
+              All tasks
+              <span className="count" id="all-count">
+                {result.base.length}
+              </span>
+            </button>
+            <button
+              className={
+                'nav-item' +
+                (!shown.filters.project && shown.filters.attention
+                  ? ' active'
+                  : '')
+              }
+              id="nav-attention"
+              aria-label="Needs attention"
+              title="Needs attention"
+              aria-current={
+                !shown.filters.project && shown.filters.attention
+                  ? 'page'
+                  : undefined
+              }
+              onClick={() =>
+                changeFilters(() => {
+                  setSelectedProject('');
+                  setAttentionOnly(true);
+                  navigation.close();
+                })
+              }
+            >
+              <Icon name="attention" />
+              Needs attention
+              <span className="count" id="nav-attention-count">
+                {result.base.filter((entry) => entry.status.attention).length}
+              </span>
+            </button>
+          </nav>
+          <button
+            className="nav-item go-to-project"
+            id="go-to-project"
+            aria-label="Go to project"
+            title="Go to project (⌘K / Ctrl+K)"
+            onClick={() => {
+              drag.cancel();
+              navigation.close();
+              setFinderOpen(true);
+            }}
+          >
+            <Icon name="search" />
+            <span>Go to project</span>
+            <kbd>⌘ K</kbd>
+          </button>
+          <p className="section-label">Projects</p>
+          <nav className="project-nav" id="project-nav" aria-label="Projects">
+            {groups.map((group) => (
+              <div
+                key={group.key}
+                className={
+                  'nav-item' +
+                  (shown.filters.project === group.key ? ' active' : '')
+                }
+              >
+                <button
+                  className="project-select"
+                  data-project={group.key}
+                  title={`${group.name} (${group.key})`}
+                  aria-label={group.name}
+                  aria-current={
+                    shown.filters.project === group.key ? 'page' : undefined
+                  }
+                  onClick={() => chooseProject(group.key)}
+                >
+                  <span className="project-mark" />
+                  <span className="project-name">{group.name}</span>
+                </button>
+                <ProjectActions
+                  group={group}
+                  board={shownBoard}
+                  notify={notify}
+                />
+                <span className="count">
+                  {
+                    result.sidebar.filter(
+                      (entry) => projectKey(entry.task) === group.key,
+                    ).length
+                  }
+                </span>
+              </div>
+            ))}
+          </nav>
+          <div className="rail-bottom">
+            <div className="instances-mini">
+              <p className="section-label">Codex instances</p>
+              <div id="instance-summary">
+                {(board?.instances || []).map((value) => (
+                  <div className="row" key={value.id}>
+                    <i
+                      className={'online' + (value.enabled ? '' : ' paused')}
+                    />
+                    <span>{value.name}</span>
+                    <span>{value.enabled ? 'Sync on' : 'Paused'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <button
+              className="nav-item"
+              id="settings"
+              aria-label="Board settings"
+              title="Board settings"
+              onClick={() => {
+                if (board) {
+                  drag.cancel();
+                  navigation.close();
+                  setSettingsOpen(true);
+                }
+              }}
+            >
+              <Icon name="settings" />
+              Board settings
+            </button>
+          </div>
+          <div
+            id="sidebar-resize"
+            className="sidebar-resize"
+            role="separator"
+            tabIndex={0}
+            aria-label="Resize sidebar"
+            aria-orientation="vertical"
+            aria-controls="rail"
+            title="Drag to resize; arrow keys adjust width; double-click to reset"
+            ref={resize}
+          />
+        </aside>
+        <button
+          className="mobile-backdrop"
+          id="nav-backdrop"
+          aria-label="Close navigation"
+          onClick={() => {
+            navigation.close();
+            document.getElementById('mobile-menu')?.focus();
+          }}
+        />
+        <div className="content" ref={content}>
+          <header className="topbar">
+            <div className="crumb">
+              <button
+                className="icon-btn mobile-menu"
+                id="mobile-menu"
+                aria-label={navLabel}
+                title={navLabel}
+                aria-expanded={navigation.open}
+                aria-controls="rail"
+                onClick={navigation.toggle}
+              >
+                <Icon name="menu" />
+              </button>
+              <span className="workspace-crumb">Workspace</span>
+              <span className="separator">/</span>
+              <strong id="breadcrumb">
+                {currentProject?.name ||
+                  (shown.filters.attention ? 'Needs attention' : 'All tasks')}
+              </strong>
+            </div>
+            <div className="sync-controls">
+              <span>
+                <i className="online" />{' '}
+                <span id="sync-status" role="status">
+                  {sync.text}
+                </span>
+              </span>
+              <button
+                className="icon-btn"
+                id="refresh"
+                aria-label="Sync now"
+                title="Sync now"
+                disabled={sync.busy}
+                aria-busy={sync.busy}
+                onClick={() => void refresh()}
+              >
+                <Icon
+                  name="refresh"
+                  className={sync.busy ? 'spin' : undefined}
+                />
+              </button>
+            </div>
+          </header>
+          <main className="main">
+            <section className="board-controls" aria-label="Board controls">
+              <div className="board-controls-row">
+                <div className="compact-heading">
+                  <div className="compact-title">
+                    <h1 id="page-title">
+                      {currentProject ? (
+                        <ProjectLinks
+                          entries={currentProject.entries}
+                          name={currentProject.name}
+                          board={shownBoard}
+                          notify={notify}
+                        />
+                      ) : (
+                        'Task board'
+                      )}
+                    </h1>
+                    <p
+                      id="project-folder"
+                      hidden={!shown.filters.project || !folder}
+                      title={folder || ''}
+                    >
+                      {folder || ''}
+                    </p>
+                  </div>
+                  <div className="view-tabs" aria-label="View">
+                    <button
+                      className="view-tab"
+                      id="board-view-button"
+                      aria-pressed={shown.view === 'board'}
+                      onClick={() => changeFilters(() => setView('board'))}
+                    >
+                      <Icon name="board" />
+                      Board
+                    </button>
+                    <button
+                      className="view-tab"
+                      id="list-view-button"
+                      aria-pressed={shown.view === 'list'}
+                      onClick={() => changeFilters(() => setView('list'))}
+                    >
+                      <Icon name="list" />
+                      List
+                    </button>
+                  </div>
+                  <div className="compact-attention">
+                    <button
+                      className="attention-btn"
+                      id="attention-filter"
+                      aria-pressed={shown.filters.attention}
+                      hidden={!result.attention.length}
+                      onClick={() =>
+                        changeFilters(() => setAttentionOnly((value) => !value))
+                      }
+                    >
+                      <Icon name="attention" />
+                      <span>
+                        <strong id="attention-count">
+                          {result.attention.length}{' '}
+                          {result.attention.length === 1 ? 'task' : 'tasks'}
+                        </strong>
+                        {result.attention.length === 1
+                          ? ' needs your attention'
+                          : ' need your attention'}
+                      </span>
+                      <Icon name="chevron" />
+                    </button>
+                  </div>
+                </div>
+                <div className="compact-toolbar">
+                  <div className="filters">
+                    <label className="search">
+                      <Icon name="search" />
+                      <input
+                        ref={searchInput}
+                        id="search"
+                        type="search"
+                        aria-label="Search tasks"
+                        placeholder="Search tasks…"
+                        value={search}
+                        onChange={(event) =>
+                          changeFilters(() => setSearch(event.target.value))
+                        }
+                      />
+                      <kbd aria-hidden="true">/</kbd>
+                    </label>
+                    <StatusFilter
+                      entries={result.statusEntries}
+                      visibleCount={visible.length}
+                      statuses={statusFilter.statuses}
+                      onChange={(value) =>
+                        changeFilters(() => statusFilter.setStatuses(value))
+                      }
+                    />
+                    <select
+                      className="filter-select"
+                      id="instance-filter"
+                      aria-label="Filter by Codex instance"
+                      value={instance}
+                      onChange={(event) =>
+                        changeFilters(() => setInstance(event.target.value))
+                      }
+                    >
+                      <option value="">All instances</option>
+                      {(board?.instances || []).map((value) => (
+                        <option key={value.id} value={value.id}>
+                          {value.name}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="today">
+                      <input
+                        type="checkbox"
+                        id="today-only"
+                        checked={today}
+                        onChange={(event) =>
+                          changeFilters(() => setToday(event.target.checked))
+                        }
+                      />
+                      Today only
+                    </label>
+                  </div>
+                  <label className="sort">
+                    <Icon name="sort" />
+                    <select
+                      id="task-sort"
+                      aria-label="Sort tasks, newest first"
+                      title="Sort tasks, newest first"
+                      value={sort}
+                      onChange={(event) =>
+                        changeFilters(() => {
+                          const next =
+                            event.target.value === 'created'
+                              ? 'created'
+                              : 'status';
+                          setSort(next);
+                          try {
+                            localStorage.setItem('ai-board-sort', next);
+                          } catch {
+                            /* Sort remains usable without storage. */
+                          }
+                        })
+                      }
+                    >
+                      <option value="status">Latest status change</option>
+                      <option value="created">Creation date</option>
+                    </select>
+                  </label>
+                  <details
+                    className="display-settings"
+                    id="display-settings"
+                    hidden={shown.view !== 'board'}
+                    ref={display}
+                    onBlur={(event) => {
+                      if (
+                        !event.currentTarget.contains(
+                          event.relatedTarget as Node | null,
+                        )
+                      )
+                        event.currentTarget.open = false;
+                    }}
+                  >
+                    <summary>
+                      <Icon name="theme" />
+                      Display
+                      <Icon name="chevron" className="display-chevron" />
+                    </summary>
+                    <div className="display-panel">
+                      <strong>Display</strong>
+                      <p>Column layout</p>
+                      <div
+                        className="column-layout"
+                        id="column-layout"
+                        aria-label="Column layout"
+                      >
+                        <Button
+                          id="focus-open"
+                          aria-pressed={focusOpen}
+                          onClick={() => {
+                            drag.cancel();
+                            columns.focusOpen();
+                            document
+                              .getElementById('lane-open')
+                              ?.scrollIntoView?.({
+                                block: 'nearest',
+                                inline: 'start',
+                              });
+                          }}
+                        >
+                          Focus Open
+                        </Button>
+                        <Button
+                          variant="quiet"
+                          id="expand-columns"
+                          onClick={() => {
+                            drag.cancel();
+                            columns.expandAll();
+                          }}
+                        >
+                          Expand all
+                        </Button>
+                        <Button
+                          id="column-width"
+                          aria-label="Limit column width"
+                          aria-pressed={columns.widthMode === 'limited'}
+                          aria-controls="board"
+                          title={
+                            columns.widthMode === 'limited'
+                              ? 'Use full width'
+                              : 'Center columns and limit each to 560 px'
+                          }
+                          onClick={columns.toggleWidth}
+                        >
+                          <svg
+                            className="icon"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M3 5v14M21 5v14M4 12h16m-4-4 4 4-4 4M8 8l-4 4 4 4" />
+                          </svg>
+                          <span>
+                            {columns.widthMode === 'limited'
+                              ? 'Limited width'
+                              : 'Full width'}
+                          </span>
+                        </Button>
+                      </div>
+                      <small>
+                        Limited width centers columns and caps each at 560 px.
+                      </small>
+                    </div>
+                  </details>
+                </div>
+              </div>
+              <StatusFilterChips
+                statuses={statusFilter.statuses}
+                visibleCount={visible.length}
+                onChange={(value) =>
+                  changeFilters(() => statusFilter.setStatuses(value))
+                }
+                onReset={() => changeFilters(statusFilter.reset)}
+              />
+            </section>
+            <StatusNoResults
+              statuses={statusFilter.statuses}
+              onReset={() => changeFilters(statusFilter.reset)}
+              onClearFilters={clearFilters}
+              hidden={!noStatusMatches}
+            />
+            <div
+              className="mobile-lanes"
+              id="mobile-lanes"
+              role="tablist"
+              aria-label="Task lanes"
+              hidden={shown.view !== 'board' || noStatusMatches}
+            >
+              {boardLanes.map((lane) => (
+                <button
+                  key={lane}
+                  role="tab"
+                  aria-selected={shown.mobileLane === lane}
+                  aria-controls={'lane-' + lane}
+                  tabIndex={shown.mobileLane === lane ? 0 : -1}
+                  data-lane={lane}
+                  onClick={() => changeFilters(() => setMobileLane(lane))}
+                >
+                  {laneNames[lane]}
+                  <span className="lane-count">
+                    {visible.filter((entry) => entry.lane === lane).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div id="issues" role="status" hidden={!issues}>
+              {issues}
+            </div>
+            <div id="action-error" role="alert" hidden={!error}>
+              {error}
+            </div>
+            <TaskFocusBoundary entries={liveEntries}>
+              <div
+                className={
+                  'board' +
+                  (columns.widthMode === 'limited' ? ' limited-width' : '')
+                }
+                id="board"
+                ref={boardRoot}
+                hidden={shown.view !== 'board' || noStatusMatches}
+              >
+                {boardLanes.map((lane, index) => {
+                  const laneEntries = visible.filter(
+                    (entry) => entry.lane === lane,
+                  );
+                  const attention = laneEntries.filter(
+                    (entry) => entry.status.attention,
+                  ).length;
+                  const collapsed = columns.collapsed.has(lane);
+                  const tasks = laneEntries.map((entry) => entry.task);
+                  const busy = tasks.some((task) =>
+                    actions.pending.has(task.id),
+                  );
+                  return (
+                    <section
+                      className={
+                        'lane' +
+                        (shown.mobileLane === lane ? ' mobile-active' : '') +
+                        (collapsed ? ' column-collapsed' : '') +
+                        (index === 0 ? ' first-visible' : '') +
+                        (index === boardLanes.length - 1 ? ' last-visible' : '')
+                      }
+                      id={'lane-' + lane}
+                      aria-labelledby={lane + '-title'}
+                      key={lane}
+                    >
+                      <header className="lane-header">
+                        <h2 id={lane + '-title'} className="column-heading">
+                          <button
+                            className="column-toggle"
+                            aria-controls={`lane-${lane}-body`}
+                            aria-expanded={!collapsed}
+                            aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${laneNames[lane]}, ${laneEntries.length} tasks, ${attention} need attention`}
+                            title={`${collapsed ? 'Expand' : 'Collapse'} ${laneNames[lane]}`}
+                            onClick={() => {
+                              drag.cancel();
+                              columns.toggle(lane);
+                              if (collapsed && navigation.mobile)
+                                requestAnimationFrame(() =>
+                                  document
+                                    .getElementById('lane-' + lane)
+                                    ?.scrollIntoView?.({
+                                      block: 'nearest',
+                                      inline: 'start',
+                                    }),
+                                );
+                            }}
+                          >
+                            <div className="lane-heading">
+                              <span className={'lane-symbol ' + lane}>
+                                {lane === 'resolved' && (
+                                  <Icon name="resolved" />
+                                )}
+                              </span>
+                              <span className="column-name">
+                                {laneNames[lane]}
+                              </span>
+                              <span id={lane + '-count'} className="lane-count">
+                                {laneEntries.length}
+                              </span>
+                            </div>
+                            <span className="column-glyph" aria-hidden="true">
+                              <svg className="icon" viewBox="0 0 24 24">
+                                <path d="m8 7 5 5-5 5M17 5v14" />
+                              </svg>
+                            </span>
+                            <span
+                              className="column-attention"
+                              hidden={!attention}
+                              title={`${attention} tasks need attention`}
+                            >
+                              ⚠ {attention}
+                            </span>
+                          </button>
+                        </h2>
+                        {lane !== 'resolved' && (
+                          <button
+                            className="icon-btn bulk-done"
+                            id={'bulk-done-' + lane}
+                            hidden={!tasks.length}
+                            disabled={busy}
+                            aria-busy={busy}
+                            aria-label={`Mark all ${tasks.length} visible ${laneNames[lane]} tasks as done`}
+                            title={`Mark all ${tasks.length} visible ${laneNames[lane]} tasks as done`}
+                            onClick={() => void actions.markColumnDone(tasks)}
+                          >
+                            <Icon name="check-all" />
+                          </button>
+                        )}
+                        <span className="lane-hint">
+                          {lane === 'open'
+                            ? 'In motion'
+                            : lane === 'later'
+                              ? 'Come back to it'
+                              : 'Work completed'}
+                        </span>
+                      </header>
+                      <div
+                        className="column-body"
+                        id={`lane-${lane}-body`}
+                        hidden={collapsed}
+                      >
+                        <ul
+                          id={lane}
+                          className="tasks"
+                          aria-label={laneNames[lane] + ' tasks'}
+                        >
+                          {laneGroups(lane)}
+                        </ul>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+              <div
+                className="list-view"
+                id="list-view"
+                hidden={shown.view !== 'list' || noStatusMatches}
+              >
+                <div className="list-head">
+                  <span>Task</span>
+                  <span>Project</span>
+                  <span>Activity</span>
+                  <span className="list-instance">Instance</span>
+                </div>
+                {visible.length ? (
+                  visible.map((entry) => (
+                    <TaskListEntry
+                      key={entryKey(entry)}
+                      entry={entry}
+                      board={shownBoard}
+                      cardClick={shown.cardClick}
+                      actions={actions}
+                      onOpenDetails={openDetails}
+                      highlight={highlights.get(entryKey(entry))}
+                    />
+                  ))
+                ) : (
+                  <div className="empty">
+                    No matching tasks. Change your filters to see more.
+                  </div>
+                )}
+              </div>
+            </TaskFocusBoundary>
+            <footer className="board-footer">
+              <span id="task-total" role="status">
+                {visible.length} {visible.length === 1 ? 'task' : 'tasks'}
+                {projectCount > 1 ? ` across ${projectCount} projects` : ''}
+              </span>
+              <button
+                className="history-btn"
+                id="load-more"
+                hidden={!board?.hasMore}
+                disabled={historyBusy}
+                aria-busy={historyBusy || undefined}
+                onClick={() => {
+                  drag.cancel();
+                  void loadHistory();
+                }}
+              >
+                {historyBusy ? (
+                  'Loading…'
+                ) : (
+                  <>
+                    <Icon name="clock" />
+                    Load more history
+                  </>
+                )}
+              </button>
+            </footer>
+          </main>
+        </div>
+      </div>
+      <SettingsDialog
+        board={board}
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={load}
+        cardClick={preferences.cardClick}
+        theme={preferences.theme}
+        onPreferencesChange={preferences.onSaved}
+        notify={notify}
+      />
+      <ProjectFinder
+        instances={board?.instances || []}
+        open={finderOpen}
+        onClose={() => setFinderOpen(false)}
+        notify={notify}
+      />
+      <TaskDetail
+        entry={selectedEntry}
+        board={board || emptyBoard}
+        actions={actions}
+        onClose={() => setSelectedTask(null)}
+        onEditingChange={editingHandler('detail')}
+      />
+      <div className="toast" id="toast" role="status" hidden={!toast}>
+        <span className="toast-message">
+          <Icon name="check" />
+          <span id="toast-text">{toast?.message}</span>
+        </span>
+        <button
+          id="toast-action"
+          hidden={!toast?.undo}
+          onClick={() => {
+            const undo = toast?.undo;
+            clearTimeout(toastTimer.current);
+            setToast(null);
+            undo?.();
+          }}
+        >
+          Undo
+        </button>
+      </div>
+    </>
+  );
+}

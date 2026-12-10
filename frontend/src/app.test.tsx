@@ -1,0 +1,341 @@
+import { act, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { BoardApp, boardView, TaskFocusBoundary } from './app.tsx';
+import { boardEntries } from '../../public/board-model.js';
+import type { BoardSnapshot, TaskEntry } from './lib/types.ts';
+import type { TaskSurfaceProps } from './components/task-card.tsx';
+
+const data = vi.hoisted(() => ({
+  board: undefined as BoardSnapshot | undefined,
+  sync: { text: 'Connecting…', busy: false },
+  load: vi.fn(async () => {}),
+  refresh: vi.fn(async () => {}),
+  applyBoard: vi.fn(),
+}));
+vi.mock('./lib/board-query.ts', () => ({ useBoard: () => data }));
+vi.mock('./components/task-card.tsx', () => {
+  function TaskCard({ entry, onEditingChange }: TaskSurfaceProps) {
+    const [editing, setEditing] = useState(false);
+    useEffect(() => {
+      onEditingChange?.(editing);
+      return () => {
+        if (editing) onEditingChange?.(false);
+      };
+    }, [editing, onEditingChange]);
+    return (
+      <li
+        className="task-card"
+        data-highlight-key={`chat:${entry.task.id}`}
+        data-task-id={entry.task.id}
+      >
+        <span>{entry.task.title}</span>
+        <button className="edit" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+        {editing && (
+          <button className="cancel" onClick={() => setEditing(false)}>
+            Finish editing
+          </button>
+        )}
+      </li>
+    );
+  }
+  return {
+    TaskCard,
+    TaskListEntry: ({ entry }: TaskSurfaceProps) => (
+      <div className="list-entry">{entry.task.title}</div>
+    ),
+  };
+});
+vi.mock('./components/task-detail.tsx', () => ({ TaskDetail: () => null }));
+vi.mock('./components/settings-dialog.tsx', () => ({
+  SettingsDialog: ({
+    open,
+    onClose,
+  }: {
+    open: boolean;
+    onClose: () => void;
+  }) => (
+    <dialog id="settings-dialog" open={open}>
+      <button id="test-close-settings" onClick={onClose}>
+        Close
+      </button>
+    </dialog>
+  ),
+}));
+vi.mock('./components/project-finder.tsx', () => ({
+  ProjectFinder: ({
+    open,
+    onClose,
+  }: {
+    open: boolean;
+    onClose: () => void;
+  }) => (
+    <dialog id="project-finder" open={open}>
+      <button onClick={onClose}>Close</button>
+    </dialog>
+  ),
+}));
+
+function snapshot(): BoardSnapshot {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    serverNow: Date.now(),
+    historySince: 0,
+    hasMore: false,
+    loadedDays: 1,
+    lastSync: null,
+    refreshing: false,
+    githubRefreshing: false,
+    sources: {},
+    pollSeconds: 60,
+    instances: [{ id: 'demo', name: 'Codex', enabled: true, custom: false }],
+    columnLayout: {
+      collapsedColumns: ['later', 'resolved'],
+      revision: 1,
+      widthMode: 'full',
+    },
+    autoResolve: {
+      enabled: false,
+      resolvePulls: true,
+      delaySeconds: 30,
+      shortTaskSeconds: 120,
+      maxUserMessages: 3,
+    },
+    todos: [],
+    tasks: [
+      {
+        id: 'first',
+        instanceId: 'demo',
+        title: 'Review navigation',
+        codexStatus: 'Codex running',
+        project: 'demo-project',
+        projectFolder: '/workspace/demo-project',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'second',
+        instanceId: 'demo',
+        title: 'Review settings',
+        codexStatus: 'Waiting for input',
+        project: 'other-project',
+        projectFolder: '/workspace/other-project',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+}
+let root: Root;
+let container: HTMLDivElement;
+let client: QueryClient;
+async function render() {
+  await act(() =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <BoardApp />
+      </QueryClientProvider>,
+    ),
+  );
+}
+const el = <T extends HTMLElement>(selector: string) =>
+  container.querySelector<T>(selector)!;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  localStorage.clear();
+  data.board = undefined;
+  data.load.mockClear();
+  data.refresh.mockClear();
+  data.applyBoard.mockClear();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('reduced-motion'),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            columnLayout: {
+              collapsedColumns: ['later', 'resolved'],
+              revision: 1,
+              widthMode: 'full',
+            },
+          }),
+        ),
+    ),
+  );
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+afterEach(async () => {
+  await act(() => root.unmount());
+  client.clear();
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+    .IS_REACT_ACT_ENVIRONMENT;
+});
+it('mounts the shell before data and waits for the server layout before seeding', async () => {
+  await render();
+  expect(el('#board')).toBeTruthy();
+  expect(el('#sidebar-resize')).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+  data.board = snapshot();
+  await render();
+  expect(el('#all-count').textContent).toBe('2');
+  expect(fetch).not.toHaveBeenCalled();
+  expect(container.querySelector('#lane-todo')).toBeNull();
+  expect(el('#lane-later').classList.contains('column-collapsed')).toBe(true);
+  await act(() => el('#mobile-menu').click());
+  expect(
+    el('#rail').parentElement?.classList.contains('sidebar-collapsed'),
+  ).toBe(false);
+});
+it('keeps task grouping stable during editing and applies live changes after editing ends', async () => {
+  data.board = snapshot();
+  await render();
+  const original = el('[data-task-id="first"]');
+  await act(() => el('[data-task-id="first"] .edit').click());
+  data.board = {
+    ...data.board,
+    tasks: data.board.tasks.map((task) =>
+      task.id === 'first'
+        ? { ...task, codexStatus: 'Last turn completed' }
+        : task,
+    ),
+  };
+  await render();
+  expect(el('[data-task-id="first"]')).toBe(original);
+  expect(original.closest('.status-group')?.textContent).toContain('Running');
+  await act(() => el('[data-task-id="first"] .cancel').click());
+  expect(
+    el('[data-task-id="first"]').closest('.status-group')?.textContent,
+  ).toContain('Turn completed');
+});
+it('does not open project search over an existing dialog and toggles it with Cmd+K', async () => {
+  data.board = snapshot();
+  await render();
+  await act(() => el('#settings').click());
+  const command = () =>
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key: 'k',
+        metaKey: true,
+      }),
+    );
+  await act(command);
+  expect(el<HTMLDialogElement>('#project-finder').open).toBe(false);
+  await act(() => el('#test-close-settings').click());
+  await act(command);
+  expect(el<HTMLDialogElement>('#project-finder').open).toBe(true);
+  await act(command);
+  expect(el<HTMLDialogElement>('#project-finder').open).toBe(false);
+});
+it('distinguishes filter counts and clears every filter from the empty state', async () => {
+  const board = snapshot();
+  const entries = boardEntries(board) as TaskEntry[];
+  const filters = {
+    project: '/workspace/demo-project',
+    instance: '',
+    today: true,
+    search: '',
+    attention: false,
+    statuses: ['running'],
+    sort: 'status' as const,
+  };
+  const result = boardView(entries, filters);
+  expect(result.visible).toHaveLength(1);
+  expect(result.statusEntries).toHaveLength(1);
+  expect(result.base).toHaveLength(1);
+  localStorage.setItem('ai-board-status-filter', '[]');
+  data.board = board;
+  await render();
+  expect(el('#status-no-results').hidden).toBe(false);
+  await act(() => el('#clear-task-filters').click());
+  expect(el<HTMLInputElement>('#today-only').checked).toBe(false);
+  expect(el('#all-count').textContent).toBe('2');
+  expect(document.activeElement).toBe(el('#search'));
+});
+it('shows an undo toast when a pending automatic resolution finishes', async () => {
+  const first = snapshot();
+  first.tasks[0].autoResolve = {
+    state: 'pending',
+    turnId: 'turn-example',
+    deadline: Date.now() + 30000,
+  };
+  data.board = first;
+  await render();
+  data.board = {
+    ...first,
+    tasks: first.tasks.map((task, index) =>
+      index
+        ? task
+        : { ...task, autoResolve: { ...task.autoResolve!, state: 'resolved' } },
+    ),
+  };
+  await render();
+  expect(el('#toast').hidden).toBe(false);
+  expect(el('#toast-text').textContent).toBe(
+    'Quick task automatically moved to Resolved.',
+  );
+  expect(el('#toast-action').hidden).toBe(false);
+});
+
+it('respects intentional child focus when a previously focused menu item becomes hidden', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(
+    function (this: HTMLElement) {
+      return (this.closest('[hidden]') ? [] : [{}]) as unknown as DOMRectList;
+    },
+  );
+  function Menu({ closed }: { closed: boolean }) {
+    const trigger = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+      if (closed) trigger.current?.focus();
+    }, [closed]);
+    return (
+      <section id="lane-open">
+        <button className="column-toggle">Open</button>
+        <button id="preserved-trigger" ref={trigger}>
+          More actions
+        </button>
+        <button
+          id="previous-item"
+          hidden={closed}
+          data-task-focus-key="chat:first"
+          data-task-focus-role="more"
+          data-more-action="details"
+        >
+          Open details
+        </button>
+      </section>
+    );
+  }
+  const entries = boardEntries(snapshot()) as TaskEntry[];
+  await act(() =>
+    root.render(
+      <TaskFocusBoundary entries={entries}>
+        <Menu closed={false} />
+      </TaskFocusBoundary>,
+    ),
+  );
+  el('#previous-item').focus();
+  await act(() =>
+    root.render(
+      <TaskFocusBoundary entries={entries}>
+        <Menu closed />
+      </TaskFocusBoundary>,
+    ),
+  );
+  expect(document.activeElement).toBe(el('#preserved-trigger'));
+});

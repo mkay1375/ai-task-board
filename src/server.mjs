@@ -317,8 +317,12 @@ const server = createServer(async (req, res) => {
       return json(res, 200, board.snapshot());
     }
 
-    const frontend = method === 'GET' && path?.startsWith('/assets/') && await readFrontendFile(path);
-    if (frontend) {
+    const frontendEntry = path === '/' || /^\/chats\/[\w-]+$/.test(path || '');
+    if (method === 'GET' && (frontendEntry || path?.startsWith('/assets/'))) {
+      const frontend = await readFrontendFile(path);
+      if (!frontend) return json(res, frontendEntry ? 503 : 404, {
+        error: frontendEntry ? 'The frontend has not been built. Run npm run build, then reload the board.' : 'Asset was not found.',
+      });
       res.writeHead(200, { 'Content-Type': `${frontend.type}; charset=utf-8` });
       return res.end(frontend.body);
     }

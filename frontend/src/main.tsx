@@ -1,8 +1,13 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BoardApp } from './app.tsx';
+import { TranscriptPage } from './components/transcript-page.tsx';
+import { IconLibrary } from './components/icon.tsx';
+import { readPreferences } from './lib/preferences.ts';
 import './styles.css';
 
+document.documentElement.dataset.theme = readPreferences().theme;
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
 });
@@ -10,7 +15,12 @@ const client = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={client}>
-      <main aria-busy="true">Loading task board…</main>
+      <IconLibrary />
+      {/^\/chats\/[\w-]+$/.test(location.pathname) ? (
+        <TranscriptPage />
+      ) : (
+        <BoardApp />
+      )}
     </QueryClientProvider>
   </React.StrictMode>,
 );
