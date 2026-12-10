@@ -618,7 +618,7 @@ body { min-width:280px; }
 }
 
 /* A decorative copy travels while the real card remains interactive. */
-.card-motion-ghost{position:fixed!important;margin:0!important;z-index:1000;pointer-events:none;transform-origin:top left;list-style:none;box-shadow:0 12px 32px #0003}
+.card-motion-ghost{position:fixed!important;margin:0!important;z-index:1000;pointer-events:none;transform-origin:top left;list-style:none;border-color:transparent;box-shadow:var(--shadow)}
 
 .list-task-row { display:flex; align-items:center; gap:8px; padding-right:12px; }
 .list-head { padding-right:105px; }

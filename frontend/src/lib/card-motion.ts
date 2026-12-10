@@ -121,6 +121,7 @@ export function createCardMotion(
     frames: Keyframe[],
     duration: number,
     ghost?: HTMLElement,
+    onFinish?: () => void,
   ) {
     if (typeof element.animate !== 'function') {
       ghost?.remove();
@@ -144,7 +145,11 @@ export function createCardMotion(
       active.delete(cleanup);
     };
     active.add(cleanup);
-    animation.onfinish = cleanup;
+    animation.onfinish = () => {
+      if (!active.has(cleanup)) return;
+      cleanup();
+      onFinish?.();
+    };
   }
   function update(contextKey: string, layoutKey: string) {
     if (root.classList.contains('card-dragging')) return;
@@ -210,31 +215,39 @@ export function createCardMotion(
           height: `${before.rect.height}px`,
         });
         document.body.append(ghost);
-        play(
-          element,
-          [
-            { opacity: 0, offset: 0 },
-            { opacity: 0, offset: 0.7 },
-            { opacity: 1, offset: 1 },
-          ],
-          520,
-        );
+        const tilt = Math.sign(-dx || -dy) * -1.3;
+        play(element, [{ opacity: 0 }, { opacity: 0 }], 480);
         play(
           ghost,
           [
-            { transform: 'translate(0,0)', opacity: 1 },
             {
-              transform: `translate(${-dx * 0.5}px,${-dy * 0.5 - 18}px) scale(1.025)`,
-              opacity: 1,
-              offset: 0.45,
+              transform: 'translate(0,0) scale(1) rotate(0deg)',
+              offset: 0,
             },
             {
-              transform: `translate(${-dx}px,${-dy}px) scale(${position.rect.width / before.rect.width},${position.rect.height / before.rect.height})`,
-              opacity: 0,
+              transform: `translate(${-dx * 0.12}px,${-dy * 0.12 - 16}px) scale(1.025) rotate(${tilt}deg)`,
+              offset: 0.22,
+            },
+            {
+              transform: `translate(${-dx * 0.75}px,${-dy * 0.75 - 24}px) scale(1.025) rotate(${tilt * 0.5}deg)`,
+              offset: 0.62,
+            },
+            {
+              transform: `translate(${-dx}px,${-dy}px) scale(${position.rect.width / before.rect.width},${position.rect.height / before.rect.height}) rotate(0deg)`,
+              offset: 1,
             },
           ],
-          520,
+          480,
           ghost,
+          () =>
+            play(
+              element,
+              [
+                { borderColor: 'var(--accent)' },
+                { borderColor: 'var(--line)' },
+              ],
+              240,
+            ),
         );
       }
     }

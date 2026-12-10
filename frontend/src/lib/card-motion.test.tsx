@@ -107,7 +107,7 @@ it('uses an inert cross-lane copy and retains in-flight animation through metada
   expect(ghost?.inert).toBe(true);
   expect(ghost?.getAttribute('aria-hidden')).toBe('true');
   expect(ghost?.querySelector('[id]')).toBeNull();
-  expect(f.playbacks.map((value) => value.duration)).toEqual([520, 520]);
+  expect(f.playbacks.map((value) => value.duration)).toEqual([480, 480]);
   f.card.setAttribute('data-title', 'Metadata changed');
   f.rect({ left: 420, top: 70, width: 300, height: 140 });
   f.motion.update('same filters', 'later');
@@ -117,6 +117,47 @@ it('uses an inert cross-lane copy and retains in-flight animation through metada
   ).toBe(true);
   f.playbacks.forEach((value) => value.animation.onfinish?.());
   expect(document.querySelector('.card-motion-ghost')).toBeNull();
+});
+it.each([-400, 400])(
+  'keeps the lifted copy opaque and lands flush at a differently sized destination (x: %s)',
+  (left) => {
+    const f = boardFixture();
+    f.motion.update('all', 'open');
+    f.second.append(f.card);
+    f.rect({ left, top: 50, width: 240, height: 210 });
+    f.motion.update('all', 'later');
+    const [destination, flight] = f.playbacks;
+    expect(destination.frames.every((frame) => frame.opacity === 0)).toBe(true);
+    expect(flight.frames.every((frame) => frame.opacity === undefined)).toBe(
+      true,
+    );
+    expect(flight.frames[1].transform).toContain(
+      `rotate(${Math.sign(left) * -1.3}deg)`,
+    );
+    expect(flight.frames.at(-1)?.transform).toBe(
+      `translate(${left}px,50px) scale(0.8,1.5) rotate(0deg)`,
+    );
+    destination.animation.onfinish?.();
+    flight.animation.onfinish?.();
+    expect(document.querySelector('.card-motion-ghost')).toBeNull();
+    expect(f.playbacks.at(-1)?.element).toBe(f.card);
+    expect(f.playbacks.at(-1)?.frames[0].borderColor).toBe('var(--accent)');
+  },
+);
+it('reveals the real card on interruption without starting a stale landing cue', () => {
+  const f = boardFixture();
+  f.motion.update('all', 'open');
+  f.second.append(f.card);
+  f.rect({ left: 400, top: 50, width: 300, height: 140 });
+  f.motion.update('all', 'later');
+  f.motion.clear();
+  f.playbacks.forEach((value) => value.animation.onfinish?.());
+  expect(f.playbacks).toHaveLength(2);
+  expect(
+    f.playbacks.every((value) => value.animation.cancel.mock.calls.length),
+  ).toBe(true);
+  expect(document.querySelector('.card-motion-ghost')).toBeNull();
+  expect(f.card.style.opacity).toBe('');
 });
 it('skips filter changes and active drag snapshots, and clears overlays on scroll or reduced motion', () => {
   const f = boardFixture();
