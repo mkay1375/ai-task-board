@@ -32,6 +32,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 function animationFixture() {
   vi.useFakeTimers();
@@ -302,4 +303,175 @@ it('clears in-flight movement overlays when a card pickup starts', () => {
   expect(
     f.playbacks.every((value) => value.animation.cancel.mock.calls.length),
   ).toBe(true);
+});
+
+it('does no snapshot cloning, geometry reads, or style reads during repeated scrolls across a large board', () => {
+  const { media } = animationFixture();
+  const root = document.createElement('div');
+  const lane = document.createElement('section');
+  lane.className = 'lane';
+  const list = document.createElement('ul');
+  lane.append(list);
+  root.append(lane);
+  document.body.append(root);
+  for (let index = 0; index < 100; index++) {
+    const card = document.createElement('li');
+    card.className = 'task-card';
+    card.dataset.highlightKey = 'chat:sample-' + index;
+    card.innerHTML =
+      '<div class="card-title-row"><h3>Original title</h3></div><div class="task-note">Original note</div>';
+    list.append(card);
+    const text = createTaskTextMotion(card, media);
+    controllers.push(text);
+  }
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(30, 40, 280, 22));
+  const clone = vi.spyOn(Node.prototype, 'cloneNode');
+  const style = vi.spyOn(window, 'getComputedStyle');
+  const board = createCardMotion(root, media);
+  controllers.push(board);
+  board.update('same', 'original');
+  controllers
+    .slice(0, 100)
+    .forEach((controller) =>
+      (controller as ReturnType<typeof createTaskTextMotion>).update(),
+    );
+  expect(clone).toHaveBeenCalledTimes(300);
+  clone.mockClear();
+  geometry.mockClear();
+  style.mockClear();
+  for (let index = 0; index < 10; index++) {
+    root.scrollLeft = index * 10;
+    root.dispatchEvent(new Event('scroll'));
+  }
+  vi.runOnlyPendingTimers();
+  expect(clone).not.toHaveBeenCalled();
+  expect(geometry).not.toHaveBeenCalled();
+  expect(style).not.toHaveBeenCalled();
+  expect(
+    document.querySelectorAll('.card-motion-ghost,.task-text-ghost'),
+  ).toHaveLength(0);
+});
+
+it.each([false, true])(
+  'rebases the next movement after nested and viewport scrolling without double-counting root scrolling (metadata refresh: %s)',
+  (refreshMetadata) => {
+    const f = boardFixture();
+    vi.stubGlobal('scrollX', 0);
+    vi.stubGlobal('scrollY', 0);
+    f.motion.update('same', 'open');
+    f.root.scrollLeft = 60;
+    f.first.scrollTop = 25;
+    Object.assign(window, { scrollX: 40, scrollY: 100 });
+    document.documentElement.scrollLeft = 40;
+    document.documentElement.scrollTop = 100;
+    f.rect({ left: -100, top: -125, width: 300, height: 140 });
+    f.root.dispatchEvent(new Event('scroll'));
+    const sidebar = document.createElement('aside');
+    document.body.append(sidebar);
+    sidebar.scrollTop = 300;
+    sidebar.dispatchEvent(new Event('scroll'));
+    if (refreshMetadata) f.motion.update('same', 'open');
+    expect(f.playbacks).toHaveLength(0);
+    f.second.append(f.card);
+    f.rect({ left: 300, top: -50, width: 300, height: 140 });
+    f.motion.update('same', 'later');
+    const ghost = document.querySelector<HTMLElement>('.card-motion-ghost');
+    expect(ghost?.style.left).toBe('-100px');
+    expect(ghost?.style.top).toBe('-125px');
+    expect(f.playbacks).toHaveLength(2);
+    expect(f.playbacks[1].frames.at(-1)?.transform).toContain(
+      'translate(400px,75px)',
+    );
+    f.root.dispatchEvent(new Event('scroll'));
+    expect(document.querySelector('.card-motion-ghost')).toBeNull();
+    document.documentElement.scrollLeft = 0;
+    document.documentElement.scrollTop = 0;
+  },
+);
+
+it('retains the old rich text and height for the next fade after scrolling without rebuilding its snapshots', () => {
+  const { playbacks, media } = animationFixture();
+  vi.stubGlobal('scrollX', 0);
+  vi.stubGlobal('scrollY', 0);
+  const scroller = document.createElement('div');
+  const nested = document.createElement('div');
+  const card = document.createElement('li');
+  card.className = 'task-card';
+  card.innerHTML =
+    '<div class="card-title-row"><h3><button>Original title</button></h3></div><div class="task-note">Original note</div>';
+  nested.append(card);
+  scroller.append(nested);
+  document.body.append(scroller);
+  let rect = new DOMRect(30, 40, 280, 22);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => rect,
+  );
+  const clone = vi.spyOn(Node.prototype, 'cloneNode');
+  const motion = createTaskTextMotion(card, media);
+  controllers.push(motion);
+  motion.update();
+  clone.mockClear();
+  scroller.scrollLeft = 60;
+  nested.scrollTop = 25;
+  Object.assign(window, { scrollX: 40, scrollY: 100 });
+  rect = new DOMRect(-70, -85, 280, 22);
+  for (let index = 0; index < 10; index++)
+    scroller.dispatchEvent(new Event('scroll'));
+  expect(clone).not.toHaveBeenCalled();
+  card.querySelector('h3')!.innerHTML =
+    '<button><strong>Updated title</strong></button>';
+  rect = new DOMRect(-70, -85, 280, 44);
+  motion.update();
+  const ghost = document.querySelector<HTMLElement>('.task-text-ghost');
+  expect(ghost?.textContent).toBe('Original title');
+  expect(ghost?.style.left).toBe('-30px');
+  expect(ghost?.style.top).toBe('15px');
+  expect(playbacks[1].frames.map((frame) => frame.height)).toEqual([
+    '22px',
+    '44px',
+  ]);
+  scroller.dispatchEvent(new Event('scroll'));
+  expect(document.querySelector('.task-text-ghost')).toBeNull();
+  expect(
+    playbacks.every((playback) => playback.animation.cancel.mock.calls.length),
+  ).toBe(true);
+});
+
+it('does not clone or read computed styles for reduced-motion, hidden, collapsed, or zero-size text', () => {
+  const { playbacks, media } = animationFixture();
+  const group = document.createElement('div');
+  const card = document.createElement('li');
+  card.innerHTML =
+    '<div class="card-title-row"><h3>Original title</h3></div><p class="task-note">Original note</p>';
+  group.append(card);
+  document.body.append(group);
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 200, 20));
+  const style = vi.spyOn(window, 'getComputedStyle');
+  const clone = vi.spyOn(Node.prototype, 'cloneNode');
+  const motion = createTaskTextMotion(card, media);
+  controllers.push(motion);
+  Object.assign(media, { matches: true });
+  motion.update();
+  expect(geometry).not.toHaveBeenCalled();
+  Object.assign(media, { matches: false });
+  card.hidden = true;
+  motion.update();
+  card.hidden = false;
+  group.className = 'column-collapsed';
+  motion.update();
+  group.className = '';
+  geometry.mockReturnValue(new DOMRect(0, 0, 0, 0));
+  motion.update();
+  expect(clone).not.toHaveBeenCalled();
+  expect(style).not.toHaveBeenCalled();
+  geometry.mockReturnValue(new DOMRect(0, 0, 200, 20));
+  motion.update();
+  expect(clone).toHaveBeenCalledTimes(2);
+  card.querySelector('h3')!.textContent = 'Updated title';
+  motion.update();
+  expect(playbacks).toHaveLength(2);
 });

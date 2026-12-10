@@ -2,9 +2,66 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { taskHighlight } from '../../../public/board-model.js';
 import type { TaskEntry } from './types.ts';
 
+interface ScrollSnapshot {
+  viewport: Window | null;
+  left: number;
+  top: number;
+  ancestors: { element: HTMLElement; left: number; top: number }[];
+}
+function captureScroll(element: HTMLElement): ScrollSnapshot {
+  const document = element.ownerDocument;
+  const viewport = document.defaultView;
+  const ancestors: ScrollSnapshot['ancestors'] = [];
+  for (
+    let parent = element.parentElement;
+    parent;
+    parent = parent.parentElement
+  ) {
+    // Root scrolling is represented by the viewport, never by both html/body and window.
+    if (
+      parent !== document.documentElement &&
+      parent !== document.body &&
+      parent !== document.scrollingElement
+    ) {
+      ancestors.push({
+        element: parent,
+        left: parent.scrollLeft,
+        top: parent.scrollTop,
+      });
+    }
+  }
+  return {
+    viewport,
+    left: viewport?.scrollX || 0,
+    top: viewport?.scrollY || 0,
+    ancestors,
+  };
+}
+function scrollAdjustedRect({
+  rect,
+  scroll,
+}: {
+  rect: DOMRect;
+  scroll: ScrollSnapshot;
+}) {
+  let left = (scroll.viewport?.scrollX || 0) - scroll.left;
+  let top = (scroll.viewport?.scrollY || 0) - scroll.top;
+  for (const before of scroll.ancestors) {
+    left += before.element.scrollLeft - before.left;
+    top += before.element.scrollTop - before.top;
+  }
+  return {
+    left: rect.left - left,
+    top: rect.top - top,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
 interface Position {
   element: HTMLElement;
   rect: DOMRect;
+  scroll: ScrollSnapshot;
   lane: string;
   parent: HTMLElement | null;
   index: number;
@@ -22,14 +79,17 @@ function stripIdentity(element: HTMLElement) {
 }
 function capture(root: HTMLElement, reduced: boolean): Positions {
   const positions: Positions = new Map();
-  if (reduced || root.hidden) return positions;
+  if (reduced || root.hidden || root.ownerDocument.hidden) return positions;
   let index = 0;
   for (const element of root.querySelectorAll<HTMLElement>('.task-card')) {
+    if (element.closest('.project-collapsed, .column-collapsed, [hidden]'))
+      continue;
     const rect = element.getBoundingClientRect();
     const key = element.dataset.highlightKey;
     if (!key || !rect.width || !rect.height) continue;
     const position: Position = {
       rect,
+      scroll: captureScroll(element),
       element,
       lane: element.closest('.lane')?.id || '',
       parent: element.parentElement,
@@ -121,8 +181,9 @@ export function createCardMotion(
           );
           continue;
         }
-        const dx = before.rect.left - position.rect.left;
-        const dy = before.rect.top - position.rect.top;
+        const beforeRect = scrollAdjustedRect(before);
+        const dx = beforeRect.left - position.rect.left;
+        const dy = beforeRect.top - position.rect.top;
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
         if (before.lane === position.lane) {
           play(
@@ -143,8 +204,8 @@ export function createCardMotion(
           'task-highlight-attention',
         );
         Object.assign(ghost.style, {
-          left: `${before.rect.left}px`,
-          top: `${before.rect.top}px`,
+          left: `${beforeRect.left}px`,
+          top: `${beforeRect.top}px`,
           width: `${before.rect.width}px`,
           height: `${before.rect.height}px`,
         });
@@ -190,7 +251,7 @@ export function createCardMotion(
   };
   document.addEventListener('board-card-drag-start', clear);
   viewport.addEventListener('resize', reset);
-  document.addEventListener('scroll', reset, true);
+  document.addEventListener('scroll', clear, true);
   document.addEventListener('visibilitychange', visibility);
   reducedMotion.addEventListener('change', reset);
   return {
@@ -201,7 +262,7 @@ export function createCardMotion(
       clear();
       document.removeEventListener('board-card-drag-start', clear);
       viewport.removeEventListener('resize', reset);
-      document.removeEventListener('scroll', reset, true);
+      document.removeEventListener('scroll', clear, true);
       document.removeEventListener('visibilitychange', visibility);
       reducedMotion.removeEventListener('change', reset);
       previous.clear();
@@ -307,6 +368,7 @@ interface TextSnapshot {
   html: string;
   text: string | null;
   rect: DOMRect;
+  scroll: ScrollSnapshot;
   copy: HTMLElement;
 }
 export function createTaskTextMotion(
@@ -331,12 +393,22 @@ export function createTaskTextMotion(
     current.animations.forEach((animation) => animation.cancel());
     current.ghosts.forEach((ghost) => ghost.remove());
   }
+  function visible() {
+    return (
+      !reducedMotion.matches &&
+      !document.hidden &&
+      typeof card.animate === 'function' &&
+      !card.closest('.project-collapsed, .column-collapsed, [hidden]')
+    );
+  }
   function snapshot() {
     const fields = new Map<string, TextSnapshot>();
+    if (!visible()) return fields;
     for (const selector of textFields) {
       const element = card.querySelector<HTMLElement>(selector);
       if (!element) continue;
       const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
       const style = viewport.getComputedStyle(element);
       const copy = element.cloneNode(true) as HTMLElement;
       stripIdentity(copy);
@@ -358,6 +430,7 @@ export function createTaskTextMotion(
         html: element.innerHTML,
         text: element.textContent,
         rect,
+        scroll: captureScroll(element),
         copy,
       });
     }
@@ -365,11 +438,12 @@ export function createTaskTextMotion(
   }
   function update() {
     const next = snapshot();
-    const visible =
-      !reducedMotion.matches &&
-      !document.hidden &&
-      typeof card.animate === 'function' &&
-      !card.closest('.project-collapsed, .column-collapsed, [hidden]');
+    const canAnimate = visible();
+    if (!canAnimate || !next.size) {
+      clear();
+      previous = next;
+      return;
+    }
     const changed = [...next].filter(([selector, field]) => {
       const before = previous.get(selector);
       return (
@@ -380,7 +454,7 @@ export function createTaskTextMotion(
     });
     if (changed.length) {
       clear();
-      if (visible) {
+      if (canAnimate) {
         const current = {
           animations: [] as Animation[],
           ghosts: [] as HTMLElement[],
@@ -398,6 +472,9 @@ export function createTaskTextMotion(
             )
               continue;
             const ghost = before.copy;
+            const beforeRect = scrollAdjustedRect(before);
+            ghost.style.left = beforeRect.left + viewport.scrollX + 'px';
+            ghost.style.top = beforeRect.top + viewport.scrollY + 'px';
             current.ghosts.push(ghost);
             document.body.append(ghost);
             current.animations.push(
@@ -451,7 +528,7 @@ export function createTaskTextMotion(
   };
   document.addEventListener('board-card-drag-start', clear);
   viewport.addEventListener('resize', reset);
-  document.addEventListener('scroll', reset, true);
+  document.addEventListener('scroll', clear, true);
   document.addEventListener('visibilitychange', visibility);
   reducedMotion.addEventListener('change', reset);
   return {
@@ -462,7 +539,7 @@ export function createTaskTextMotion(
       clear();
       document.removeEventListener('board-card-drag-start', clear);
       viewport.removeEventListener('resize', reset);
-      document.removeEventListener('scroll', reset, true);
+      document.removeEventListener('scroll', clear, true);
       document.removeEventListener('visibilitychange', visibility);
       reducedMotion.removeEventListener('change', reset);
       previous.clear();
