@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from './icon.tsx';
 import { Button } from './ui/button.tsx';
 import { post, request } from '../lib/api.ts';
@@ -38,6 +39,7 @@ function SettingsSection({
   title,
   summary,
   expanded,
+  active,
   onExpandedChange,
   children,
 }: {
@@ -45,6 +47,7 @@ function SettingsSection({
   title: string;
   summary: string;
   expanded: boolean;
+  active: boolean;
   onExpandedChange: (expanded: boolean) => void;
   children: ReactNode;
 }) {
@@ -64,7 +67,11 @@ function SettingsSection({
     setLeaving(false);
   }
   useLayoutEffect(() => {
-    if (!from.current || !reveal.current || !content.current) return;
+    if (!reveal.current || !content.current) return;
+    if (!from.current) {
+      if (animation.current) settle();
+      return;
+    }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     if (reduced.matches || !reveal.current.animate) {
       from.current = null;
@@ -91,6 +98,9 @@ function SettingsSection({
     );
     animation.current.onfinish = settle;
   }, [expanded]);
+  useLayoutEffect(() => {
+    if (!active) settle();
+  }, [active]);
   useEffect(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const changed = () => {
@@ -353,7 +363,7 @@ export function SettingsDialog({
         aria-busy={saving || undefined}
         onInvalid={(event) => {
           const section = (event.target as HTMLElement).closest('details');
-          if (section) showSection(section.id);
+          if (section) flushSync(() => showSection(section.id));
         }}
       >
         <header className="dialog-head">
@@ -419,6 +429,7 @@ export function SettingsDialog({
           </fieldset>
           <div className="settings-sections">
             <SettingsSection
+              active={open}
               id="auto-resolve-section"
               title="Auto-resolve tasks"
               summary={auto.enabled ? 'On' : 'Off'}
@@ -539,6 +550,7 @@ export function SettingsDialog({
               </fieldset>
             </SettingsSection>
             <SettingsSection
+              active={open}
               id="instances-section"
               title="Codex instances"
               summary={`${instances.filter((instance) => instance.enabled).length} syncing`}
@@ -636,6 +648,7 @@ export function SettingsDialog({
               </button>
             </SettingsSection>
             <SettingsSection
+              active={open}
               id="appearance-section"
               title="Appearance"
               summary={

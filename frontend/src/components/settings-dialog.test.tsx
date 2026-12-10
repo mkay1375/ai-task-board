@@ -16,6 +16,7 @@ function deferred<T>() {
 let root: Root;
 let container: HTMLDivElement;
 const saved = vi.fn();
+let restoreAnimate: (() => void) | undefined;
 function board(): BoardSnapshot {
   return {
     serverNow: Date.now(),
@@ -114,6 +115,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   container.remove();
+  restoreAnimate?.();
+  restoreAnimate = undefined;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
@@ -182,9 +185,14 @@ it('retains failed settings edits, then saves them in the existing endpoint orde
 
 it('blocks dismissal and editing while the save request is pending', async () => {
   const pending = deferred<Response>();
+  let reads = 0;
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => pending.promise),
+    vi.fn(() =>
+      ++reads === 1
+        ? pending.promise
+        : Promise.resolve(new Response('{}', { status: 200 })),
+    ),
   );
   await act(() => root.render(<Harness snapshot={board()} />));
   await submit();
@@ -197,4 +205,148 @@ it('blocks dismissal and editing while the save request is pending', async () =>
   );
   expect(el<HTMLDialogElement>('settings-dialog').open).toBe(true);
   await act(() => pending.resolve(new Response('{}', { status: 200 })));
+});
+
+function animatedSections() {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal('matchMedia', () => media);
+  const original = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'animate',
+  );
+  restoreAnimate = () => {
+    if (original)
+      Object.defineProperty(HTMLElement.prototype, 'animate', original);
+    else delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  };
+  const playbacks: {
+    frames: Keyframe[];
+    animation: {
+      cancel: ReturnType<typeof vi.fn>;
+      onfinish: (() => void) | null;
+    };
+  }[] = [];
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn((frames: Keyframe[]) => {
+      const animation = {
+        cancel: vi.fn(),
+        onfinish: null as (() => void) | null,
+      };
+      playbacks.push({ frames, animation });
+      return animation as unknown as Animation;
+    }),
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      return {
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 300,
+        bottom: 300,
+        width: 300,
+        height: this.classList.contains('settings-section-body') ? 240 : 100,
+        toJSON: () => ({}),
+      };
+    },
+  );
+  return { media, playbacks };
+}
+const toggleSection = () =>
+  act(() =>
+    el('auto-resolve-section').querySelector<HTMLElement>('summary')!.click(),
+  );
+
+it('opens a collapsed section for validation and cancels an in-flight close immediately', async () => {
+  const { playbacks } = animatedSections();
+  await act(() => root.render(<Harness snapshot={board()} />));
+  const section = el<HTMLDetailsElement>('auto-resolve-section');
+  const reveal = el('auto-resolve-section-content');
+  expect(section.open).toBe(false);
+  let openDuringValidation = false;
+  el('auto-resolve-delay').addEventListener(
+    'invalid',
+    () => {
+      openDuringValidation = section.open;
+    },
+    { once: true },
+  );
+  await act(() =>
+    el('auto-resolve-delay').dispatchEvent(
+      new Event('invalid', { cancelable: true }),
+    ),
+  );
+  expect(openDuringValidation).toBe(true);
+  expect(section.open).toBe(true);
+  expect(playbacks).toHaveLength(0);
+  await toggleSection();
+  expect(section.open).toBe(true);
+  expect(reveal.hasAttribute('inert')).toBe(true);
+  await act(() =>
+    el('auto-resolve-delay').dispatchEvent(
+      new Event('invalid', { cancelable: true }),
+    ),
+  );
+  expect(section.open).toBe(true);
+  expect(playbacks[0].animation.cancel).toHaveBeenCalled();
+  expect(reveal.style.overflow).toBe('');
+  expect(reveal.hasAttribute('inert')).toBe(false);
+});
+
+it('reverses section animations from the current height and settles the latest target', async () => {
+  const { playbacks } = animatedSections();
+  await act(() => root.render(<Harness snapshot={board()} />));
+  const section = el<HTMLDetailsElement>('auto-resolve-section');
+  const reveal = el('auto-resolve-section-content');
+  await toggleSection();
+  expect(reveal.style.overflow).toBe('hidden');
+  await act(() => el('auto-resolve-delay').focus());
+  await toggleSection();
+  expect(section.open).toBe(true);
+  expect(reveal.hasAttribute('inert')).toBe(true);
+  expect(document.activeElement).toBe(section.querySelector('summary'));
+  await toggleSection();
+  expect(playbacks[0].animation.cancel).toHaveBeenCalled();
+  expect(playbacks[1].animation.cancel).toHaveBeenCalled();
+  expect(playbacks[2].frames[0].height).toBe('100px');
+  await act(() => playbacks[2].animation.onfinish?.());
+  expect(section.open).toBe(true);
+  expect(reveal.hasAttribute('inert')).toBe(false);
+  expect(reveal.style.overflow).toBe('');
+  await toggleSection();
+  await act(() => playbacks[3].animation.onfinish?.());
+  expect(section.open).toBe(false);
+  expect(section.querySelector('summary')?.getAttribute('aria-expanded')).toBe(
+    'false',
+  );
+});
+
+it('settles active section motion and uses immediate toggles after reduced motion is enabled', async () => {
+  const { media, playbacks } = animatedSections();
+  await act(() => root.render(<Harness snapshot={board()} />));
+  await toggleSection();
+  await act(() => {
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+  });
+  expect(playbacks[0].animation.cancel).toHaveBeenCalled();
+  expect(el('auto-resolve-section-content').style.overflow).toBe('');
+  expect(el<HTMLDetailsElement>('auto-resolve-section').open).toBe(true);
+  await toggleSection();
+  expect(el<HTMLDetailsElement>('auto-resolve-section').open).toBe(false);
+  expect(playbacks).toHaveLength(1);
+});
+
+it('settles section motion when the settings dialog closes and preserves expanded sections on reopening', async () => {
+  const { playbacks } = animatedSections();
+  await act(() => root.render(<Harness snapshot={board()} />));
+  await toggleSection();
+  await click('cancel-settings');
+  expect(playbacks[0].animation.cancel).toHaveBeenCalled();
+  expect(el('auto-resolve-section-content').style.overflow).toBe('');
+  await click('reopen');
+  expect(el<HTMLDetailsElement>('auto-resolve-section').open).toBe(true);
+  expect(playbacks).toHaveLength(1);
 });
