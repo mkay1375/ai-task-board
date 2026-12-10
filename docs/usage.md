@@ -42,21 +42,19 @@ Click a column header to collapse it into a narrow vertical rail. Its name, task
 
 Each lane groups chats by project and sorts projects alphabetically. The project name appears once and opens the main Git checkout, even for chats in linked worktrees. The selected project's folder line also shows only that main folder; each chat's Terminal action still opens its own working folder. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating so the connector supplies main-folder metadata.
 
-Within each project, cards are ordered by latest status change, newest first, within each status group. Use the sort selector to switch to creation date (newest first); the board remembers the choice across reloads and browsers. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
+Within each project, cards are ordered by latest status change, newest first, within each status group. Use **Display → Sort by** to switch to creation date (newest first); the board remembers the choice across reloads and browsers. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
 ## Filters, views, and history
 
-The board title, Board/List switch, filters, sorting, and **Display** share one row when there is enough space, with no divider below the controls. They wrap on narrower screens or when longer project names and attention indicators need room. Open **Display** for **Focus Open**, **Expand all**, and the column width setting. See [Setup](setup.md#sqlite-persistence-upgrade) for upgrade requirements.
+The board title and Board/List switch share a row with **Display**, **Filters**, and search when there is enough space. They wrap on narrower screens. **Display** contains **Sort by** in both views, plus **Focus Open**, **Expand all**, and column width in Board view. **Filters** contains **Today only**, **Instances**, and the status choices; its badge counts active filter groups. Reload the page after updating; no connector restart or installer rerun is needed.
 
-![Single-row board header in light appearance](images/single-row-header-light.png)
+![Grouped controls and visible card actions with synthetic tasks](images/toolbar-controls-light.jpg)
 
-[View the header in dark appearance](images/single-row-header-dark.png).
+[View the filters in dark appearance](images/toolbar-filters-dark.jpg).
 
-Use **Status** to select any combination of **Needs attention**, **Turn completed**, **Running**, **PR open**, **Resolved**, and **Other activity**. Changes apply immediately in both Board and List. A task matches any selected status and must also match your project, instance, search, date, and attention filters. Counts in the picker reflect those other filters. **Resolved** includes every task in that lane; other choices follow the displayed activity, including tasks in On Hold. A completed turn with a **PR open** activity badge is included under **PR open**.
+Under **Filters → Status**, select any combination of **Needs attention**, **Turn completed**, **Running**, **PR open**, **Merged**, **Resolved**, and **Other activity**. Changes apply immediately in both Board and List. A task matches any selected status and must also match your project, instance, search, date, and attention filters. Status counts reflect those other filters. **Merged** identifies a linked merged PR, including in the Resolved lane; **Resolved** covers other tasks in that lane. Reopened tasks show their current activity. A completed turn with a **PR open** activity badge is included under **PR open**.
 
-Remove individual selections with the chips below the toolbar, or choose **Reset** / **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Clear all filters** also turns off Today only to include loaded history. The board remembers your status selection across reloads. Use Tab and Space to select statuses, and Escape or Done to close the picker.
-
-![Task status filter in dark mode](images/status-filter-dark.png)
+Remove individual status selections with the chips below the toolbar, or choose **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Reset** inside Filters clears its status, instance, and Today only selections. **Clear all filters** also clears search, project, and attention. The board remembers status selections across reloads. Use Tab and Space to select statuses, and Escape or Done to close Filters.
 
 Running tasks show elapsed time for the current turn beside **Codex running**, for example **2m 5s**. It updates every second in Board, List, and task details, and survives page refreshes. A new turn starts a new timer. Elapsed time is shown only when Codex supplies the current turn's start time. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating to load the timing changes, then reload the page.
 
@@ -111,10 +109,7 @@ answer. The countdown, short-task and message limits, and PR rule still come
 from Board settings. Changing the default updates tasks that follow Settings;
 explicit overrides keep their own On or Off choice.
 
-Cards omit creation dates and keep the footer for activity, the linked PR, Move to On Hold/Open, and Resolve. Open
-**More** beside the title for Rename task, Add/Edit note, and Open Terminal. The Clock check icon is also available in List and task details.
-The More menu stays open through background updates and keeps the selected
-action focused. Choosing an action, clicking outside, or pressing Escape closes it.
+Cards show **Rename task** and **Add/Edit note** icons beside the title. The footer contains activity, a linked PR, **Open details**, **Open Terminal**, **Open in Codex** when available, **Move to On Hold/Open**, and **Resolve**. These actions stay visible, and every action keeps its keyboard focus through background updates. The Clock check icon is also available in List and task details.
 See [Setup](setup.md#sqlite-persistence-upgrade) for this update’s restart and installer requirements.
 
 ![Clock check task controls with synthetic data](images/task-auto-resolve-light.jpg)
@@ -131,6 +126,8 @@ Tasks taking at least the configured short-task limit, unfinished/failed/interru
 
 ## Synchronization
 
+The header shows **Synced now** for the first minute after a successful sync, then **Synced at** with its time. Errors and active syncs keep their own status messages.
+
 Local chat and status changes use native file notifications and are pushed to open boards immediately, aiming for about 200 ms after Codex writes the change locally. Direct runs read the live local store; Compose receives change notifications through the Mac connector. GitHub checks run separately and never hold up local status updates. Local stores are also checked every second as a recovery fallback, and browsers poll every three seconds if their event stream disconnects (every 30 seconds while connected). Missed native notifications can therefore take longer than the 200 ms target. After updating, restart the board and rerun `./scripts/install-mac-connector.sh` to restart an installed connector with the new watchers.
 
 ### Task notes and titles
@@ -145,9 +142,9 @@ motion is enabled. Follow the [SQLite upgrade steps](setup.md#sqlite-persistence
 Screenshots with synthetic tasks: [light appearance](images/title-shimmer-light.jpg)
 and [dark appearance](images/title-shimmer-dark.jpg).
 
-Choose **More → Rename task** on a card to rename it in place. The tick saves
+Choose the **Rename task** icon beside a card’s title to rename it in place. The tick saves
 and the cross cancels; Enter saves a title and Escape cancels an edit.
-Choose **More → Add note / Edit note**, or click an existing note, to edit
+Choose the **Add note / Edit note** icon, or click an existing note, to edit
 board context. Cards without notes use no extra row. In task details,
 **Add note** remains beneath the title.
 Use the tick or Ctrl/Cmd+Enter to save a note and the cross or Escape to cancel.

@@ -230,3 +230,46 @@ it('makes manual refresh immediate and prevents a delayed status from replacing 
   transport.close();
   vi.unstubAllGlobals();
 });
+
+it('shows Synced now until exactly one minute and ages without another board event', async () => {
+  vi.useFakeTimers();
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  vi.setSystemTime(now);
+  const onSync = vi.fn();
+  const transport = createBoardTransport({
+    client: new QueryClient(),
+    EventSource,
+    fetchBoard: () => new Promise<BoardSnapshot>(() => {}),
+    onSync,
+  });
+  transport.start();
+  transport.applyBoard({
+    ...snapshot(),
+    lastSync: new Date(now).toISOString(),
+  });
+  expect(onSync.mock.lastCall?.[0].text).toBe('Synced now');
+  await vi.advanceTimersByTimeAsync(59999);
+  expect(onSync.mock.lastCall?.[0].text).toBe('Synced now');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(onSync.mock.lastCall?.[0].text).toMatch(/^Synced at /);
+  transport.applyBoard({
+    ...snapshot(),
+    lastSync: new Date(Date.now() - 59999).toISOString(),
+  });
+  expect(onSync.mock.lastCall?.[0].text).toBe('Synced now');
+  transport.applyBoard({
+    ...snapshot(),
+    lastSync: new Date(Date.now()).toISOString(),
+    sources: { github: 'Unavailable' },
+  });
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(onSync.mock.lastCall?.[0].text).toBe('Sync issue');
+  transport.applyBoard({
+    ...snapshot(),
+    lastSync: new Date(Date.now()).toISOString(),
+  });
+  const count = onSync.mock.calls.length;
+  transport.close();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(onSync).toHaveBeenCalledTimes(count);
+});

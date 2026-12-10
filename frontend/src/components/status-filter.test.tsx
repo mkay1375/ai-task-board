@@ -45,6 +45,8 @@ function Harness({
   snapshot?: TaskEntry[];
 }) {
   const [statuses, setStatuses] = useState(initial);
+  const [today, setToday] = useState(false);
+  const [instance, setInstance] = useState('');
   const visibleCount = snapshot.filter(
     (entry) => statuses === null || statuses.includes(entryStatusKey(entry)),
   ).length;
@@ -55,6 +57,18 @@ function Harness({
         visibleCount={visibleCount}
         statuses={statuses}
         onChange={setStatuses}
+        instances={[
+          { id: 'demo', name: 'Demo desktop', enabled: true, custom: false },
+        ]}
+        instance={instance}
+        onInstanceChange={setInstance}
+        today={today}
+        onTodayChange={setToday}
+        onReset={() => {
+          setStatuses(null);
+          setToday(false);
+          setInstance('');
+        }}
       />
       <StatusFilterChips
         statuses={statuses}
@@ -91,7 +105,7 @@ afterEach(async () => {
 it('distinguishes no statuses from all and keeps category counts independent of the selection', async () => {
   await act(() => root.render(<Harness />));
   await click('status-trigger');
-  expect(document.activeElement?.id).toBe('all-statuses');
+  expect(document.activeElement?.id).toBe('today-only');
   await click('all-statuses');
   expect(el('status-no-results').hidden).toBe(false);
   expect(el('status-empty-description').textContent).toBe(
@@ -105,7 +119,7 @@ it('distinguishes no statuses from all and keeps category counts independent of 
   expect(el<HTMLInputElement>('all-statuses').indeterminate).toBe(true);
   expect(el('status-no-results').hidden).toBe(true);
   expect(el('status-trigger').getAttribute('aria-label')).toBe(
-    'Filter by task status, 1 selected',
+    'Filters, 1 active',
   );
 });
 
@@ -219,4 +233,23 @@ it('exposes both empty-state recovery actions', async () => {
   await click('empty-reset-statuses');
   expect(el('status-no-results').hidden).toBe(true);
   expect(document.activeElement?.id).toBe('status-trigger');
+});
+
+it('counts each filter group once and resets status, instance, and today together', async () => {
+  await act(() => root.render(<Harness initial={['attention', 'running']} />));
+  await click('status-trigger');
+  await click('today-only');
+  await act(() => {
+    el<HTMLSelectElement>('instance-filter').value = 'demo';
+    el('instance-filter').dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(el('status-trigger').getAttribute('aria-label')).toBe(
+    'Filters, 3 active',
+  );
+  await click('reset-all-filters');
+  expect(el<HTMLInputElement>('today-only').checked).toBe(false);
+  expect(el<HTMLSelectElement>('instance-filter').value).toBe('');
+  expect(el<HTMLInputElement>('all-statuses').checked).toBe(true);
+  expect(el('status-trigger').getAttribute('aria-label')).toBe('Filters');
+  expect(el('status-panel').hidden).toBe(false);
 });

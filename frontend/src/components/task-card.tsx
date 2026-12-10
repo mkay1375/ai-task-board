@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { taskClickActions } from '../../../public/card-click.js';
 import { useTaskTextMotion } from '../lib/card-motion.ts';
 import { projectLabel } from '../../../public/board-model.js';
@@ -58,7 +51,6 @@ export function TaskOpen({
   onOpenDetails,
   disabled = false,
   primary = false,
-  menu = false,
 }: {
   entry: TaskEntry;
   action: 'codex' | 'details';
@@ -68,7 +60,6 @@ export function TaskOpen({
   onOpenDetails: (entry: TaskEntry) => void;
   disabled?: boolean;
   primary?: boolean;
-  menu?: boolean;
 }) {
   const key = entryKey(entry);
   const label = action === 'codex' ? 'Open in Codex' : 'Open details';
@@ -80,11 +71,9 @@ export function TaskOpen({
       ': ' +
       (entry.task.titlePending ? 'Waiting for a title' : entry.task.title),
     'data-task-focus-key': key,
-    'data-task-focus-role': menu ? 'more' : primary ? className : 'alternate',
-    'data-task-focus-action': menu ? 'more' : action,
+    'data-task-focus-role': primary ? className : 'alternate',
+    'data-task-focus-action': action,
     'data-task-open': primary ? key : undefined,
-    role: menu ? 'menuitem' : undefined,
-    'data-more-action': menu ? label : undefined,
   };
   return action === 'codex' ? (
     <CodexLink
@@ -144,8 +133,6 @@ export function TaskCard({
   );
   const primary = taskClickActions(entry, cardClick).primary as
     'codex' | 'details';
-  const alternate = taskClickActions(entry, cardClick).alternate as
-    'codex' | 'details' | null;
   const name = instanceName(board, task);
   const [editing, setEditing] = useState<EditField | null>(null);
   const editingCallback = useRef(onEditingChange);
@@ -161,72 +148,11 @@ export function TaskCard({
     setEditing(null);
     requestAnimationFrame(() =>
       root.current
-        ?.querySelector<HTMLButtonElement>('.card-more-trigger')
+        ?.querySelector<HTMLButtonElement>(
+          editing === 'title' ? '[data-rename]' : '[data-note]',
+        )
         ?.focus({ preventScroll: true }),
     );
-  };
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuFocusedElement = useRef<HTMLElement | null>(null);
-  const open = actions.menuTask === task.id && !pending;
-  const openRef = useRef(open);
-  openRef.current = open;
-  const menuId = 'card-more-' + encodeURIComponent(task.id);
-  useLayoutEffect(() => {
-    const popup = menu.current;
-    const button = trigger.current;
-    if (!popup || !button) return;
-    if (open) {
-      if (!button.getClientRects().length) {
-        if (popup.matches(':popover-open')) popup.hidePopover();
-        actions.closeMenu();
-        return;
-      }
-      const opening = !popup.matches(':popover-open');
-      if (opening) popup.showPopover();
-      const anchor = button.getBoundingClientRect();
-      const bounds = popup.getBoundingClientRect();
-      popup.style.left =
-        Math.max(
-          12,
-          Math.min(anchor.right - bounds.width, innerWidth - bounds.width - 12),
-        ) + 'px';
-      popup.style.top =
-        (anchor.bottom + bounds.height + 6 <= innerHeight - 12
-          ? anchor.bottom + 6
-          : Math.max(12, anchor.top - bounds.height - 6)) + 'px';
-      const options = [
-        ...popup.querySelectorAll<HTMLElement>(
-          '[role="menuitem"]:not(:disabled)',
-        ),
-      ];
-      const previousFocus = menuFocusedElement.current;
-      const active = document.activeElement;
-      const lostMenuFocus =
-        previousFocus &&
-        (!previousFocus.isConnected || !options.includes(previousFocus));
-      if (
-        opening ||
-        (lostMenuFocus && (active === document.body || popup.contains(active)))
-      ) {
-        const focused = options.find(
-          (option) => option.dataset.moreAction === actions.menuFocus,
-        );
-        (
-          focused ||
-          options[actions.menuFocus === '__last' ? options.length - 1 : 0]
-        )?.focus();
-      }
-    } else {
-      if (popup.matches(':popover-open')) popup.hidePopover();
-      menuFocusedElement.current = null;
-    }
-  });
-  const menuCommon = {
-    role: 'menuitem',
-    'data-task-focus-key': key,
-    'data-task-focus-role': 'more',
-    'data-task-focus-action': 'more',
   };
   return (
     <li
@@ -343,152 +269,34 @@ export function TaskCard({
           </h3>
         )}
         <button
-          ref={trigger}
           type="button"
-          className="icon-btn card-more-trigger"
-          title="More task actions"
-          aria-label={'More actions: ' + task.title}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={menuId}
-          disabled={Boolean(pending)}
+          className="icon-btn"
+          data-rename={key}
           data-task-focus-key={key}
-          data-task-focus-role="more"
-          data-task-focus-action="more"
-          onClick={() =>
-            open ? actions.closeMenu() : actions.showMenu(task.id)
-          }
-          onKeyDown={(event) => {
-            if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
-              event.preventDefault();
-              actions.showMenu(
-                task.id,
-                event.key === 'ArrowUp' ? '__last' : undefined,
-              );
-            }
-          }}
+          data-task-focus-role="rename"
+          title="Rename task"
+          aria-label={'Rename task: ' + task.title}
+          disabled={Boolean(pending)}
+          onClick={() => beginEditing(() => setEditing('title'))}
         >
-          <Icon name="more" />
+          <Icon name="rename" />
         </button>
-        <div
-          ref={menu}
-          className="card-more-menu"
-          id={menuId}
-          popover="auto"
-          role="menu"
-          aria-label={'More actions: ' + task.title}
-          onToggle={(event) => {
-            if (
-              event.currentTarget.isConnected &&
-              (event.nativeEvent as ToggleEvent).newState === 'closed' &&
-              openRef.current
-            )
-              actions.closeMenu();
-          }}
-          onFocusCapture={(event) => {
-            menuFocusedElement.current = (
-              event.target as HTMLElement
-            ).closest<HTMLElement>('[data-more-action]');
-            const action = (event.target as HTMLElement).closest<HTMLElement>(
-              '[data-more-action]',
-            )?.dataset.moreAction;
-            if (action) actions.focusMenu(action);
-          }}
-          onClickCapture={(event) => {
-            if ((event.target as Element).closest('button,a'))
-              actions.closeMenu();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              actions.closeMenu();
-              trigger.current?.focus();
-              return;
-            }
-            const options = [
-              ...event.currentTarget.querySelectorAll<HTMLElement>(
-                '[role="menuitem"]:not(:disabled)',
-              ),
-            ];
-            const index = options.indexOf(
-              document.activeElement as HTMLElement,
-            );
-            const next =
-              event.key === 'ArrowDown'
-                ? (index + 1) % options.length
-                : event.key === 'ArrowUp'
-                  ? (index - 1 + options.length) % options.length
-                  : event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? options.length - 1
-                      : -1;
-            if (next >= 0) {
-              event.preventDefault();
-              options[next]?.focus();
-            }
-          }}
+        <button
+          type="button"
+          className={
+            'icon-btn task-note-toggle' + (task.note ? ' has-note' : '')
+          }
+          data-note={key}
+          data-task-focus-key={key}
+          data-task-focus-role="note"
+          title={task.note ? 'Edit note' : 'Add note'}
+          aria-label={(task.note ? 'Edit note: ' : 'Add note: ') + task.title}
+          aria-expanded={editing === 'note'}
+          disabled={Boolean(pending)}
+          onClick={() => beginEditing(() => setEditing('note'))}
         >
-          <button
-            {...menuCommon}
-            type="button"
-            className="icon-btn card-more-action"
-            data-rename={key}
-            data-more-action="rename"
-            title="Rename task"
-            aria-label={'Rename task: ' + task.title}
-            disabled={Boolean(pending)}
-            onClick={() => beginEditing(() => setEditing('title'))}
-          >
-            <Icon name="rename" />
-            <span>Rename task</span>
-          </button>
-          <button
-            {...menuCommon}
-            type="button"
-            className={
-              'icon-btn task-note-toggle card-more-action' +
-              (task.note ? ' has-note' : '')
-            }
-            data-note={key}
-            data-more-action="note"
-            aria-label={(task.note ? 'Edit note: ' : 'Add note: ') + task.title}
-            aria-expanded={editing === 'note'}
-            disabled={Boolean(pending)}
-            onClick={() => beginEditing(() => setEditing('note'))}
-          >
-            <Icon name={task.note ? 'note' : 'note-add'} />
-            <span>{task.note ? 'Edit note' : 'Add note'}</span>
-          </button>
-          {alternate && (
-            <TaskOpen
-              entry={entry}
-              action={alternate}
-              className={
-                'icon-btn card-more-action ' +
-                (alternate === 'codex'
-                  ? 'open-codex-link'
-                  : 'open-details-button')
-              }
-              actions={actions}
-              onOpenDetails={onOpenDetails}
-              disabled={Boolean(pending)}
-              menu
-            >
-              <Icon name={alternate === 'codex' ? 'chatgpt' : 'details'} />
-              <span>
-                {alternate === 'codex' ? 'Open in Codex' : 'Open details'}
-              </span>
-            </TaskOpen>
-          )}
-          <TerminalButton
-            entry={entry}
-            actions={actions}
-            disabled={Boolean(pending)}
-            menu
-          />
-        </div>
+          <Icon name={task.note ? 'note' : 'note-add'} />
+        </button>
       </div>
       <TaskNote
         entry={entry}
@@ -512,10 +320,39 @@ export function TaskCard({
             aria-disabled={Boolean(pending) || undefined}
             tabIndex={pending ? -1 : undefined}
           >
-            <Icon name="pr" />#{task.pull.number}
+            <Icon name={task.pullState === 'merged' ? 'merge' : 'pr'} />#
+            {task.pull.number}
           </a>
         )}
         <div className="card-actions">
+          <TaskOpen
+            entry={entry}
+            action="details"
+            className="icon-btn open-details-button"
+            actions={actions}
+            onOpenDetails={onOpenDetails}
+            disabled={Boolean(pending)}
+          >
+            <Icon name="details" />
+          </TaskOpen>
+          <TerminalButton
+            entry={entry}
+            actions={actions}
+            disabled={Boolean(pending)}
+          />
+          {task.openUrl && (
+            <TaskOpen
+              entry={entry}
+              action="codex"
+              className="icon-btn open-codex-link"
+              actions={actions}
+              onOpenDetails={onOpenDetails}
+              disabled={Boolean(pending)}
+            >
+              <Icon name="chatgpt" />
+            </TaskOpen>
+          )}
+          <span className="card-action-separator" aria-hidden="true" />
           {kind === 'chat' && !taskIsDone(task) && (
             <button
               type="button"

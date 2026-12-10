@@ -18,7 +18,8 @@ test('resolution ages use the event represented by the displayed status', () => 
   assert.equal(activityChangedAt({ manualDone: true, turn: { completedAt: 100000 }, autoResolve: { state: 'resolved', deadline: 120000 } }), 120000);
   assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: '2026-01-01T12:00:00Z' }), Date.parse('2026-01-01T12:00:00Z'));
   assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: 'invalid' }), 150000);
-  for (const change of [{ resolvePulls: false }, { reopened: true }]) {
+  assert.equal(activityChangedAt({ ...task, pullState: 'merged', resolvePulls: false, mergedAt: '2026-01-01T12:00:00Z' }), Date.parse('2026-01-01T12:00:00Z'));
+  for (const change of [{ reopened: true }]) {
     assert.equal(activityChangedAt({ ...task, pullState: 'merged', mergedAt: '2026-01-01T12:00:00Z', ...change }), 100000);
   }
 });
@@ -213,7 +214,7 @@ test('status categories follow displayed activity and resolved lane precedence',
   ] });
   assert.deepEqual(entries.map(entryStatusKey), [
     'attention', 'attention', 'attention', 'running', 'completed', 'pr',
-    'resolved', 'resolved', 'resolved', 'other', 'other',
+    'merged', 'resolved', 'resolved', 'other', 'other',
   ]);
   assert.ok(entries.every(entry => taskStatusFilters.some(status => status.id === entryStatusKey(entry))));
 });
@@ -246,4 +247,21 @@ test('status filtering responds to new activity and manual lane changes in feed 
   assert.equal(matching({ ...task, codexStatus: 'Last turn completed' }).length, 0);
   assert.equal(matching({ ...task, manualDone: true }).length, 0);
   assert.equal(matching({ ...task, later: true }).length, 1);
+});
+
+
+test('merged PRs have a distinct status and filter without changing lane resolution rules', () => {
+  const task = { id: 'merged', pullState: 'merged', codexStatus: 'Last turn completed' };
+  for (const change of [{}, { autoResolve: { state: 'resolved', reason: 'merge' } }, { manualDone: true }, { resolvePulls: false }]) {
+    const [entry] = boardEntries({ tasks: [{ ...task, ...change }] });
+    assert.deepEqual(entry.status, { kind: 'complete', label: 'Merged', icon: 'merge' });
+    assert.equal(entryStatusKey(entry), 'merged');
+    assert.equal(entry.lane, change.resolvePulls === false ? 'open' : 'resolved');
+    assert.equal(filterEntries([entry], { today: false, statuses: ['merged'] }).length, 1);
+    assert.equal(filterEntries([entry], { today: false, statuses: ['completed'] }).length, 0);
+    if (entry.lane === 'open') assert.equal(groupOpenStatuses([entry])[0].name, 'Merged');
+  }
+  assert.equal(taskStatus({ ...task, reopened: true }).label, 'Turn completed');
+  assert.equal(taskStatus({ ...task, resolvePulls: false, codexStatus: 'Codex running' }).label, 'Codex running');
+  assert.equal(taskStatus({ ...task, resolvePulls: false, codexStatus: 'Waiting for input' }).attention, true);
 });

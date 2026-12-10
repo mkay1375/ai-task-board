@@ -30,6 +30,7 @@ export function createBoardTransport({
   let source: EventSource | undefined;
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  let ageTimer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   let currentBoard = client.getQueryData<BoardSnapshot>(boardQueryKey);
   const times = new Intl.DateTimeFormat(undefined, {
@@ -38,16 +39,29 @@ export function createBoardTransport({
   });
 
   function publishSync() {
+    clearTimeout(ageTimer);
+    ageTimer = undefined;
+    const syncedAt = currentBoard?.lastSync
+      ? new Date(currentBoard.lastSync).getTime()
+      : NaN;
+    const remaining = syncedAt + 60000 - Date.now();
+    if (!busy && remaining > 0) {
+      ageTimer = setTimeout(publishSync, Math.min(remaining, 60000));
+    }
     onSync({
       busy,
       text: busy
         ? 'Syncing…'
-        : currentBoard?.lastSync
-          ? `Synced at ${times.format(new Date(currentBoard.lastSync))}`
+        : Number.isFinite(syncedAt)
+          ? remaining > 0
+            ? 'Synced now'
+            : `Synced at ${times.format(syncedAt)}`
           : 'Waiting for first sync',
     });
   }
   function syncError(text: string) {
+    clearTimeout(ageTimer);
+    ageTimer = undefined;
     clearTimeout(syncTimer);
     syncTimer = undefined;
     busy = false;
@@ -137,6 +151,8 @@ export function createBoardTransport({
     if (currentBoard) receive(currentBoard);
   }
   function close() {
+    clearTimeout(ageTimer);
+    ageTimer = undefined;
     closed = true;
     ++sequence;
     clearTimeout(pollTimer);

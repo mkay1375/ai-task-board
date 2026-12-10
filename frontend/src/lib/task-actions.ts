@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { boardEntries } from '../../../public/board-model.js';
 import { post, request } from './api.ts';
@@ -37,11 +37,6 @@ export interface TaskActions {
   ) => Promise<void>;
   openTerminal: (task: Task, kind?: TaskEntry['kind']) => Promise<void>;
   linkPull: (task: Task, url: string | null) => Promise<void>;
-  menuTask: string | null;
-  menuFocus: string | undefined;
-  showMenu: (taskId: string, action?: string) => void;
-  closeMenu: () => void;
-  focusMenu: (action?: string) => void;
 }
 export const laneNames: Record<Lane, string> = {
   open: 'Open',
@@ -95,21 +90,6 @@ export function useTaskActions({
   const [terminalPending, setTerminalPending] = useState(new Set<string>());
   const [error, setError] = useState('');
   const [announcement, setAnnouncement] = useState('');
-  const [menuTask, setMenuTask] = useState<string | null>(null);
-  const [menuFocus, setMenuFocus] = useState<string>();
-  const showMenu = useCallback((taskId: string, action?: string) => {
-    setMenuFocus(action);
-    setMenuTask(taskId);
-  }, []);
-  const closeMenu = useCallback(() => setMenuTask(null), []);
-  useEffect(() => {
-    if (
-      menuTask &&
-      (!board?.tasks.some((task) => task.id === menuTask) ||
-        pending.has(menuTask))
-    )
-      setMenuTask(null);
-  }, [board, menuTask, pending]);
   const mutation = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
       request<unknown>(path, post(body)),
@@ -429,10 +409,5 @@ export function useTaskActions({
     editTask,
     openTerminal,
     linkPull,
-    menuTask,
-    menuFocus,
-    showMenu,
-    closeMenu,
-    focusMenu: setMenuFocus,
   };
 }

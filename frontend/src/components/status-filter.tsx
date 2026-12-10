@@ -5,7 +5,7 @@ import {
 } from '../../../public/board-model.js';
 import { Icon } from './icon.tsx';
 import { Button } from './ui/button.tsx';
-import type { TaskEntry } from '../lib/types.ts';
+import type { Instance, TaskEntry } from '../lib/types.ts';
 
 interface SelectionProps {
   statuses: string[] | null;
@@ -14,6 +14,12 @@ interface SelectionProps {
 interface StatusFilterProps extends SelectionProps {
   entries: TaskEntry[];
   visibleCount: number;
+  instances: Instance[];
+  instance: string;
+  onInstanceChange: (instance: string) => void;
+  today: boolean;
+  onTodayChange: (today: boolean) => void;
+  onReset: () => void;
 }
 const ids = taskStatusFilters.map((status) => status.id);
 const selection = (statuses: string[] | null) =>
@@ -28,6 +34,12 @@ export function StatusFilter({
   visibleCount,
   statuses,
   onChange,
+  instances,
+  instance,
+  onInstanceChange,
+  today,
+  onTodayChange,
+  onReset,
 }: StatusFilterProps) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -36,6 +48,8 @@ export function StatusFilter({
   const [open, setOpen] = useState(false);
   const selected = selection(statuses);
   const active = selected.length !== ids.length;
+  const filterCount =
+    Number(active) + Number(Boolean(instance)) + Number(today);
   const counts = new Map<string, number>(ids.map((id) => [id, 0]));
   for (const entry of entries) {
     const id = entryStatusKey(entry);
@@ -68,7 +82,7 @@ export function StatusFilter({
   useLayoutEffect(() => {
     if (open) {
       position();
-      all.current?.focus();
+      root.current?.querySelector<HTMLInputElement>('#today-only')?.focus();
     }
   }, [open]);
   useLayoutEffect(() => {
@@ -81,6 +95,11 @@ export function StatusFilter({
         close(false);
     };
     const escape = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('select')?.matches(':open')
+      )
+        return;
       if (event.key === 'Escape') {
         event.preventDefault();
         close();
@@ -108,25 +127,29 @@ export function StatusFilter({
       <button
         ref={trigger}
         type="button"
-        className={`status-trigger${active ? ' filtered' : ''}`}
+        className={`status-trigger${filterCount ? ' filtered' : ''}`}
         id="status-trigger"
         aria-expanded={open}
         aria-controls="status-panel"
-        aria-label={
-          active
-            ? `Filter by task status, ${selected.length} selected`
-            : 'Filter by task status, all statuses'
-        }
-        onClick={() => (open ? close() : setOpen(true))}
+        aria-label={filterCount ? `Filters, ${filterCount} active` : 'Filters'}
+        onClick={() => {
+          if (open) close();
+          else {
+            const display =
+              document.querySelector<HTMLDetailsElement>('#display-settings');
+            if (display) display.open = false;
+            setOpen(true);
+          }
+        }}
       >
         <Icon name="filter" />
-        <span>Status</span>
+        <span>Filters</span>
         <span
           className="selection-count"
           id="status-selection-count"
-          hidden={!active}
+          hidden={!filterCount}
         >
-          {selected.length}
+          {filterCount}
         </span>
         <Icon name="chevron" className="trigger-chevron" />
       </button>
@@ -138,57 +161,96 @@ export function StatusFilter({
         hidden={!open}
       >
         <header className="status-panel-head">
-          <div>
-            <h2 id="status-panel-title">Task status</h2>
-            <p>Show tasks matching any selected status.</p>
-          </div>
+          <h2 id="status-panel-title">Filters</h2>
           <Button
             variant="icon"
             id="close-status"
-            aria-label="Close status filter"
+            aria-label="Close filters"
             onClick={() => close()}
           >
             <Icon name="close" />
           </Button>
         </header>
-        <div className="status-options">
-          <label className="status-option all-option">
+        <div className="filter-panel-body">
+          <label className="today">
+            <span>Today only</span>
             <input
-              ref={all}
-              id="all-statuses"
+              id="today-only"
               type="checkbox"
-              checked={!active}
-              onChange={(event) => onChange(event.target.checked ? null : [])}
+              checked={today}
+              onChange={(event) => onTodayChange(event.target.checked)}
             />
-            <span>All statuses</span>
-            <span className="option-count" id="all-status-count">
-              {entries.length}
-            </span>
           </label>
-          <div className="option-divider" />
-          <fieldset id="status-options">
-            <legend className="visually-hidden">Statuses to show</legend>
-            {taskStatusFilters.map((status) => (
-              <label className="status-option" key={status.id}>
-                <input
-                  type="checkbox"
-                  value={status.id}
-                  id={`status-${status.id}`}
-                  checked={selected.includes(status.id)}
-                  onChange={(event) => toggle(status.id, event.target.checked)}
-                />
-                <span className={`status-mark ${status.id}`}>
-                  <Icon name={status.icon} />
-                </span>
-                <span>{status.label}</span>
-                <span className="option-count" id={`status-count-${status.id}`}>
-                  {counts.get(status.id)}
-                </span>
-              </label>
+          <label className="panel-label" htmlFor="instance-filter">
+            Instances
+          </label>
+          <select
+            className="filter-select"
+            id="instance-filter"
+            aria-label="Filter by Codex instance"
+            value={instance}
+            onChange={(event) => onInstanceChange(event.target.value)}
+          >
+            <option value="">All instances</option>
+            {instances.map((value) => (
+              <option key={value.id} value={value.id}>
+                {value.name}
+              </option>
             ))}
-          </fieldset>
+          </select>
+          <h3 className="panel-label">Status</h3>
+          <div className="status-options">
+            <label className="status-option all-option">
+              <input
+                ref={all}
+                id="all-statuses"
+                type="checkbox"
+                checked={!active}
+                onChange={(event) => onChange(event.target.checked ? null : [])}
+              />
+              <span>All statuses</span>
+              <span className="option-count" id="all-status-count">
+                {entries.length}
+              </span>
+            </label>
+            <div className="option-divider" />
+            <fieldset id="status-options">
+              <legend className="visually-hidden">Statuses to show</legend>
+              {taskStatusFilters.map((status) => (
+                <label className="status-option" key={status.id}>
+                  <input
+                    type="checkbox"
+                    value={status.id}
+                    id={`status-${status.id}`}
+                    checked={selected.includes(status.id)}
+                    onChange={(event) =>
+                      toggle(status.id, event.target.checked)
+                    }
+                  />
+                  <span className={`status-mark ${status.id}`}>
+                    <Icon name={status.icon} />
+                  </span>
+                  <span>{status.label}</span>
+                  <span
+                    className="option-count"
+                    id={`status-count-${status.id}`}
+                  >
+                    {counts.get(status.id)}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          </div>
         </div>
         <footer className="status-panel-footer">
+          <button
+            type="button"
+            className="reset-statuses"
+            id="reset-all-filters"
+            onClick={onReset}
+          >
+            Reset
+          </button>
           <span id="status-result-count" role="status">
             {total(visibleCount)} shown
           </span>

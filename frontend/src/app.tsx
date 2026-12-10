@@ -128,7 +128,6 @@ interface FocusSnapshot {
   key: string;
   role?: string;
   action?: string;
-  moreAction?: string;
   element: HTMLElement;
 }
 export class TaskFocusBoundary extends Component<
@@ -147,7 +146,6 @@ export class TaskFocusBoundary extends Component<
           key,
           role: active.dataset.taskFocusRole,
           action: active.dataset.taskFocusAction,
-          moreAction: active.dataset.moreAction,
           element: active,
         }
       : null;
@@ -172,9 +170,7 @@ export class TaskFocusBoundary extends Component<
     )
       return;
     const controls = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[data-task-focus-key], [data-more-action]',
-      ),
+      ...document.querySelectorAll<HTMLElement>('[data-task-focus-key]'),
     ];
     const replacement = controls.find((element) => {
       const key =
@@ -186,7 +182,6 @@ export class TaskFocusBoundary extends Component<
         !element.closest('[inert]') &&
         element.dataset.taskFocusRole === snapshot.role &&
         element.dataset.taskFocusAction === snapshot.action &&
-        element.dataset.moreAction === snapshot.moreAction &&
         element.getClientRects().length
       );
     });
@@ -462,7 +457,6 @@ export function BoardApp() {
   const openDetails = (entry: TaskEntry) => {
     if (editingKeys.current.size) return;
     drag.cancel();
-    actions.closeMenu();
     setSelectedTask(entryKey(entry));
   };
   const selectedEntry = selectedTask
@@ -585,6 +579,11 @@ export function BoardApp() {
         display.current.open = false;
     };
     const escape = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('select')?.matches(':open')
+      )
+        return;
       if (event.key === 'Escape' && display.current?.open) {
         display.current.open = false;
         display.current.querySelector('summary')?.focus();
@@ -731,8 +730,8 @@ export function BoardApp() {
       <p id="task-auto-help" className="sr-only">
         The Clock check icon controls automatic resolution. Accent color means
         On; gray means Off. Click or press Space to toggle it. Tasks follow
-        Settings until overridden; More → Use Settings restores the default.
-        Eligibility rules still apply.
+        Settings until overridden; Use Settings in task details restores the
+        default. Eligibility rules still apply.
       </p>
       <p
         id="card-drag-status"
@@ -1045,88 +1044,9 @@ export function BoardApp() {
                   </div>
                 </div>
                 <div className="compact-toolbar">
-                  <div className="filters">
-                    <label className="search">
-                      <Icon name="search" />
-                      <input
-                        ref={searchInput}
-                        id="search"
-                        type="search"
-                        aria-label="Search tasks"
-                        placeholder="Search tasks…"
-                        value={search}
-                        onChange={(event) =>
-                          changeFilters(() => setSearch(event.target.value))
-                        }
-                      />
-                      <kbd aria-hidden="true">/</kbd>
-                    </label>
-                    <StatusFilter
-                      entries={result.statusEntries}
-                      visibleCount={visible.length}
-                      statuses={statusFilter.statuses}
-                      onChange={(value) =>
-                        changeFilters(() => statusFilter.setStatuses(value))
-                      }
-                    />
-                    <select
-                      className="filter-select"
-                      id="instance-filter"
-                      aria-label="Filter by Codex instance"
-                      value={instance}
-                      onChange={(event) =>
-                        changeFilters(() => setInstance(event.target.value))
-                      }
-                    >
-                      <option value="">All instances</option>
-                      {(board?.instances || []).map((value) => (
-                        <option key={value.id} value={value.id}>
-                          {value.name}
-                        </option>
-                      ))}
-                    </select>
-                    <label className="today">
-                      <input
-                        type="checkbox"
-                        id="today-only"
-                        checked={today}
-                        onChange={(event) =>
-                          changeFilters(() => setToday(event.target.checked))
-                        }
-                      />
-                      Today only
-                    </label>
-                  </div>
-                  <label className="sort">
-                    <Icon name="sort" />
-                    <select
-                      id="task-sort"
-                      aria-label="Sort tasks, newest first"
-                      title="Sort tasks, newest first"
-                      value={sort}
-                      onChange={(event) =>
-                        changeFilters(() => {
-                          const next =
-                            event.target.value === 'created'
-                              ? 'created'
-                              : 'status';
-                          setSort(next);
-                          try {
-                            preferenceStorage.setItem('ai-board-sort', next);
-                          } catch {
-                            /* Sort remains usable without storage. */
-                          }
-                        })
-                      }
-                    >
-                      <option value="status">Latest status change</option>
-                      <option value="created">Creation date</option>
-                    </select>
-                  </label>
                   <details
                     className="display-settings"
                     id="display-settings"
-                    hidden={shown.view !== 'board'}
                     ref={display}
                     onBlur={(event) => {
                       if (
@@ -1144,69 +1064,136 @@ export function BoardApp() {
                     </summary>
                     <div className="display-panel">
                       <strong>Display</strong>
-                      <p>Column layout</p>
-                      <div
-                        className="column-layout"
-                        id="column-layout"
-                        aria-label="Column layout"
+                      <label className="panel-label" htmlFor="task-sort">
+                        Sort by
+                      </label>
+                      <select
+                        id="task-sort"
+                        aria-label="Sort tasks, newest first"
+                        title="Sort tasks, newest first"
+                        value={sort}
+                        onChange={(event) =>
+                          changeFilters(() => {
+                            const next =
+                              event.target.value === 'created'
+                                ? 'created'
+                                : 'status';
+                            setSort(next);
+                            try {
+                              preferenceStorage.setItem('ai-board-sort', next);
+                            } catch {
+                              /* Sort remains usable without storage. */
+                            }
+                          })
+                        }
                       >
-                        <Button
-                          id="focus-open"
-                          aria-pressed={focusOpen}
-                          onClick={() => {
-                            drag.cancel();
-                            columns.focusOpen();
-                            document
-                              .getElementById('lane-open')
-                              ?.scrollIntoView?.({
-                                block: 'nearest',
-                                inline: 'start',
-                              });
-                          }}
+                        <option value="status">Latest status change</option>
+                        <option value="created">Creation date</option>
+                      </select>
+                      <div hidden={shown.view !== 'board'}>
+                        <p>Column layout</p>
+                        <div
+                          className="column-layout"
+                          id="column-layout"
+                          aria-label="Column layout"
                         >
-                          Focus Open
-                        </Button>
-                        <Button
-                          variant="quiet"
-                          id="expand-columns"
-                          onClick={() => {
-                            drag.cancel();
-                            columns.expandAll();
-                          }}
-                        >
-                          Expand all
-                        </Button>
-                        <Button
-                          id="column-width"
-                          aria-label="Limit column width"
-                          aria-pressed={columns.widthMode === 'limited'}
-                          aria-controls="board"
-                          title={
-                            columns.widthMode === 'limited'
-                              ? 'Use full width'
-                              : 'Center columns and limit each to 560 px'
-                          }
-                          onClick={columns.toggleWidth}
-                        >
-                          <svg
-                            className="icon"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
+                          <Button
+                            id="focus-open"
+                            aria-pressed={focusOpen}
+                            onClick={() => {
+                              drag.cancel();
+                              columns.focusOpen();
+                              document
+                                .getElementById('lane-open')
+                                ?.scrollIntoView?.({
+                                  block: 'nearest',
+                                  inline: 'start',
+                                });
+                            }}
                           >
-                            <path d="M3 5v14M21 5v14M4 12h16m-4-4 4 4-4 4M8 8l-4 4 4 4" />
-                          </svg>
-                          <span>
-                            {columns.widthMode === 'limited'
-                              ? 'Limited width'
-                              : 'Full width'}
-                          </span>
-                        </Button>
+                            Focus Open
+                          </Button>
+                          <Button
+                            variant="quiet"
+                            id="expand-columns"
+                            onClick={() => {
+                              drag.cancel();
+                              columns.expandAll();
+                            }}
+                          >
+                            Expand all
+                          </Button>
+                          <Button
+                            id="column-width"
+                            aria-label="Limit column width"
+                            aria-pressed={columns.widthMode === 'limited'}
+                            aria-controls="board"
+                            title={
+                              columns.widthMode === 'limited'
+                                ? 'Use full width'
+                                : 'Center columns and limit each to 560 px'
+                            }
+                            onClick={columns.toggleWidth}
+                          >
+                            <svg
+                              className="icon"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 5v14M21 5v14M4 12h16m-4-4 4 4-4 4M8 8l-4 4 4 4" />
+                            </svg>
+                            <span>
+                              {columns.widthMode === 'limited'
+                                ? 'Limited width'
+                                : 'Full width'}
+                            </span>
+                          </Button>
+                        </div>
+                        <small>
+                          Limited width centers columns and caps each at 560 px.
+                        </small>
                       </div>
-                      <small>
-                        Limited width centers columns and caps each at 560 px.
-                      </small>
                     </div>
                   </details>
+                  <StatusFilter
+                    entries={result.statusEntries}
+                    visibleCount={visible.length}
+                    statuses={statusFilter.statuses}
+                    onChange={(value) =>
+                      changeFilters(() => statusFilter.setStatuses(value))
+                    }
+                    instances={board?.instances || []}
+                    instance={instance}
+                    onInstanceChange={(value) =>
+                      changeFilters(() => setInstance(value))
+                    }
+                    today={today}
+                    onTodayChange={(value) =>
+                      changeFilters(() => setToday(value))
+                    }
+                    onReset={() =>
+                      changeFilters(() => {
+                        setToday(false);
+                        setInstance('');
+                        statusFilter.reset();
+                      })
+                    }
+                  />
+                  <label className="search">
+                    <Icon name="search" />
+                    <input
+                      ref={searchInput}
+                      id="search"
+                      type="search"
+                      aria-label="Search tasks"
+                      placeholder="Search tasks…"
+                      value={search}
+                      onChange={(event) =>
+                        changeFilters(() => setSearch(event.target.value))
+                      }
+                    />
+                    <kbd aria-hidden="true">/</kbd>
+                  </label>
                 </div>
               </div>
               <StatusFilterChips

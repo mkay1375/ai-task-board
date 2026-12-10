@@ -65,11 +65,6 @@ const actions = (): TaskActions => ({
   editTask: vi.fn(async () => {}),
   openTerminal: vi.fn(async () => {}),
   linkPull: vi.fn(async () => {}),
-  menuTask: null,
-  menuFocus: undefined,
-  showMenu: vi.fn(),
-  closeMenu: vi.fn(),
-  focusMenu: vi.fn(),
 });
 let container: HTMLDivElement;
 let root: Root;
@@ -83,23 +78,6 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  const matches = Element.prototype.matches;
-  vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
-    this: Element,
-    selector,
-  ) {
-    return selector === ':popover-open'
-      ? this.getAttribute('data-test-popover') === 'open'
-      : matches.call(this, selector);
-  });
-  Object.assign(HTMLElement.prototype, {
-    showPopover() {
-      (this as HTMLElement).setAttribute('data-test-popover', 'open');
-    },
-    hidePopover() {
-      (this as HTMLElement).removeAttribute('data-test-popover');
-    },
-  });
 });
 afterEach(async () => {
   await act(() => root.unmount());
@@ -249,119 +227,50 @@ it('retains the editor draft through server snapshots and rejects empty titles',
   expect(input.value).toBe('A draft title');
 });
 
-function visibleRects() {
-  return [new DOMRect(0, 0, 24, 24)] as unknown as DOMRectList;
-}
-it('restores focus to an available menu action when a pushed snapshot removes the focused action', async () => {
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(
-    visibleRects,
-  );
+it('keeps details and Codex actions available regardless of the primary card-click preference', async () => {
   const item = entry();
   const controller = actions();
-  controller.menuTask = item.task.id;
-  controller.menuFocus = 'Open details';
-  const render = (next: TaskEntry) => (
-    <TaskCard
-      entry={next}
-      board={snapshot()}
-      cardClick="codex"
-      actions={controller}
-      onOpenDetails={vi.fn()}
-    />
-  );
-  await act(() => root.render(render(item)));
-  const removedAction = container.querySelector(
-    '[data-more-action="Open details"]',
-  );
-  expect(document.activeElement).toBe(removedAction);
-  await act(() =>
-    root.render(render({ ...item, task: { ...item.task, openUrl: null } })),
-  );
-  expect(removedAction?.isConnected).toBe(false);
-  expect(document.activeElement).toBe(
-    container.querySelector('[data-more-action="rename"]'),
-  );
-  expect(
-    container
-      .querySelector('.card-more-menu')
-      ?.getAttribute('data-test-popover'),
-  ).toBe('open');
-  expect(controller.closeMenu).not.toHaveBeenCalled();
-});
-it('does not steal unrelated focus when a background snapshot removes a menu action', async () => {
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(
-    visibleRects,
-  );
-  const item = entry();
-  const controller = actions();
-  controller.menuTask = item.task.id;
-  controller.menuFocus = 'Open details';
-  await act(() =>
-    root.render(
-      <TaskCard
-        entry={item}
-        board={snapshot()}
-        cardClick="codex"
-        actions={controller}
-        onOpenDetails={vi.fn()}
-      />,
-    ),
-  );
-  const unrelated = document.createElement('button');
-  unrelated.textContent = 'Other control';
-  document.body.append(unrelated);
-  unrelated.focus();
-  await act(() =>
-    root.render(
-      <TaskCard
-        entry={{ ...item, task: { ...item.task, openUrl: null } }}
-        board={snapshot()}
-        cardClick="codex"
-        actions={controller}
-        onOpenDetails={vi.fn()}
-      />,
-    ),
-  );
-  expect(document.activeElement).toBe(unrelated);
-  expect(controller.closeMenu).not.toHaveBeenCalled();
-  unrelated.remove();
-});
-it('closes an open task menu when its anchor becomes hidden', async () => {
-  let hidden = false;
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(
-    function (this: HTMLElement) {
-      return hidden && this.classList.contains('card-more-trigger')
-        ? ([] as unknown as DOMRectList)
-        : visibleRects();
-    },
-  );
-  const item = entry();
-  const controller = actions();
-  controller.menuTask = item.task.id;
-  const render = () => (
+  const details = vi.fn();
+  const render = (cardClick: 'codex' | 'details') => (
     <TaskCard
       entry={item}
       board={snapshot()}
-      cardClick="codex"
+      cardClick={cardClick}
       actions={controller}
-      onOpenDetails={vi.fn()}
+      onOpenDetails={details}
     />
   );
-  await act(() => root.render(render()));
-  expect(
-    container
-      .querySelector('.card-more-menu')
-      ?.getAttribute('data-test-popover'),
-  ).toBe('open');
-  hidden = true;
-  await act(() => root.render(render()));
-  expect(controller.closeMenu).toHaveBeenCalledOnce();
-  expect(
-    container
-      .querySelector('.card-more-menu')
-      ?.hasAttribute('data-test-popover'),
-  ).toBe(false);
+  for (const preference of ['codex', 'details'] as const) {
+    await act(() => root.render(render(preference)));
+    expect(
+      container.querySelector('.card-more-trigger, [role="menu"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('.card-title-row [data-rename]'),
+    ).toBeTruthy();
+    expect(container.querySelector('.card-title-row [data-note]')).toBeTruthy();
+    expect(
+      container
+        .querySelector('.card-footer .open-codex-link')
+        ?.getAttribute('href'),
+    ).toContain('open-codex');
+    await act(() =>
+      container
+        .querySelector<HTMLButtonElement>('.card-footer .open-details-button')!
+        .click(),
+    );
+    expect(details).toHaveBeenLastCalledWith(item);
+    await act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '.card-footer [data-task-focus-role="terminal"]',
+        )!
+        .click(),
+    );
+    expect(controller.openTerminal).toHaveBeenLastCalledWith(item.task, 'chat');
+  }
 });
+
 it('clears a backdrop pointer gesture when a native dialog closes before reopening', async () => {
   const close = vi.fn();
   const prototype = HTMLDialogElement.prototype;
@@ -431,7 +340,7 @@ it('clears a backdrop pointer gesture when a native dialog closes before reopeni
 });
 
 it.each([false, true])(
-  'keeps direct hold and PR controls in the footer and out of More (On Hold: %s)',
+  'keeps direct card actions and linked PRs (On Hold: %s)',
   async (later) => {
     const item = entry();
     item.lane = later ? 'later' : 'open';
@@ -471,20 +380,15 @@ it.each([false, true])(
     expect(hold.dataset.taskFocusRole).toBe('later');
     expect(hold.dataset.taskFocusAction).toBe('later');
     expect(
-      [
-        ...card.querySelectorAll<HTMLElement>(
-          '.card-more-menu [role="menuitem"]',
-        ),
-      ].map((action) => action.dataset.moreAction),
-    ).toEqual(['rename', 'note', 'Open details', 'Open Terminal']);
+      card.querySelectorAll('.card-actions > button, .card-actions > a'),
+    ).toHaveLength(5);
+    expect(
+      card.querySelector('.card-more-menu, .card-more-trigger'),
+    ).toBeNull();
     expect(link.textContent).toBe('#42');
     expect(link.href).toBe('https://github.com/example/demo-project/pull/42');
     expect(link.target).toBe('_blank');
-    expect(
-      card.querySelectorAll(
-        '.card-more-menu [data-later], .card-more-menu .pr-number, [data-auto-reset]',
-      ),
-    ).toHaveLength(0);
+    expect(card.querySelectorAll('[data-auto-reset]')).toHaveLength(0);
     await act(() => hold.click());
     expect(controller.moveTask).toHaveBeenLastCalledWith(
       item.task,

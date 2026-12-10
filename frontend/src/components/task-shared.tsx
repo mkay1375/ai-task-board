@@ -505,13 +505,11 @@ export function TerminalButton({
   actions,
   detail = false,
   disabled = false,
-  menu = false,
 }: {
   entry: TaskEntry;
   actions: TaskActions;
   detail?: boolean;
   disabled?: boolean;
-  menu?: boolean;
 }) {
   const { task } = entry;
   const busy = actions.terminalPending.has(task.id);
@@ -519,11 +517,9 @@ export function TerminalButton({
     <button
       type="button"
       id={detail ? 'detail-open-terminal' : undefined}
-      className={
-        detail ? 'btn quiet' : 'icon-btn' + (menu ? ' card-more-action' : '')
-      }
-      role={menu ? 'menuitem' : undefined}
-      data-more-action={menu ? 'Open Terminal' : undefined}
+      className={detail ? 'btn quiet' : 'icon-btn'}
+      data-task-focus-key={entryKey(entry)}
+      data-task-focus-role="terminal"
       title={
         task.cwd || task.projectFolder
           ? 'Open Terminal in ' + (task.cwd || task.projectFolder)
@@ -537,7 +533,7 @@ export function TerminalButton({
       }}
     >
       <Icon name="terminal" />
-      {(detail || menu) && <span>Open Terminal</span>}
+      {detail && <span>Open Terminal</span>}
     </button>
   );
 }
@@ -859,11 +855,7 @@ export function useNativeDialog(
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
-      returnFocus.current = active?.closest('.card-more-menu')
-        ? active
-            .closest('.task-card')
-            ?.querySelector<HTMLElement>('.card-more-trigger') || active
-        : active;
+      returnFocus.current = active;
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
