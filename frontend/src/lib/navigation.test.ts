@@ -1,5 +1,7 @@
+import { act, createElement, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createSidebarResize } from './navigation.ts';
+import { createSidebarResize, useNavigation } from './navigation.ts';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -86,4 +88,54 @@ it('cancels a pointer resize and restores the previous width on unmount', () => 
   expect(
     document.documentElement.style.getPropertyValue('--sidebar-width'),
   ).toBe('');
+});
+
+it('focuses All tasks before an earlier brand link when mobile navigation opens', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width'),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  function Harness() {
+    const root = useRef<HTMLDivElement>(null);
+    const rail = useRef<HTMLElement>(null);
+    const content = useRef<HTMLDivElement>(null);
+    const resize = useRef<HTMLDivElement>(null);
+    const navigation = useNavigation(root, rail, content, resize);
+    return createElement(
+      'div',
+      { ref: root },
+      createElement(
+        'button',
+        { id: 'mobile-menu', onClick: navigation.toggle },
+        'Open navigation',
+      ),
+      createElement(
+        'aside',
+        { ref: rail },
+        createElement('a', { id: 'brand', href: '/' }, 'AI Task Board'),
+        createElement('button', { id: 'all-projects' }, 'All tasks'),
+      ),
+      createElement('div', { ref: content }),
+      createElement('div', { ref: resize }),
+    );
+  }
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(() => root.render(createElement(Harness)));
+    await act(() =>
+      container.querySelector<HTMLButtonElement>('#mobile-menu')!.click(),
+    );
+    expect(document.activeElement).toBe(
+      container.querySelector('#all-projects'),
+    );
+  } finally {
+    await act(() => root.unmount());
+    vi.unstubAllGlobals();
+    delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT;
+  }
 });

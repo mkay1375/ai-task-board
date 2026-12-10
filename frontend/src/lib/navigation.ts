@@ -204,7 +204,10 @@ export function useNavigation(
       rail.setAttribute('role', 'dialog');
       rail.setAttribute('aria-modal', 'true');
       if (!previous.current.mobile || !previous.current.open)
-        rail.querySelector<HTMLElement>('#all-projects, button, a')?.focus();
+        (
+          rail.querySelector<HTMLElement>('#all-projects') ||
+          rail.querySelector<HTMLElement>('button, a')
+        )?.focus();
     } else {
       rail.removeAttribute('role');
       rail.removeAttribute('aria-modal');
