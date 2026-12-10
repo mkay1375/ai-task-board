@@ -5,6 +5,26 @@ import { SettingsDialog } from './settings-dialog.tsx';
 import { usePreferences } from '../lib/preferences.ts';
 import type { BoardSnapshot } from '../lib/types.ts';
 
+const persistence = vi.hoisted(() => ({
+  values: new Map<string, string>(),
+  writes: [] as string[],
+  error: null as Error | null,
+  barrier: null as Promise<void> | null,
+}));
+vi.mock('../../../public/preferences.js', () => ({
+  preferenceStorage: {
+    getItem: (key: string) => persistence.values.get(key) ?? null,
+    setItem(key: string, value: string) {
+      persistence.values.set(key, value);
+      persistence.writes.push(key);
+    },
+    async whenSaved() {
+      await persistence.barrier;
+      if (persistence.error) throw persistence.error;
+    },
+  },
+}));
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -86,6 +106,10 @@ async function submit() {
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   localStorage.clear();
+  persistence.values.clear();
+  persistence.writes = [];
+  persistence.error = null;
+  persistence.barrier = null;
   document.documentElement.dataset.theme = 'system';
   saved.mockReset();
   vi.stubGlobal('matchMedia', () =>
@@ -177,7 +201,10 @@ it('retains failed settings edits, then saves them in the existing endpoint orde
     '/api/settings',
   ]);
   expect(requests[3].body).toMatchObject({ autoResolve: { enabled: true } });
-  expect(localStorage.getItem('ai-board-card-click')).toBe('details');
+  expect(persistence.values.get('ai-board-card-click')).toBe('details');
+  expect(persistence.values.get('ai-board-theme')).toBe('dark');
+  expect(localStorage.getItem('ai-board-card-click')).toBeNull();
+  expect(localStorage.getItem('ai-board-theme')).toBeNull();
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(saved).toHaveBeenCalledOnce();
   expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
@@ -349,4 +376,45 @@ it('settles section motion when the settings dialog closes and preserves expande
   await click('reopen');
   expect(el<HTMLDetailsElement>('auto-resolve-section').open).toBe(true);
   expect(playbacks).toHaveLength(1);
+});
+
+it('retains the preference draft after a durable save failure and requeues the selections on retry', async () => {
+  persistence.error = new Error('Board preference request failed.');
+  await act(() => root.render(<Harness snapshot={board()} />));
+  await click('card-click-details');
+  await select('theme', 'dark');
+  await submit();
+  expect(el('settings-error').textContent).toBe(
+    'Could not save board preferences. Check the board connection and try Save again.',
+  );
+  expect(el<HTMLDialogElement>('settings-dialog').open).toBe(true);
+  expect(el<HTMLInputElement>('card-click-details').checked).toBe(true);
+  expect(el<HTMLSelectElement>('theme').value).toBe('dark');
+  expect(document.documentElement.dataset.theme).toBe('system');
+  expect(saved).not.toHaveBeenCalled();
+  persistence.error = null;
+  await submit();
+  expect(persistence.writes).toEqual([
+    'ai-board-card-click',
+    'ai-board-theme',
+    'ai-board-card-click',
+    'ai-board-theme',
+  ]);
+  expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(localStorage.getItem('ai-board-theme')).toBeNull();
+});
+
+it('keeps settings locked until the board acknowledges durable preference writes', async () => {
+  const pending = deferred<void>();
+  persistence.barrier = pending.promise;
+  await act(() => root.render(<Harness snapshot={board()} />));
+  await click('card-click-details');
+  await submit();
+  expect(el<HTMLDialogElement>('settings-dialog').open).toBe(true);
+  expect(el<HTMLButtonElement>('cancel-settings').disabled).toBe(true);
+  expect(saved).not.toHaveBeenCalled();
+  await act(() => pending.resolve());
+  expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
+  expect(saved).toHaveBeenCalledOnce();
 });

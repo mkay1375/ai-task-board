@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { preferenceKeys } from '../../public/preferences.js';
 
 export function createSnapshot() {
   const now = Date.now();
@@ -79,6 +80,8 @@ export async function startFixtureServer(port = 4199) {
   let failures = {};
   let delays = {};
   let generation = 0;
+  let preferences = Object.create(null);
+  let preferencesImported = false;
   const clients = new Set();
   const publish = () => {
     board.serverNow = Date.now();
@@ -114,10 +117,13 @@ export async function startFixtureServer(port = 4199) {
         calls = [];
         failures = {};
         delays = {};
+        preferences = Object.create(null);
+        preferencesImported = false;
         publish();
         return json(board);
       }
-      if (url.pathname === '/__fixture/state') return json({ board, calls });
+      if (url.pathname === '/__fixture/state')
+        return json({ board, calls, preferences, preferencesImported });
       if (url.pathname === '/__fixture/update') {
         if (data.task)
           Object.assign(
@@ -125,6 +131,7 @@ export async function startFixtureServer(port = 4199) {
             data.task,
           );
         if (data.board) Object.assign(board, data.board);
+        if (data.preferences) Object.assign(preferences, data.preferences);
         publish();
         return json(board);
       }
@@ -147,11 +154,39 @@ export async function startFixtureServer(port = 4199) {
         return json({ error: 'Scenario reset' }, 410);
       if (failures[url.pathname]) {
         const failure = failures[url.pathname];
-        delete failures[url.pathname];
+        if ((failure.times ?? 1) <= 1) delete failures[url.pathname];
+        else failure.times -= 1;
         return json(
           { error: failure.error || 'The action could not be completed.' },
           failure.status || 503,
         );
+      }
+      if (url.pathname === '/api/preferences') {
+        if (req.method === 'GET') return json(preferences);
+        if (req.method !== 'POST')
+          return json({ error: 'Method not allowed' }, 405);
+        const importing = Object.hasOwn(data, 'legacy');
+        const values = importing ? data.legacy : data.changes;
+        if (
+          !values ||
+          typeof values !== 'object' ||
+          Array.isArray(values) ||
+          Object.entries(values).some(
+            ([key, value]) =>
+              !preferenceKeys.includes(key) ||
+              (typeof value !== 'string' && (value !== null || importing)),
+          )
+        )
+          return json({ error: 'Invalid preference values' }, 400);
+        if (!importing || !preferencesImported) {
+          for (const [key, value] of Object.entries(values)) {
+            if (value === null) delete preferences[key];
+            else if (!importing || !Object.hasOwn(preferences, key))
+              preferences[key] = value;
+          }
+          if (importing) preferencesImported = true;
+        }
+        return json(preferences);
       }
       if (url.pathname === '/api/board') return json(board);
       if (url.pathname === '/api/projects')

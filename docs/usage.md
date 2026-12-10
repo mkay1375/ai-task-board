@@ -4,9 +4,9 @@ A local web board for Codex chats and GitHub pull requests. A chat appears in **
 
 ## Creating and opening tasks
 
-Click a task card or task name in List to open its linked chat in Codex. This is the default. In **Board settings**, choose **Open details** under **When I click a task card** to open task details instead. The small task icon offers the other action: **Open details** when card clicks open Codex, or **Open in Codex** when card clicks open details. Tasks without a linked chat always open details. The choice is saved in this browser and survives reloads; **Cancel** leaves the saved choice unchanged. Review requests, notes, renaming, Terminal, and PR controls keep their own actions.
+Click a task card or task name in List to open its linked chat in Codex. This is the default. In **Board settings**, choose **Open details** under **When I click a task card** to open task details instead. The small task icon offers the other action: **Open details** when card clicks open Codex, or **Open in Codex** when card clicks open details. Tasks without a linked chat always open details. The choice is saved on this board and survives reloads; **Cancel** leaves the saved choice unchanged. Review requests, notes, renaming, Terminal, and PR controls keep their own actions.
 
-After installing this update, restart the board and reload the page. No Mac connector restart or reinstall is needed.
+For this SQLite persistence upgrade, stop the board and connector, update, restart the board, rerun both Mac installers, and reload browser tabs. See [Setup](setup.md#sqlite-persistence-upgrade).
 
 ![Board settings with Open in Codex selected and expandable configuration sections](images/board-settings-light.jpg)
 
@@ -42,11 +42,11 @@ Click a column header to collapse it into a narrow vertical rail. Its name, task
 
 Each lane groups chats by project and sorts projects alphabetically. The project name appears once and opens the main Git checkout, even for chats in linked worktrees. The selected project's folder line also shows only that main folder; each chat's Terminal action still opens its own working folder. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating so the connector supplies main-folder metadata.
 
-Within each project, cards are ordered by latest status change, newest first, within each status group. Use the sort selector to switch to creation date (newest first); your browser remembers the choice across reloads. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
+Within each project, cards are ordered by latest status change, newest first, within each status group. Use the sort selector to switch to creation date (newest first); the board remembers the choice across reloads and browsers. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
 ## Filters, views, and history
 
-The board title, Board/List switch, filters, sorting, and **Display** share one row when there is enough space, with no divider below the controls. They wrap on narrower screens or when longer project names and attention indicators need room. Open **Display** for **Focus Open**, **Expand all**, and the column width setting. Reload the page after updating; no connector restart or installer rerun is needed.
+The board title, Board/List switch, filters, sorting, and **Display** share one row when there is enough space, with no divider below the controls. They wrap on narrower screens or when longer project names and attention indicators need room. Open **Display** for **Focus Open**, **Expand all**, and the column width setting. See [Setup](setup.md#sqlite-persistence-upgrade) for upgrade requirements.
 
 ![Single-row board header in light appearance](images/single-row-header-light.png)
 
@@ -54,7 +54,7 @@ The board title, Board/List switch, filters, sorting, and **Display** share one 
 
 Use **Status** to select any combination of **Needs attention**, **Turn completed**, **Running**, **PR open**, **Resolved**, and **Other activity**. Changes apply immediately in both Board and List. A task matches any selected status and must also match your project, instance, search, date, and attention filters. Counts in the picker reflect those other filters. **Resolved** includes every task in that lane; other choices follow the displayed activity, including tasks in On Hold. A completed turn with a **PR open** activity badge is included under **PR open**.
 
-Remove individual selections with the chips below the toolbar, or choose **Reset** / **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Clear all filters** also turns off Today only to include loaded history. This browser remembers your status selection across reloads. Use Tab and Space to select statuses, and Escape or Done to close the picker.
+Remove individual selections with the chips below the toolbar, or choose **Reset** / **All statuses** to show every status. Deselecting every status shows an empty state with a recovery action. **Clear all filters** also turns off Today only to include loaded history. The board remembers your status selection across reloads. Use Tab and Space to select statuses, and Escape or Done to close the picker.
 
 ![Task status filter in dark mode](images/status-filter-dark.png)
 
@@ -80,16 +80,15 @@ time; manually resolved tasks, automatic resolution, and merged PRs use their
 corresponding resolution time. Waiting, failed, PR-open, and other activity use
 the last known status change. The last activity timestamp is a fallback when a
 more specific timestamp is unavailable; creation dates are not used. These ages
-also update every second in Board, List, and task details. Restart the board and
-reload the page after updating; no connector update is needed.
+also update every second in Board, List, and task details. Follow the [SQLite upgrade steps](setup.md#sqlite-persistence-upgrade) after updating.
 
 **Today only** is on by default. It shows chats last updated today in your browser’s time zone, including chats in Resolved. Use **Load more** to fetch seven additional days of history and show older chats.
 
 The first sync loads chats active today, using Tehran time by default. Set `TZ` to change the server time zone. **Load more** expands the synced range by seven days, up to 365 days. Saved chat metadata and manual completion states remain available when older chats are loaded again. The Mac connector reads lifecycle events from the current chat history file to detect resumed turns when the history database still contains an earlier interrupted turn. Pending Codex questions show **Waiting for input**, including asynchronous questions while Codex continues working. Answering the question clears that status. Restart the board and the Mac connector after updating question detection.
 
-The sidebar starts collapsed on desktop; use the menu button to expand it. Drag the expanded sidebar’s right edge to resize it; the width is remembered in this browser. You can also focus the edge and use the arrow keys, Home, or End. Double-click the edge to restore the default width. Its state is saved in this browser. Open **Board settings → Appearance** to choose System, Light, or Dark; the default follows your system, and the saved choice applies to this browser. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open task details for the prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
+The sidebar starts collapsed on desktop; use the menu button to expand it. Drag the expanded sidebar’s right edge to resize it; the width is remembered on this board. You can also focus the edge and use the arrow keys, Home, or End. Double-click the edge to restore the default width. Its state is saved on this board. Open **Board settings → Appearance** to choose System, Light, or Dark; the default follows your system, and the saved choice applies when a browser loads this board. Project labels use readable names such as **AI Task Board**, while project folders and repository identifiers keep their original values. Search and filter tasks by project, instance, date, and attention, or switch between Board and List. Open task details for the prompt or latest saved request, chat transcript, PR link, and task actions. The full transcript remains available in a separate tab.
 
-Select fields and their open menus follow the active theme in browsers that support customizable selects. Selected options have a checkmark; keyboard focus stays visible. Other browsers keep their native picker. Reload the page after updating; no connector restart or installer rerun is needed.
+Select fields and their open menus follow the active theme in browsers that support customizable selects. Selected options have a checkmark; keyboard focus stays visible. Other browsers keep their native picker. See [Setup](setup.md#sqlite-persistence-upgrade) for upgrade requirements.
 
 ![Light theme instance picker with synthetic demo data](images/select-picker-light.jpg)
 
@@ -104,7 +103,7 @@ Open a task’s details and choose **Rename task** to change its title. Saved an
 Each open task has a **Clock check** icon in its header. Accent color means
 auto-resolve is On; gray means Off. Click it or focus it and press Space or Enter
 to set a task-specific override. Hover for its current state and whether it
-follows Settings. **More → Use Settings** restores the current board default.
+follows Settings. **Use Settings** in task details restores the current board default.
 Overrides persist across syncs, browser reloads, and server restarts. Turning a
 task Off immediately cancels its pending countdown. Turning it On uses the
 normal eligibility rules; it does not undo a cancelled countdown for the same
@@ -112,13 +111,11 @@ answer. The countdown, short-task and message limits, and PR rule still come
 from Board settings. Changing the default updates tasks that follow Settings;
 explicit overrides keep their own On or Off choice.
 
-Cards omit creation dates and keep the footer for activity and Resolve. Open
-**More** beside the title for Rename task, Add/Edit note, Open Terminal, PR links,
-and Move to On Hold/Open. The Clock check icon is also available in List and task details.
+Cards omit creation dates and keep the footer for activity, the linked PR, Move to On Hold/Open, and Resolve. Open
+**More** beside the title for Rename task, Add/Edit note, and Open Terminal. The Clock check icon is also available in List and task details.
 The More menu stays open through background updates and keeps the selected
 action focused. Choosing an action, clicking outside, or pressing Escape closes it.
-Restart the board and reload the page after updating; no connector restart or
-installer rerun is needed.
+See [Setup](setup.md#sqlite-persistence-upgrade) for this update’s restart and installer requirements.
 
 ![Clock check task controls with synthetic data](images/task-auto-resolve-light.jpg)
 
@@ -126,7 +123,7 @@ installer rerun is needed.
 
 ![PR auto-resolve option disabled in Board settings](images/pr-auto-resolve-light.png)
 
-[View the PR auto-resolve option in dark appearance](images/pr-auto-resolve-dark.png). Restart the board and reload the page after updating; this setting needs no connector restart or reinstall.
+[View the PR auto-resolve option in dark appearance](images/pr-auto-resolve-dark.png). See [Setup](setup.md#sqlite-persistence-upgrade) for upgrade requirements.
 
 Short-task timing uses the latest turn’s recorded start and final answer, including resumed chats. The countdown appears on cards, in List, and in task details. Its deadline and cancellation are saved on the server, so refreshing or closing the board does not reset them. Cancel applies to that answer; a later short answer can qualify again. New activity stops a pending countdown and reopens an automatically resolved task. Manual resolution and reopening stop the countdown too. **Undo** brings an automatically resolved task back to Open.
 
@@ -143,8 +140,7 @@ details. The placeholder uses the same height as one line of title text. A title
 or preview arriving from Codex replaces it through the existing card title
 animation; a board-specific rename also replaces it immediately. The shimmer
 settles to a static placeholder after four sweeps and stays static when reduced
-motion is enabled. Restart the board and reload the page after updating; no
-connector restart or installer rerun is needed.
+motion is enabled. Follow the [SQLite upgrade steps](setup.md#sqlite-persistence-upgrade) after updating.
 
 Screenshots with synthetic tasks: [light appearance](images/title-shimmer-light.jpg)
 and [dark appearance](images/title-shimmer-dark.jpg).

@@ -1,3 +1,4 @@
+import { preferenceStorage } from '../../../public/preferences.js';
 import {
   useCallback,
   useEffect,
@@ -31,7 +32,7 @@ const validLane = (lane: string): lane is BoardLane =>
   boardLanes.includes(lane as BoardLane);
 
 export function createColumnLayoutController({
-  storage = () => localStorage,
+  storage = () => preferenceStorage,
   persist,
   notify = () => {},
 }: LayoutOptions = {}) {
@@ -193,7 +194,7 @@ export function useColumnLayout(
 
 function savedSet(key: string): Set<string> {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) || 'null');
+    const value: unknown = JSON.parse(preferenceStorage.getItem(key) || 'null');
     if (Array.isArray(value))
       return new Set(
         value.filter((item): item is string => typeof item === 'string'),
@@ -211,7 +212,7 @@ export function useProjectCollapse() {
       const key = JSON.stringify([lane, project]);
       if (!next.delete(key)) next.add(key);
       try {
-        localStorage.setItem(projectKey, JSON.stringify([...next]));
+        preferenceStorage.setItem(projectKey, JSON.stringify([...next]));
       } catch {
         /* Keep toggles usable without storage. */
       }
@@ -237,7 +238,7 @@ export function useStatusFilterState() {
   const [statuses, update] = useState<string[] | null>(() => {
     try {
       const saved: unknown = JSON.parse(
-        localStorage.getItem(statusKey) || 'null',
+        preferenceStorage.getItem(statusKey) || 'null',
       );
       if (
         Array.isArray(saved) &&
@@ -253,7 +254,7 @@ export function useStatusFilterState() {
     const next = normalizeStatuses(value);
     update(next);
     try {
-      localStorage.setItem(statusKey, JSON.stringify(next ?? statusIds));
+      preferenceStorage.setItem(statusKey, JSON.stringify(next ?? statusIds));
     } catch {
       /* Keep filters usable without storage. */
     }

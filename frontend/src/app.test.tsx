@@ -1,3 +1,6 @@
+import { reportPreferenceStatus } from './lib/preference-errors.ts';
+import { preferenceStorage } from '../../public/preferences.js';
+import { resetTestPreferences } from './test/preference-storage.ts';
 import { act, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -145,8 +148,9 @@ const el = <T extends HTMLElement>(selector: string) =>
   container.querySelector<T>(selector)!;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  localStorage.clear();
+  resetTestPreferences();
   data.board = undefined;
+  reportPreferenceStatus(null, '');
   data.load.mockClear();
   data.refresh.mockClear();
   data.applyBoard.mockClear();
@@ -258,7 +262,7 @@ it('distinguishes filter counts and clears every filter from the empty state', a
   expect(result.visible).toHaveLength(1);
   expect(result.statusEntries).toHaveLength(1);
   expect(result.base).toHaveLength(1);
-  localStorage.setItem('ai-board-status-filter', '[]');
+  preferenceStorage.setItem('ai-board-status-filter', '[]');
   data.board = board;
   await render();
   expect(el('#status-no-results').hidden).toBe(false);
@@ -381,4 +385,23 @@ it('restores lane focus when a shared layout hides a control while its inert mot
   } finally {
     ghost.remove();
   }
+});
+
+vi.mock('../../public/preferences.js', async () => ({
+  preferenceStorage: (await import('./test/preference-storage.ts'))
+    .testPreferenceStorage,
+}));
+
+it('retains a bootstrap preference error after mount and clears it on a successful retry', async () => {
+  reportPreferenceStatus(
+    new Error('Offline'),
+    'Could not persist board preferences: Offline. Reload the page or change a preference to retry.',
+  );
+  await render();
+  expect(el('#action-error').hidden).toBe(false);
+  expect(el('#action-error').textContent).toContain(
+    'Could not persist board preferences: Offline.',
+  );
+  await act(() => reportPreferenceStatus(null, ''));
+  expect(el('#action-error').hidden).toBe(true);
 });

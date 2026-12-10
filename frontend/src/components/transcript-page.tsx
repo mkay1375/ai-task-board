@@ -1,3 +1,5 @@
+import { preferenceStorage } from '../../../public/preferences.js';
+import { usePreferenceError } from '../lib/preference-errors.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { projectName } from '../../../public/board-model.js';
@@ -9,6 +11,7 @@ export function TranscriptPage() {
   const id = decodeURIComponent(location.pathname.split('/').at(-1) || '');
   const list = useRef<HTMLOListElement>(null);
   const [notice, setNotice] = useState('');
+  const preferenceError = usePreferenceError();
   const query = useInfiniteQuery({
     queryKey: ['transcript', id],
     initialPageParam: null as string | null,
@@ -38,7 +41,7 @@ export function TranscriptPage() {
     document.body.classList.remove('board-page');
     let theme = 'system';
     try {
-      const saved = localStorage.getItem('ai-board-theme');
+      const saved = preferenceStorage.getItem('ai-board-theme');
       if (saved === 'light' || saved === 'dark') theme = saved;
     } catch {
       /* Browser storage is optional. */
@@ -53,6 +56,7 @@ export function TranscriptPage() {
   }, [chat?.title]);
   const state =
     notice ||
+    preferenceError ||
     query.error?.message ||
     (query.isPending
       ? 'Loading messages…'

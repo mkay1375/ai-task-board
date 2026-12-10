@@ -209,8 +209,9 @@ test('persists column layout and width on the server', async ({ page }) => {
   await expect(page.locator('#board')).toHaveClass(/limited-width/);
 });
 
-test('saves browser preferences only after saving settings', async ({
+test('saves board preferences only after saving settings', async ({
   page,
+  request,
 }) => {
   await openBoard(page);
   await page.locator('#settings').click();
@@ -228,6 +229,19 @@ test('saves browser preferences only after saving settings', async ({
     .click();
   await expect(page.locator('#settings-dialog')).not.toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const state = await (
+    await request.get(`${fixtureUrl}/__fixture/state`)
+  ).json();
+  expect(state.preferences).toMatchObject({
+    'ai-board-theme': 'dark',
+    'ai-board-card-click': 'details',
+  });
+  expect(
+    await page.evaluate(() => ({
+      theme: localStorage.getItem('ai-board-theme'),
+      cardClick: localStorage.getItem('ai-board-card-click'),
+    })),
+  ).toEqual({ theme: null, cardClick: null });
   await taskCard(page, 'demo-running').locator('.task-title-open').click();
   await expect(page.locator('#detail-dialog')).toBeVisible();
   await page.reload();
@@ -343,7 +357,11 @@ test('retains per-task auto-resolve overrides, reset, and countdown cancellation
     'aria-pressed',
     'true',
   );
-  await more(page, 'demo-running', 'Use Settings');
+  await more(page, 'demo-running', 'Open details');
+  await page.locator('#detail-body [data-auto-reset]').click();
+  await page
+    .getByRole('button', { name: 'Close task details', exact: true })
+    .click();
   await expect(card.locator('[data-auto-task]')).toHaveAttribute(
     'aria-pressed',
     'false',
@@ -574,7 +592,7 @@ test('preserves task-menu keyboard navigation and Escape focus', async ({
   await trigger.focus();
   await trigger.press('ArrowUp');
   await expect(
-    card.getByRole('menuitem', { name: /^Move to On Hold:/ }),
+    card.getByRole('menuitem', { name: /^Open Terminal:/ }),
   ).toBeFocused();
   await page.keyboard.press('Home');
   await expect(
@@ -586,9 +604,205 @@ test('preserves task-menu keyboard navigation and Escape focus', async ({
   ).toBeFocused();
   await page.keyboard.press('End');
   await expect(
-    card.getByRole('menuitem', { name: /^Move to On Hold:/ }),
+    card.getByRole('menuitem', { name: /^Open Terminal:/ }),
   ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('imports legacy browser preferences once without writing them and preserves canonical board preferences on reload', async ({
+  page,
+  request,
+}) => {
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: { preferences: { 'ai-board-theme': 'light' } },
+  });
+  const legacy = {
+    'ai-board-theme': 'dark',
+    'ai-board-card-click': 'details',
+    'unrelated-setting': 'keep-me',
+  };
+  await page.addInitScript((values) => {
+    for (const [key, value] of Object.entries(values))
+      localStorage.setItem(key, value);
+  }, legacy);
+  await openBoard(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  let state = await (await request.get(`${fixtureUrl}/__fixture/state`)).json();
+  expect(state.preferences).toMatchObject({
+    'ai-board-theme': 'light',
+    'ai-board-card-click': 'details',
+  });
+  expect(state.preferences).not.toHaveProperty('unrelated-setting');
+  await page.locator('#settings').click();
+  await expect(page.locator('.settings-scope')).toHaveText(
+    'Card click and appearance preferences are saved on this board.',
+  );
+  await page.locator('#card-click-codex').check();
+  await page.locator('#appearance-section summary').click();
+  await page.locator('#theme').selectOption('system');
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(page.locator('#settings-dialog')).not.toBeVisible();
+  state = await (await request.get(`${fixtureUrl}/__fixture/state`)).json();
+  expect(state.preferences).toMatchObject({
+    'ai-board-theme': 'system',
+    'ai-board-card-click': 'codex',
+  });
+  expect(
+    await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))),
+  ).toEqual(legacy);
+  await page.reload();
+  await expect(page.locator('#all-count')).toHaveText('5');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+  await expect(
+    taskCard(page, 'demo-running').locator('a.task-title-open'),
+  ).toHaveAttribute('href', /open-codex/);
+  expect(
+    await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))),
+  ).toEqual(legacy);
+});
+
+test('keeps failed durable preference selections editable and retries them before closing settings', async ({
+  page,
+  request,
+}) => {
+  await openBoard(page);
+  await expect
+    .poll(
+      async () =>
+        (await (await request.get(`${fixtureUrl}/__fixture/state`)).json())
+          .preferences['ai-board-collapsed-columns'],
+    )
+    .toBe('["later","resolved"]');
+  await request.post(`${fixtureUrl}/__fixture/fail`, {
+    data: {
+      path: '/api/preferences',
+      error: 'Preference storage unavailable.',
+      times: 2,
+    },
+  });
+  await page.locator('#settings').click();
+  await page.locator('#card-click-details').check();
+  await page.locator('#appearance-section summary').click();
+  await page.locator('#theme').selectOption('dark');
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(page.locator('#settings-error')).toHaveText(
+    'Could not save board preferences. Check the board connection and try Save again.',
+  );
+  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await expect(page.locator('#card-click-details')).toBeChecked();
+  await expect(page.locator('#theme')).toHaveValue('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(page.locator('#settings-dialog')).not.toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const state = await (
+    await request.get(`${fixtureUrl}/__fixture/state`)
+  ).json();
+  expect(state.preferences).toMatchObject({
+    'ai-board-theme': 'dark',
+    'ai-board-card-click': 'details',
+  });
+  expect(
+    await page.evaluate(() => localStorage.getItem('ai-board-theme')),
+  ).toBeNull();
+  await page.reload();
+  await expect(page.locator('#all-count')).toHaveText('5');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(
+    taskCard(page, 'demo-running').locator('button.task-title-open'),
+  ).toBeVisible();
+});
+
+test('keeps task moves and linked pull requests directly in the card footer', async ({
+  page,
+}) => {
+  await openBoard(page);
+  const linked = taskCard(page, 'demo-complete');
+  await expect(linked.locator('.card-footer > .pr-number')).toHaveAttribute(
+    'href',
+    'https://github.com/example/demo-project/pull/42',
+  );
+  await linked.getByRole('button', { name: /^More actions:/ }).click();
+  await expect(linked.getByRole('menuitem', { name: /^Open PR/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    linked.getByRole('menuitem', { name: /^Move to On Hold:/ }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const card = taskCard(page, 'demo-running');
+  await card.locator('.card-footer [data-later]').click();
+  await expect(page.locator('#lane-later .task-card')).toHaveCount(2);
+  await page.locator('#lane-later .column-toggle').click();
+  await card.locator('.card-footer [data-later]').click();
+  await expect(page.locator('#lane-open .task-card')).toHaveCount(3);
+});
+
+test('preserves running indicator nodes and pulse animation through title and note updates', async ({
+  page,
+  request,
+}) => {
+  await openBoard(page);
+  type IndicatorFixture = {
+    dot: Element;
+    runtime: Element;
+    fill: Element;
+    animation: Animation | undefined;
+  };
+  const hasPulse = await page.evaluate(() => {
+    const card = document.querySelector(
+      '.task-card[data-highlight-key="chat:demo-running"]',
+    )!;
+    const dot = card.querySelector('.status-dot')!;
+    const refs: IndicatorFixture = {
+      dot,
+      runtime: card.querySelector('.task-runtime')!,
+      fill: card.querySelector('.task-runtime-fill')!,
+      animation: dot.getAnimations()[0],
+    };
+    (
+      window as typeof window & { runningIndicatorFixture?: IndicatorFixture }
+    ).runningIndicatorFixture = refs;
+    return Boolean(refs.animation);
+  });
+  expect(hasPulse).toBe(true);
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: {
+      task: {
+        id: 'demo-running',
+        title: 'Updated synthetic running task',
+        note: 'Updated synthetic task note.',
+      },
+    },
+  });
+  await expect(taskCard(page, 'demo-running').locator('h3')).toHaveText(
+    'Updated synthetic running task',
+  );
+  await expect(
+    taskCard(page, 'demo-running').locator('.task-note'),
+  ).toContainText('Updated synthetic task note.');
+  const unchanged = await page.evaluate(() => {
+    const refs = (
+      window as typeof window & { runningIndicatorFixture?: IndicatorFixture }
+    ).runningIndicatorFixture!;
+    const card = document.querySelector(
+      '.task-card[data-highlight-key="chat:demo-running"]',
+    )!;
+    return (
+      refs.dot === card.querySelector('.status-dot') &&
+      refs.runtime === card.querySelector('.task-runtime') &&
+      refs.fill === card.querySelector('.task-runtime-fill') &&
+      refs.dot.isConnected &&
+      refs.animation === refs.dot.getAnimations()[0]
+    );
+  });
+  expect(unchanged).toBe(true);
 });

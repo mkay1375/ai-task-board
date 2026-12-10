@@ -1,3 +1,4 @@
+import { preferenceStorage } from '../../../public/preferences.js';
 import {
   useCallback,
   useLayoutEffect,
@@ -15,7 +16,8 @@ export function createSidebarResize(
   rail: HTMLElement,
   handle: HTMLElement,
   viewport: Window = window,
-  getStorage = () => localStorage,
+  getStorage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = () =>
+    preferenceStorage,
 ) {
   const style = app.ownerDocument.documentElement.style;
   const initialWidth = style.getPropertyValue('--sidebar-width');
@@ -151,7 +153,7 @@ export function useNavigation(
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(sidebarKey) !== 'expanded';
+      return preferenceStorage.getItem(sidebarKey) !== 'expanded';
     } catch {
       return true;
     }
@@ -164,7 +166,7 @@ export function useNavigation(
     else {
       setCollapsed(!next);
       try {
-        localStorage.setItem(sidebarKey, next ? 'expanded' : 'collapsed');
+        preferenceStorage.setItem(sidebarKey, next ? 'expanded' : 'collapsed');
       } catch {
         /* Keep navigation usable without storage. */
       }

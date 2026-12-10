@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { resetTestPreferences } from '../test/preference-storage.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createColumnLayoutController,
   normalizeStatuses,
@@ -152,4 +153,14 @@ it('distinguishes all statuses from none and normalizes order and duplicates', (
       'other',
     ]),
   ).toBeNull();
+});
+
+vi.mock('../../../public/preferences.js', async () => ({
+  preferenceStorage: (await import('../test/preference-storage.ts'))
+    .testPreferenceStorage,
+}));
+
+afterEach(() => {
+  resetTestPreferences();
+  vi.restoreAllMocks();
 });

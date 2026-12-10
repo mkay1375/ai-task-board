@@ -317,7 +317,7 @@ export function SettingsDialog({
           },
         }),
       );
-      savePreferences({ cardClick, theme }, preferences);
+      await savePreferences({ cardClick, theme }, preferences);
       onPreferencesChange(preferences);
       onClose();
       await onSaved();
@@ -424,7 +424,7 @@ export function SettingsDialog({
               <span>Tasks without a linked Codex chat still open details.</span>
             </p>
             <p className="settings-scope">
-              Card click and appearance preferences are saved in this browser.
+              Card click and appearance preferences are saved on this board.
             </p>
           </fieldset>
           <div className="settings-sections">

@@ -488,71 +488,6 @@ export function TaskCard({
             disabled={Boolean(pending)}
             menu
           />
-          {!taskIsDone(task) && (
-            <button
-              {...menuCommon}
-              type="button"
-              className="icon-btn card-more-action"
-              data-later={task.id}
-              data-more-action="later"
-              title={task.later ? 'Move to Open' : 'Move to On Hold'}
-              aria-label={
-                (task.later ? 'Move to Open: ' : 'Move to On Hold: ') +
-                task.title
-              }
-              disabled={Boolean(pending)}
-              onClick={() => {
-                void actions.moveTask(
-                  task,
-                  task.later ? 'open' : 'later',
-                  'later',
-                );
-              }}
-            >
-              <Icon name={task.later ? 'undo' : 'clock'} />
-              <span>{task.later ? 'Move to Open' : 'Move to On Hold'}</span>
-            </button>
-          )}
-          {task.pull && (
-            <a
-              {...menuCommon}
-              className="pr-number card-more-action"
-              href={pending ? undefined : task.pull.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={'Open PR #' + task.pull.number + ': ' + task.title}
-              title={task.pullTitle || 'Open PR #' + task.pull.number}
-              data-more-action={'Open PR #' + task.pull.number}
-              aria-disabled={Boolean(pending) || undefined}
-              tabIndex={pending ? -1 : undefined}
-            >
-              <Icon name="pr" />
-              <span>{'Open PR #' + task.pull.number}</span>
-            </a>
-          )}
-          {!taskIsDone(task) &&
-            typeof task.autoResolveOverride === 'boolean' && (
-              <button
-                {...menuCommon}
-                type="button"
-                className="task-auto-reset card-more-action"
-                data-auto-reset={task.id}
-                data-more-action="reset"
-                disabled={Boolean(pending) || actions.autoPending.has(task.id)}
-                aria-label={'Use Settings: ' + task.title}
-                title={
-                  'Use Settings (default: ' +
-                  (board.autoResolve.enabled ? 'on' : 'off') +
-                  ')'
-                }
-                onClick={() => {
-                  void actions.setAutoResolve(task, null);
-                }}
-              >
-                <Icon name="undo" />
-                <span>Use Settings</span>
-              </button>
-            )}
         </div>
       </div>
       <TaskNote
@@ -566,7 +501,46 @@ export function TaskCard({
       />
       <div className="card-footer">
         <StatusView entry={entry} board={board} pending={pending} />
+        {task.pull && (
+          <a
+            className="pr-number"
+            href={pending ? undefined : task.pull.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={'Open PR #' + task.pull.number + ': ' + task.title}
+            title={task.pullTitle || 'Open PR #' + task.pull.number}
+            aria-disabled={Boolean(pending) || undefined}
+            tabIndex={pending ? -1 : undefined}
+          >
+            <Icon name="pr" />#{task.pull.number}
+          </a>
+        )}
         <div className="card-actions">
+          {kind === 'chat' && !taskIsDone(task) && (
+            <button
+              type="button"
+              className="icon-btn"
+              data-later={task.id}
+              data-task-focus-key={key}
+              data-task-focus-role="later"
+              data-task-focus-action="later"
+              disabled={Boolean(pending)}
+              title={task.later ? 'Move to Open' : 'Move to On Hold'}
+              aria-label={
+                (task.later ? 'Move to Open: ' : 'Move to On Hold: ') +
+                task.title
+              }
+              onClick={() => {
+                void actions.moveTask(
+                  task,
+                  task.later ? 'open' : 'later',
+                  'later',
+                );
+              }}
+            >
+              <Icon name={task.later ? 'undo' : 'clock'} />
+            </button>
+          )}
           {kind === 'chat' && (
             <button
               type="button"

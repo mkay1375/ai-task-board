@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readTasks, seedTasks, seedSetting } from './helpers/board-storage.mjs';
 import { createBoard } from '../src/board/board.mjs';
 import { reconcileAutoResolve, reconcileClosedPull } from '../src/board/auto-resolve.mjs';
 import { boardEntries } from '../public/board-model.js';
@@ -125,7 +126,7 @@ for (const pullState of ['closed', 'merged']) {
     const excluded = { pullState, autoResolveOverride: true };
     reconcileClosedPull(excluded, { pullState: 'open' }, Date.now(), { ...settings, resolvePulls: false });
     assert.equal(excluded.autoResolve, undefined);
-    await writeFile(f.file, JSON.stringify([{ ...on, id: 'test-chat', threadId: 'chat', instanceId: 'test', updatedAt: Date.now() / 1000 }]));
+    seedTasks(f.file, [{ ...on, id: 'test-chat', threadId: 'chat', instanceId: 'test', updatedAt: Date.now() / 1000 }]);
     const restored = await f.create();
     await restored.setTaskAutoResolve('test-chat', false);
     assert.equal(f.task(restored).autoResolve.state, 'cancelled');
@@ -173,7 +174,7 @@ test('cancellation survives reloads, same-turn syncs, and an in-flight local rea
   f.advance(31000);
   await f.board.refreshLocal();
   assert.equal(f.task().autoResolve.state, 'cancelled');
-  assert.equal(JSON.parse(await readFile(f.file))[0].autoResolve.state, 'cancelled');
+  assert.equal(readTasks(f.file)[0].autoResolve.state, 'cancelled');
   const restored = await f.create();
   await restored.refreshLocal();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
@@ -427,9 +428,9 @@ test('lowering the message limit cancels pending answers during an in-flight rea
 
 test('older settings migrate to the default message limit', async t => {
   const f = await fixture(t);
-  await writeFile(join(f.file, '..', 'settings.json'), JSON.stringify({
+  seedSetting(f.file, 'settings', {
     autoResolve: { enabled: true, delaySeconds: 12, shortTaskSeconds: 90 },
-  }));
+  });
   const restored = await f.create();
   assert.deepEqual(restored.snapshot().autoResolve,
     { enabled: true, delaySeconds: 12, shortTaskSeconds: 90, maxUserMessages: 3, resolvePulls: true });
@@ -466,11 +467,11 @@ test('PR preference persists, validates booleans, and preserves omitted values',
 for (const pullState of ['closed', 'merged']) {
   test(`${pullState} PRs finish their countdown independently of chat duration and message count`, async t => {
     const f = await fixture(t);
-    await writeFile(f.file, JSON.stringify([{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
+    seedTasks(f.file, [{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
       updatedAt: Date.now() / 1000, pullState, autoResolve: {
         reason: pullState === 'merged' ? 'merge' : 'close', turnId: 'pr-1',
         state: 'pending', deadline: Date.now() + 30000, delayMs: 30000,
-      } }]));
+      } }]);
     const restored = await f.create();
     f.activity({ status: 'Last turn completed', userMessageCount: 100 });
     f.advance(30000);
@@ -482,8 +483,8 @@ for (const pullState of ['closed', 'merged']) {
   test(`disabled PR resolution keeps a ${pullState} PR open through quick-answer sync and restart`, async t => {
     const f = await fixture(t);
     await f.board.saveAutoResolve({ enabled: true, delaySeconds: 1, resolvePulls: false });
-    await writeFile(f.file, JSON.stringify([{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
-      updatedAt: Date.now() / 1000, pullState }]));
+    seedTasks(f.file, [{ id: 'test-chat', threadId: 'chat', instanceId: 'test',
+      updatedAt: Date.now() / 1000, pullState }]);
     const restored = await f.create();
     f.answer();
     await restored.refreshLocal();
@@ -500,10 +501,10 @@ test('new activity cancels a closed-PR countdown before its deadline', async t =
   const f = await fixture(t);
   f.activity({ status: 'Last turn completed' });
   await f.board.refreshLocal();
-  const saved = JSON.parse(await readFile(f.file));
+  const saved = readTasks(f.file);
   saved[0].pullState = 'closed';
   saved[0].autoResolve = { reason: 'close', turnId: 'closure', state: 'pending', deadline: Date.now() + 30000 };
-  await writeFile(f.file, JSON.stringify(saved));
+  seedTasks(f.file, saved);
   const restored = await f.create();
   f.activity({ status: 'Codex running' });
   await restored.refreshLocal();
@@ -522,7 +523,7 @@ test('a stale cancellation cannot cancel a later closure of the same PR', async 
   const oldTurnId = task.autoResolve.turnId;
   reconcileClosedPull(task, { pullState: 'open' }, Date.now(), settings);
   assert.notEqual(task.autoResolve.turnId, oldTurnId);
-  await writeFile(f.file, JSON.stringify([task]));
+  seedTasks(f.file, [task]);
   const restored = await f.create();
   assert.equal(await restored.cancelAutoResolve('test-chat', oldTurnId), false);
   assert.equal(f.task(restored).autoResolve.state, 'pending');
@@ -534,10 +535,10 @@ for (const status of ['Codex running', 'Waiting for input', 'Waiting for approva
     const f = await fixture(t);
     f.activity({ status });
     await f.board.refreshLocal();
-    const saved = JSON.parse(await readFile(f.file));
+    const saved = readTasks(f.file);
     saved[0].pullState = 'closed';
     reconcileClosedPull(saved[0], { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
-    await writeFile(f.file, JSON.stringify(saved));
+    seedTasks(f.file, saved);
     const restored = await f.create();
     f.advance(30001);
     await restored.refreshLocal();
@@ -552,7 +553,7 @@ test('PR merged while disabled stays open when resolution is re-enabled', async 
   const task = { id: 'test-chat', threadId: 'chat', instanceId: 'test', pullState: 'merged',
     updatedAt: Date.now() / 1000 };
   reconcileClosedPull(task, { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
-  await writeFile(f.file, JSON.stringify([task]));
+  seedTasks(f.file, [task]);
   const restored = await f.create();
   assert.equal(boardEntries(restored.snapshot())[0].lane, 'open');
   await restored.saveAutoResolve({ enabled: true, delaySeconds: 30, resolvePulls: true });
@@ -565,10 +566,10 @@ test('cancelling a PR closure keeps its old answer open but permits a new quick 
   const f = await fixture(t);
   f.answer(1000, 'old-answer');
   await f.board.refreshLocal();
-  const saved = JSON.parse(await readFile(f.file));
+  const saved = readTasks(f.file);
   saved[0].pullState = 'closed';
   reconcileClosedPull(saved[0], { pullState: 'open' }, Date.now(), f.board.snapshot().autoResolve);
-  await writeFile(f.file, JSON.stringify(saved));
+  seedTasks(f.file, saved);
   const restored = await f.create();
   await restored.cancelAutoResolve('test-chat', saved[0].autoResolve.turnId);
   await restored.refreshLocal();
@@ -591,7 +592,7 @@ for (const state of ['pending', 'resolved']) {
         state, deadline: Date.now() - 1 } };
     reconcileClosedPull(task, { pullState: 'closed' }, Date.now(), f.board.snapshot().autoResolve);
     assert.equal(task.autoResolve.state, 'cancelled');
-    await writeFile(f.file, JSON.stringify([task]));
+    seedTasks(f.file, [task]);
     const restored = await f.create();
     f.activity({ status: 'Last turn completed', userMessageCount: 100 });
     await restored.refreshLocal();

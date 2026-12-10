@@ -193,7 +193,7 @@ export function useTaskActions({
               focusRole === 'drag'
                 ? '.card-drag-handle'
                 : focusRole === 'later'
-                  ? '.card-more-trigger'
+                  ? '[data-later]'
                   : '[data-done]';
             const control = card?.querySelector<HTMLElement>(selector);
             const destination = (

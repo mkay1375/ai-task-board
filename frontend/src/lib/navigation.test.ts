@@ -1,3 +1,5 @@
+import { preferenceStorage } from '../../../public/preferences.js';
+import { resetTestPreferences } from '../test/preference-storage.ts';
 import { act, createElement, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -6,7 +8,7 @@ import { createSidebarResize, useNavigation } from './navigation.ts';
 afterEach(() => {
   document.body.replaceChildren();
   document.documentElement.style.removeProperty('--sidebar-width');
-  localStorage.clear();
+  resetTestPreferences();
   vi.restoreAllMocks();
 });
 function fixture() {
@@ -36,7 +38,7 @@ function fixture() {
   };
 }
 it('restores width, supports keyboard limits and reset, and removes handlers on cleanup', () => {
-  localStorage.setItem('ai-board-sidebar-width', '320');
+  preferenceStorage.setItem('ai-board-sidebar-width', '320');
   const { handle, resize } = fixture();
   expect(
     document.documentElement.style.getPropertyValue('--sidebar-width'),
@@ -44,13 +46,13 @@ it('restores width, supports keyboard limits and reset, and removes handlers on 
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
   );
-  expect(localStorage.getItem('ai-board-sidebar-width')).toBe('480');
+  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBe('480');
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
   );
-  expect(localStorage.getItem('ai-board-sidebar-width')).toBe('220');
+  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBe('220');
   handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  expect(localStorage.getItem('ai-board-sidebar-width')).toBeNull();
+  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBeNull();
   resize.destroy();
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
@@ -273,3 +275,8 @@ it('preserves dialog focus when closing navigation opens settings', async () => 
     await f.cleanup();
   }
 });
+
+vi.mock('../../../public/preferences.js', async () => ({
+  preferenceStorage: (await import('../test/preference-storage.ts'))
+    .testPreferenceStorage,
+}));

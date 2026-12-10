@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,10 +11,18 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { watchCodexHomes } from '../src/sync/local-changes.mjs';
 import { fileVersion, watchFile } from '../src/sync/watch-file.mjs';
-import { writeJson } from '../src/connector/bridge.mjs';
 import { boardEntries } from '../public/board-model.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
+function persisted(directory, table, key) {
+  const database = new DatabaseSync(join(directory, 'board.sqlite'), { readOnly: true });
+  try {
+    const row = table === 'settings'
+      ? database.prepare('SELECT payload FROM settings WHERE key = ?').get(key)
+      : database.prepare('SELECT payload FROM tasks LIMIT 1').get();
+    return JSON.parse(row.payload);
+  } finally { database.close(); }
+}
 function storeFixture() {
   const root = mkdtempSync(join(tmpdir(), 'board-transport-'));
   const home = join(root, 'codex');
@@ -71,9 +79,11 @@ test('file polling detects repeated atomic replacements without native notificat
   const stop = watchFile(file, () => changes++, { pollMs: 10,
     nativeWatch: () => { throw new Error('No native notifications'); } });
   try {
-    await writeJson(file, { version: 1 });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1 }));
+    renameSync(`${file}.tmp`, file);
     await until(() => changes === 1, 'first notification');
-    await writeJson(file, { version: 2 });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 2 }));
+    renameSync(`${file}.tmp`, file);
     await until(() => changes === 2, 'atomic replacement');
   } finally { stop(); fixture.close(); }
 });
@@ -229,7 +239,7 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         assert.equal(saved.status, 200);
         assert.deepEqual((await saved.json()).autoResolve, settings);
         await next(board => board.autoResolve?.enabled === false && board.autoResolve.delaySeconds === 45);
-        assert.deepEqual(JSON.parse(readFileSync(join(stateDir, 'settings.json'), 'utf8')).autoResolve, settings);
+        assert.deepEqual(persisted(stateDir, 'settings', 'settings').autoResolve, settings);
         const taskId = (await (await fetch(`http://127.0.0.1:${port}/api/board`)).json()).tasks[0].id;
         const preferenceUrl = `http://127.0.0.1:${port}/api/tasks/${taskId}/auto-resolve`;
         const preferenceRequest = enabled => ({ method: 'POST',
@@ -245,7 +255,7 @@ setTimeout(() => console.log(JSON.stringify({ state: 'open', title: 'PR' })), 30
         assert.equal(override.status, 200);
         assert.equal((await override.json()).tasks[0].autoResolveEnabled, true);
         await next(board => board.tasks[0]?.autoResolveOverride === true);
-        assert.equal(JSON.parse(readFileSync(join(stateDir, 'tasks.json'), 'utf8'))[0].autoResolveOverride, true);
+        assert.equal(persisted(stateDir, 'tasks').autoResolveOverride, true);
         const inherited = await fetch(preferenceUrl, preferenceRequest(null));
         assert.equal(inherited.status, 200);
         const inheritedTask = (await inherited.json()).tasks[0];

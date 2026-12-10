@@ -28,7 +28,8 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-plutil -insert BoardInstancesPath -string "$(pwd -P)/.board/instances.json" "$contents/Info.plist"
+database=$(node --input-type=module -e "import { resolve } from 'node:path'; import { databasePath } from './src/storage/database.mjs'; console.log(resolve(databasePath(resolve(process.env.AI_BOARD_STATE || '.board/board.sqlite')), '..', 'connector', 'host.sqlite'));")
+plutil -insert BoardDatabasePath -string "$database" "$contents/Info.plist"
 mkdir -p "$HOME/Applications"
 ditto "$build/AI Task Board Links.app" "$app"
 "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" -f "$app"

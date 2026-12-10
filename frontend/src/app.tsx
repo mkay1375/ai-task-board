@@ -1,3 +1,5 @@
+import { preferenceStorage } from '../../public/preferences.js';
+import { usePreferenceError } from './lib/preference-errors.ts';
 import {
   Component,
   useCallback,
@@ -270,6 +272,7 @@ function useDay() {
 export function BoardApp() {
   const { board, sync, load, refresh, applyBoard } = useBoard();
   const preferences = usePreferences();
+  const preferenceError = usePreferenceError();
   const root = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -302,7 +305,7 @@ export function BoardApp() {
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [sort, setSort] = useState<'status' | 'created'>(() => {
     try {
-      return localStorage.getItem('ai-board-sort') === 'created'
+      return preferenceStorage.getItem('ai-board-sort') === 'created'
         ? 'created'
         : 'status';
     } catch {
@@ -714,7 +717,7 @@ export function BoardApp() {
     : navigation.open
       ? 'Collapse sidebar'
       : 'Expand sidebar';
-  const error = actions.error || historyError;
+  const error = preferenceError || actions.error || historyError;
   const issues = Object.values(board?.sources || {})
     .filter(Boolean)
     .join(' ');
@@ -1109,7 +1112,7 @@ export function BoardApp() {
                               : 'status';
                           setSort(next);
                           try {
-                            localStorage.setItem('ai-board-sort', next);
+                            preferenceStorage.setItem('ai-board-sort', next);
                           } catch {
                             /* Sort remains usable without storage. */
                           }

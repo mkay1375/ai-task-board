@@ -5,8 +5,15 @@ import { BoardApp } from './app.tsx';
 import { TranscriptPage } from './components/transcript-page.tsx';
 import { IconLibrary } from './components/icon.tsx';
 import { readPreferences } from './lib/preferences.ts';
+import {
+  initializePreferences,
+  setPreferenceErrorHandler,
+} from '../../public/preferences.js';
+import { reportPreferenceStatus } from './lib/preference-errors.ts';
 import './styles.css';
 
+setPreferenceErrorHandler(reportPreferenceStatus);
+await initializePreferences();
 document.documentElement.dataset.theme = readPreferences().theme;
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },

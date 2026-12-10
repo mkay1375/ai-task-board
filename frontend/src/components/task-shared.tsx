@@ -307,13 +307,17 @@ export function StatusView({
   return (
     <span className={'status ' + status.kind} title={status.label}>
       {status.kind === 'progress' ? (
-        <span className="status-dot" />
+        <span
+          className="status-dot"
+          key={'pulse-' + (startedAt || 'unknown-start')}
+        />
       ) : (
         <Icon name={status.icon} />
       )}
       <span className="status-label">{status.label}</span>
       {startedAt ? (
         <span
+          key={'timer-' + startedAt}
           className="running-time"
           data-running-start={startedAt}
           title="Elapsed time since this turn started"
@@ -345,6 +349,7 @@ export function RuntimeBar({
   const { phase, percent } = runningProgress(startedAt, now);
   return (
     <div
+      key={startedAt}
       className="task-runtime"
       data-runtime-start={startedAt}
       data-runtime-phase={phase}
@@ -472,7 +477,7 @@ export function AutoResolveControl({
       {location === 'detail' && (
         <span className="task-auto-caption">Auto resolve</span>
       )}
-      {!inherited && reset && (
+      {!inherited && reset && location !== 'card' && (
         <button
           type="button"
           className="task-auto-reset"

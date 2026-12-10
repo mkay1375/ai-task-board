@@ -1,5 +1,8 @@
+import { initializePreferences } from './preferences.js';
 import { initializeTheme } from './theme.js';
 import { requestOpenInCodex } from './open-codex.js';
+await initializePreferences();
+
 initializeTheme();
 const status = document.getElementById('launch-status');
 const retry = document.getElementById('launch-retry');

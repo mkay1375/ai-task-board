@@ -17,7 +17,7 @@ function fixture(t, saved = null) {
 
 test('deferred theme changes apply only when saved and resetting restores the saved selection', t => {
   const f = fixture(t, 'dark');
-  const theme = initializeTheme(f.select, { deferred: true });
+  const theme = initializeTheme(f.select, { deferred: true, storage: f.storage });
   assert.equal(f.document.documentElement.dataset.theme, 'dark');
   f.select.value = 'light';
   assert.equal(f.document.documentElement.dataset.theme, 'dark');
@@ -32,7 +32,7 @@ test('deferred theme changes apply only when saved and resetting restores the sa
 
 test('theme defaults to System and unsuccessful saves keep the applied theme', t => {
   const f = fixture(t, 'invalid');
-  const theme = initializeTheme(f.select, { deferred: true });
+  const theme = initializeTheme(f.select, { deferred: true, storage: f.storage });
   assert.equal(theme.value, 'system');
   f.storage.setItem = () => { throw new Error('Storage disabled'); };
   assert.throws(() => theme.save('dark'), /Storage disabled/);
@@ -42,7 +42,7 @@ test('theme defaults to System and unsuccessful saves keep the applied theme', t
 
 test('existing immediate theme controls still apply a persisted selection', t => {
   const f = fixture(t);
-  const theme = initializeTheme(f.select);
+  const theme = initializeTheme(f.select, { storage: f.storage });
   f.select.value = 'dark';
   f.handlers.change();
   assert.equal(theme.value, 'dark');

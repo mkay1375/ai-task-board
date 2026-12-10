@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import type { CardClickPreference, ThemePreference } from './types.ts';
+import { preferenceStorage } from '../../../public/preferences.js';
 
 export interface BrowserPreferences {
   cardClick: CardClickPreference;
@@ -10,36 +11,28 @@ export function readPreferences(): BrowserPreferences {
   let cardClick: CardClickPreference = 'codex';
   let theme: ThemePreference = 'system';
   try {
-    if (localStorage.getItem('ai-board-card-click') === 'details')
+    if (preferenceStorage.getItem('ai-board-card-click') === 'details')
       cardClick = 'details';
   } catch {}
   try {
-    const saved = localStorage.getItem('ai-board-theme');
+    const saved = preferenceStorage.getItem('ai-board-theme');
     if (saved === 'light' || saved === 'dark') theme = saved;
   } catch {}
   return { cardClick, theme };
 }
 
-export function savePreferences(
-  previous: BrowserPreferences,
+export async function savePreferences(
+  _previous: BrowserPreferences,
   next: BrowserPreferences,
-) {
-  let savedClick = false;
+): Promise<void> {
   try {
-    if (next.cardClick !== previous.cardClick) {
-      localStorage.setItem('ai-board-card-click', next.cardClick);
-      savedClick = true;
-    }
-    if (next.theme !== previous.theme)
-      localStorage.setItem('ai-board-theme', next.theme);
+    // Reassert both values so Save can retry a write with an uncertain result.
+    preferenceStorage.setItem('ai-board-card-click', next.cardClick);
+    preferenceStorage.setItem('ai-board-theme', next.theme);
+    await preferenceStorage.whenSaved();
   } catch {
-    if (savedClick) {
-      try {
-        localStorage.setItem('ai-board-card-click', previous.cardClick);
-      } catch {}
-    }
     throw new Error(
-      'Could not save browser preferences. Allow browser storage and try again.',
+      'Could not save board preferences. Check the board connection and try Save again.',
     );
   }
 }

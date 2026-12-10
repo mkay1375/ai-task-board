@@ -6,6 +6,7 @@ import type { BoardSnapshot, TaskEntry } from '../lib/types.ts';
 import type { TaskActions } from '../lib/task-actions.ts';
 import { TaskCard } from './task-card.tsx';
 import {
+  AutoResolveControl,
   InlineEditor,
   StatusView,
   TaskMarkdown,
@@ -256,10 +257,9 @@ it('restores focus to an available menu action when a pushed snapshot removes th
     visibleRects,
   );
   const item = entry();
-  item.task.autoResolveOverride = true;
   const controller = actions();
   controller.menuTask = item.task.id;
-  controller.menuFocus = 'reset';
+  controller.menuFocus = 'Open details';
   const render = (next: TaskEntry) => (
     <TaskCard
       entry={next}
@@ -270,14 +270,14 @@ it('restores focus to an available menu action when a pushed snapshot removes th
     />
   );
   await act(() => root.render(render(item)));
-  const reset = container.querySelector('[data-more-action="reset"]');
-  expect(document.activeElement).toBe(reset);
-  await act(() =>
-    root.render(
-      render({ ...item, task: { ...item.task, autoResolveOverride: null } }),
-    ),
+  const removedAction = container.querySelector(
+    '[data-more-action="Open details"]',
   );
-  expect(reset?.isConnected).toBe(false);
+  expect(document.activeElement).toBe(removedAction);
+  await act(() =>
+    root.render(render({ ...item, task: { ...item.task, openUrl: null } })),
+  );
+  expect(removedAction?.isConnected).toBe(false);
   expect(document.activeElement).toBe(
     container.querySelector('[data-more-action="rename"]'),
   );
@@ -293,10 +293,9 @@ it('does not steal unrelated focus when a background snapshot removes a menu act
     visibleRects,
   );
   const item = entry();
-  item.task.autoResolveOverride = true;
   const controller = actions();
   controller.menuTask = item.task.id;
-  controller.menuFocus = 'reset';
+  controller.menuFocus = 'Open details';
   await act(() =>
     root.render(
       <TaskCard
@@ -315,7 +314,7 @@ it('does not steal unrelated focus when a background snapshot removes a menu act
   await act(() =>
     root.render(
       <TaskCard
-        entry={{ ...item, task: { ...item.task, autoResolveOverride: null } }}
+        entry={{ ...item, task: { ...item.task, openUrl: null } }}
         board={snapshot()}
         cardClick="codex"
         actions={controller}
@@ -429,4 +428,290 @@ it('clears a backdrop pointer gesture when a native dialog closes before reopeni
     if (oldClose) Object.defineProperty(prototype, 'close', oldClose);
     else Reflect.deleteProperty(prototype, 'close');
   }
+});
+
+it.each([false, true])(
+  'keeps direct hold and PR controls in the footer and out of More (On Hold: %s)',
+  async (later) => {
+    const item = entry();
+    item.lane = later ? 'later' : 'open';
+    item.task = {
+      ...item.task,
+      later,
+      autoResolveOverride: false,
+      pull: {
+        number: 42,
+        url: 'https://github.com/example/demo-project/pull/42',
+        repository: 'example/demo-project',
+      },
+    };
+    const controller = actions();
+    const render = () => (
+      <TaskCard
+        entry={item}
+        board={snapshot()}
+        cardClick="codex"
+        actions={controller}
+        onOpenDetails={vi.fn()}
+      />
+    );
+    await act(() => root.render(render()));
+    const card = container.querySelector('.task-card')!;
+    const hold = card.querySelector<HTMLButtonElement>(
+      '.card-footer .card-actions [data-later]',
+    )!;
+    const link = card.querySelector<HTMLAnchorElement>(
+      '.card-footer > .pr-number',
+    )!;
+    expect(hold.getAttribute('aria-label')).toBe(
+      (later ? 'Move to Open: ' : 'Move to On Hold: ') + item.task.title,
+    );
+    expect(hold.textContent).toBe('');
+    expect(hold.dataset.taskFocusKey).toBe('chat:' + item.task.id);
+    expect(hold.dataset.taskFocusRole).toBe('later');
+    expect(hold.dataset.taskFocusAction).toBe('later');
+    expect(
+      [
+        ...card.querySelectorAll<HTMLElement>(
+          '.card-more-menu [role="menuitem"]',
+        ),
+      ].map((action) => action.dataset.moreAction),
+    ).toEqual(['rename', 'note', 'Open details', 'Open Terminal']);
+    expect(link.textContent).toBe('#42');
+    expect(link.href).toBe('https://github.com/example/demo-project/pull/42');
+    expect(link.target).toBe('_blank');
+    expect(
+      card.querySelectorAll(
+        '.card-more-menu [data-later], .card-more-menu .pr-number, [data-auto-reset]',
+      ),
+    ).toHaveLength(0);
+    await act(() => hold.click());
+    expect(controller.moveTask).toHaveBeenLastCalledWith(
+      item.task,
+      later ? 'open' : 'later',
+      'later',
+    );
+    hold.focus();
+    controller.pending = new Map([
+      [item.task.id, { lane: later ? 'open' : 'later', startedAt: Date.now() }],
+    ]);
+    await act(() => root.render(render()));
+    expect(hold.disabled).toBe(true);
+    expect(link.getAttribute('href')).toBeNull();
+    expect(link.getAttribute('aria-disabled')).toBe('true');
+    expect(link.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(card);
+    await act(() => hold.click());
+    expect(controller.moveTask).toHaveBeenCalledOnce();
+  },
+);
+
+it('omits task-default reset on cards while retaining it in details and list controls', async () => {
+  const item = entry();
+  item.task.autoResolveOverride = false;
+  const controller = actions();
+  await act(() =>
+    root.render(
+      <>
+        {['card', 'detail', 'list'].map((location) => (
+          <section key={location} data-location={location}>
+            <AutoResolveControl
+              task={item.task}
+              board={snapshot()}
+              actions={controller}
+              location={location}
+            />
+          </section>
+        ))}
+      </>,
+    ),
+  );
+  expect(
+    container.querySelector('[data-location="card"] [data-auto-reset]'),
+  ).toBeNull();
+  for (const location of ['detail', 'list']) {
+    const reset = container.querySelector<HTMLButtonElement>(
+      '[data-location="' + location + '"] [data-auto-reset]',
+    )!;
+    expect(reset).not.toBeNull();
+    await act(() => reset.click());
+    expect(controller.setAutoResolve).toHaveBeenLastCalledWith(
+      item.task,
+      null,
+      location,
+    );
+  }
+});
+
+it('retains connected running indicators through metadata, title, note, and footer control updates', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_799_000);
+  const item = entry();
+  item.task.turn = { id: 'running-turn', startedAt: 1_000_000 };
+  const controller = actions();
+  const render = (next: TaskEntry) => (
+    <TaskCard
+      entry={next}
+      board={snapshot()}
+      cardClick="codex"
+      actions={controller}
+      onOpenDetails={vi.fn()}
+    />
+  );
+  await act(() => root.render(render(item)));
+  const card = container.querySelector('.task-card')!;
+  const indicators = {
+    footer: card.querySelector('.card-footer')!,
+    status: card.querySelector('.status.progress')!,
+    dot: card.querySelector('.status-dot')!,
+    timer: card.querySelector('[data-running-start]')!,
+    runtime: card.querySelector<HTMLElement>('.task-runtime')!,
+    fill: card.querySelector('.task-runtime-fill')!,
+  };
+  const removals: Node[] = [];
+  const pulseClassChanges: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const removed of record.removedNodes) {
+        if (
+          Object.values(indicators).some(
+            (indicator) => removed === indicator || removed.contains(indicator),
+          )
+        )
+          removals.push(removed);
+      }
+      if (
+        record.type === 'attributes' &&
+        record.target === indicators.dot &&
+        record.attributeName === 'class'
+      )
+        pulseClassChanges.push(record);
+    }
+  });
+  observer.observe(card, { subtree: true, childList: true, attributes: true });
+  const progress =
+    indicators.runtime.style.getPropertyValue('--runtime-progress');
+  try {
+    for (let index = 1; index <= 3; index++) {
+      const updated: TaskEntry = {
+        ...item,
+        task: {
+          ...item.task,
+          title: 'Updated title ' + index,
+          note: index % 2 ? 'Updated note' : '',
+          pull:
+            index === 2
+              ? undefined
+              : {
+                  number: 42 + index,
+                  url:
+                    'https://github.com/example/demo-project/pull/' +
+                    (42 + index),
+                  repository: 'example/demo-project',
+                },
+        },
+      };
+      await act(() => root.render(render(updated)));
+      for (const [name, selector] of Object.entries({
+        footer: '.card-footer',
+        status: '.status.progress',
+        dot: '.status-dot',
+        timer: '[data-running-start]',
+        runtime: '.task-runtime',
+        fill: '.task-runtime-fill',
+      })) {
+        expect(card.querySelector(selector)).toBe(
+          indicators[name as keyof typeof indicators],
+        );
+      }
+      await act(() =>
+        card.querySelector<HTMLButtonElement>('[data-later]')!.click(),
+      );
+      expect(controller.moveTask).toHaveBeenLastCalledWith(
+        updated.task,
+        'later',
+        'later',
+      );
+    }
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(indicators.runtime.dataset.runtimePhase).toBe('1');
+    expect(
+      indicators.runtime.style.getPropertyValue('--runtime-progress'),
+    ).not.toBe(progress);
+    expect(indicators.timer.textContent).toContain('30m 1s');
+    expect(card.querySelector('.status-dot')).toBe(indicators.dot);
+    expect(card.querySelector('.task-runtime-fill')).toBe(indicators.fill);
+    expect(
+      Object.values(indicators).every((indicator) => indicator.isConnected),
+    ).toBe(true);
+    expect(removals).toHaveLength(0);
+    expect(pulseClassChanges).toHaveLength(0);
+  } finally {
+    observer.disconnect();
+  }
+});
+
+it('preserves an untimed pulse until timing arrives, replaces indicators for a new turn, and removes them on completion', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(200000);
+  const item = entry();
+  const controller = actions();
+  const render = (next: TaskEntry) => (
+    <TaskCard
+      entry={next}
+      board={snapshot()}
+      cardClick="codex"
+      actions={controller}
+      onOpenDetails={vi.fn()}
+    />
+  );
+  await act(() => root.render(render(item)));
+  const untimed = container.querySelector('.status-dot');
+  await act(() =>
+    root.render(
+      render({
+        ...item,
+        task: { ...item.task, title: 'Fresh metadata', note: '' },
+      }),
+    ),
+  );
+  expect(container.querySelector('.status-dot')).toBe(untimed);
+  expect(container.querySelector('.task-runtime')).toBeNull();
+  const timed = {
+    ...item,
+    task: { ...item.task, turn: { id: 'turn-one', startedAt: 100000 } },
+  };
+  await act(() => root.render(render(timed)));
+  const firstDot = container.querySelector('.status-dot');
+  const firstRuntime = container.querySelector('.task-runtime');
+  expect(firstDot).not.toBe(untimed);
+  expect(firstRuntime).not.toBeNull();
+  const next = {
+    ...timed,
+    task: { ...timed.task, turn: { id: 'turn-two', startedAt: 150000 } },
+  };
+  await act(() => root.render(render(next)));
+  expect(container.querySelector('.status-dot')).not.toBe(firstDot);
+  expect(container.querySelector('.task-runtime')).not.toBe(firstRuntime);
+  expect(
+    container.querySelector<HTMLElement>('.task-runtime')?.dataset.runtimeStart,
+  ).toBe('150000');
+  await act(() =>
+    root.render(
+      render({
+        ...next,
+        status: { kind: 'complete', label: 'Turn completed', icon: 'check' },
+        task: {
+          ...next.task,
+          codexStatus: 'Last turn completed',
+          turn: { ...next.task.turn, completedAt: 200000 },
+        },
+      }),
+    ),
+  );
+  expect(container.querySelector('.status-dot')).toBeNull();
+  expect(container.querySelector('.task-runtime')).toBeNull();
+  expect(
+    container.querySelector('.status.complete')?.getAttribute('title'),
+  ).toBe('Turn completed');
 });
