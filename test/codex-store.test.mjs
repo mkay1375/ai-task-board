@@ -153,6 +153,24 @@ test('tracks unanswered questions in active rollouts without treating async ackn
     assert.deepEqual(store.activity(thread), waiting, 'cached status includes the unanswered question');
     append('event_msg', { type: 'task_complete', last_agent_message: 'Please choose a branch.' });
     assert.deepEqual(store.activity(thread), waiting, 'a pending async question still needs attention after completion');
+    for (const [text, expected] of [
+      ['I used the default branch and finished the build.', 'Last turn completed'],
+      ['Which branch should I use?', 'Waiting for input'],
+      ['', 'Waiting for input'],
+    ]) {
+      append('event_msg', { type: 'task_started' });
+      append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'prompt' });
+      append('response_item', { type: 'function_call_output', call_id: 'prompt', output: '{"accepted":true}' });
+      assert.deepEqual(store.activity(thread), waiting);
+      append('event_msg', { type: 'task_complete', last_agent_message: text });
+      assert.equal(store.activity(thread).status, expected);
+    }
+    append('event_msg', { type: 'task_started' });
+    append('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'fallback' });
+    append('response_item', { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: 'Build finished.' }] });
+    append('event_msg', { type: 'task_complete' });
+    assert.equal(store.activity(thread).status, 'Last turn completed');
+
     append('event_msg', { type: 'task_started' });
     assert.deepEqual(store.activity(thread), running, 'old questions do not leak into a new turn');
 

@@ -2,7 +2,7 @@ import { closeSync, openSync, readSync, copyFileSync, mkdtempSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { chatMessage, turnActivity } from './chat.mjs';
+import { chatMessage, replyStatus, turnActivity } from './chat.mjs';
 import { readRolloutPulls } from './rollout-pulls.mjs';
 
 let cacheDirectory;
@@ -102,6 +102,12 @@ function rolloutUserMessageCount(path) {
   }
 }
 
+function finalStillNeedsInput(text) {
+  if (!text || replyStatus({ text }) === 'question') return true;
+  // An imperative prompt can end in a period, e.g. "Please choose a branch."
+  return /^(?:please\s+)?(?:choose|select|confirm|provide|specify|tell me)\b/i.test(text.split(/\n\s*\n/).at(-1));
+}
+
 function currentRolloutStatus(path) {
   if (!path) return null;
   let fd;
@@ -117,6 +123,7 @@ function currentRolloutStatus(path) {
     let startedAt;
     let turnId;
     let hasFinalAnswer = false;
+    let finalText = '';
     let foundStart = false;
     let hasQuestion = false;
     let hasUserReply = false;
@@ -141,9 +148,13 @@ function currentRolloutStatus(path) {
           }
           if (item?.type === 'function_call' &&
               /^(?:functions\.)?request_user_input(?:_async)?$/.test(item.name) &&
-              !hasUserReply && !answeredCalls.has(item.call_id)) hasQuestion = true;
+              !hasUserReply && !answeredCalls.has(item.call_id) &&
+              (status !== 'completed' || finalStillNeedsInput(finalText))) hasQuestion = true;
+          if (item?.role === 'assistant' && item.phase === 'final_answer') {
+            hasFinalAnswer = true;
+            if (Array.isArray(item.content)) finalText ||= item.content.map(part => part.text).join('\n').trim();
+          }
         }
-        if (event.type === 'response_item' && event.payload?.role === 'assistant' && event.payload.phase === 'final_answer') hasFinalAnswer = true;
         if (event.type !== 'event_msg') continue;
         const type = event.payload?.type;
         if (type === 'user_message') hasUserReply = true;
@@ -157,7 +168,8 @@ function currentRolloutStatus(path) {
           if (status === 'completed') {
             completedAt = Date.parse(event.timestamp);
             turnId = event.payload.turn_id;
-            hasFinalAnswer ||= Boolean(event.payload.last_agent_message?.trim());
+            finalText = event.payload.last_agent_message?.trim() || '';
+            hasFinalAnswer ||= Boolean(finalText);
           }
         }
         if (status === 'completed' && type === 'task_started') {
