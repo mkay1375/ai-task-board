@@ -217,7 +217,7 @@ export async function startFixtureServer(port = 4199) {
             : [
                 {
                   role: 'You',
-                  text: 'Keep the current interface and keyboard behavior.',
+                  text: '[$demo](/workspace/demo-project/SKILL.md) Keep the current interface and keyboard behavior.',
                 },
                 {
                   role: 'Assistant',

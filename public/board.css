@@ -295,7 +295,7 @@ dialog[open]::backdrop{opacity:1}
 .detail-tabs{display:flex;gap:21px;border-bottom:1px solid var(--line);margin-bottom:21px}
 .detail-tabs button{font-size:14px;color:var(--muted);padding:0 0 10px;border-bottom:2px solid transparent}
 .detail-tabs button[aria-selected=true]{border-color:var(--accent);color:var(--ink)}
-.prompt-content{font-size:14px;line-height:1.9;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;min-height:110px}
+.prompt-content{font-size:14px;line-height:1.9;color:var(--muted);overflow-wrap:anywhere;min-height:110px}
 .detail-section{margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
 .detail-section h3{font-size:13px;font-weight:600;margin-bottom:12px}
 .property{display:flex;align-items:center;justify-content:space-between;gap:15px;color:var(--muted);font-size:13px;margin:14px 0}

@@ -98,6 +98,9 @@ test('opens task details, reads saved chat, and loads earlier messages', async (
   await expect(page.locator('#detail-content')).toContainText(
     'Keep the current interface',
   );
+  await expect(
+    page.locator('#detail-content').getByRole('link', { name: '$demo' }),
+  ).toHaveAttribute('href', '/workspace/demo-project/SKILL.md');
   await page.locator('#chat-tab').click();
   await expect(page.locator('#detail-content strong')).toContainText(
     'keyboard navigation',

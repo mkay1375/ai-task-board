@@ -386,14 +386,18 @@ function TaskDetailContent({
               <h3 className="content-label">
                 {kind === 'todo' ? 'Prompt' : 'Latest saved request'}
               </h3>
-              <p className="prompt-content">
-                {(kind === 'todo'
-                  ? content.data.prompt
-                  : [...content.data.messages]
-                      .reverse()
-                      .find((message) => message.role === 'You')?.text) ||
-                  'No saved request was found.'}
-              </p>
+              <div className="prompt-content markdown">
+                <TaskMarkdown
+                  text={
+                    (kind === 'todo'
+                      ? content.data.prompt
+                      : [...content.data.messages]
+                          .reverse()
+                          .find((message) => message.role === 'You')?.text) ||
+                    'No saved request was found.'
+                  }
+                />
+              </div>
             </>
           ) : (
             <>
