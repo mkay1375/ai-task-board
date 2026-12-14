@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -17,6 +19,37 @@ async function fixture(run) {
   const dir = mkdtempSync(join(tmpdir(), 'board-rollout-pulls-'));
   try { await run(join(dir, 'chat.jsonl')); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+
+test('a stalled shared rollout read releases all callers and cannot poison a retry', t => fixture(async path => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const stalled = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  const open = t.mock.method(fs, 'open', async () => ({
+    read() { started.resolve(); return stalled.promise; },
+    close() { closed.resolve(); },
+  }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    open.mock.restore();
+    syncBuiltinESMExports();
+  });
+  writeFileSync(path, record({ type: 'message', role: 'assistant', phase: 'final_answer',
+    content: [{ text: 'Recovered' }] }));
+  const first = readRolloutPulls(path);
+  const second = readRolloutPulls(path);
+  await started.promise;
+  assert.equal(first, second);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(await first, { pulls: [], messages: [] });
+  open.mock.restore();
+  syncBuiltinESMExports();
+  const fresh = await readRolloutPulls(path);
+  assert.deepEqual(fresh.messages, ['Recovered']);
+  stalled.resolve({ bytesRead: 0 });
+  await closed.promise;
+  assert.equal(await readRolloutPulls(path), fresh);
+}));
 
 test('requires a correlated successful PR creation, including passive session polling', () => fixture(async path => {
   writeFileSync(path, call('create', "cd /workspace/demo-project && git push origin feature && gh pr create --title 'Demo PR' --body-file /tmp/body") +

@@ -5,6 +5,7 @@ import { parsePullUrl, pullUrl, repoKey } from './github.mjs';
 
 const cache = new Map();
 const pending = new Map();
+const scanTimeoutMs = 5000;
 const tailBytes = 64 * 1024;
 
 // Deliberately recognize a small static command subset, never evaluate shell or JS.
@@ -237,22 +238,39 @@ function processRecord(line, state) {
 // preserve stale ownership even when its trailing bytes have not changed.
 export function readRolloutPulls(path) {
   if (pending.has(path)) return pending.get(path);
-  const operation = scanRolloutPulls(path).finally(() => pending.delete(path));
+  // The board's request deadline cannot release a shared scan in the Mac
+  // process. Bound the promise shared by all callers, including the first.
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      // An incremental scan may already have mutated the cached parser.
+      cache.delete(path);
+      resolve({ pulls: [], messages: [] });
+    }, scanTimeoutMs);
+  });
+  const operation = Promise.race([scanRolloutPulls(path, controller.signal), timeout]).finally(() => {
+    clearTimeout(timer);
+    pending.delete(path);
+  });
   pending.set(path, operation);
   return operation;
 }
 
-async function scanRolloutPulls(path) {
+async function scanRolloutPulls(path, signal) {
   const empty = { pulls: [], messages: [] };
   if (!path) return empty;
   let fd;
   try {
     const info = await stat(path, { bigint: true });
+    signal.throwIfAborted();
     const version = `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
     const previous = cache.get(path);
     if (previous?.version === version) return previous.result;
     const size = Number(info.size);
     fd = await open(path, 'r');
+    signal.throwIfAborted();
     let state = previous;
     let hash = createHash('sha256');
     const buffer = Buffer.allocUnsafe(tailBytes);
@@ -260,6 +278,7 @@ async function scanRolloutPulls(path) {
       let offset = 0;
       while (offset < state.offset) {
         const { bytesRead: count } = await fd.read(buffer, 0, Math.min(buffer.length, state.offset - offset), offset);
+        signal.throwIfAborted();
         if (!count) break;
         hash.update(buffer.subarray(0, count));
         offset += count;
@@ -273,6 +292,7 @@ async function scanRolloutPulls(path) {
     }
     while (state.offset < size) {
       const { bytesRead: count } = await fd.read(buffer, 0, Math.min(buffer.length, size - state.offset), state.offset);
+      signal.throwIfAborted();
       if (!count) break;
       state.offset += count;
       hash.update(buffer.subarray(0, count));
@@ -294,7 +314,7 @@ async function scanRolloutPulls(path) {
     remember(cache, path, state);
     return state.result;
   } catch {
-    cache.delete(path);
+    if (!signal.aborted) cache.delete(path);
     return empty;
   } finally {
     await fd?.close();
