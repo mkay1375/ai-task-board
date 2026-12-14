@@ -211,7 +211,8 @@ export function openCodexStore(directory, { live = false } = {}) {
 
   const database = name => new DatabaseSync(live ? join(directory, name) : snapshot(join(directory, name)), { readOnly: true });
   const state = database(stateName);
-  const hasRollout = state.prepare('PRAGMA table_info(threads)').all().some(column => column.name === 'rollout_path');
+  const columns = new Set(state.prepare('PRAGMA table_info(threads)').all().map(column => column.name));
+  const hasRollout = columns.has('rollout_path');
   let history;
   try {
     history = historyName
@@ -220,7 +221,8 @@ export function openCodexStore(directory, { live = false } = {}) {
     const threads = state.prepare(`
       SELECT id, cwd, name, COALESCE(NULLIF(preview, ''), first_user_message, title) AS preview,
              created_at AS createdAt, updated_at AS updatedAt, git_branch, git_origin_url,
-             ${hasRollout ? "rollout_path" : "NULL"} AS rolloutPath
+             ${hasRollout ? "rollout_path" : "NULL"} AS rolloutPath,
+             ${columns.has('attached_thread_parent_id') ? 'attached_thread_parent_id' : 'NULL'} AS attachedThreadParentId
       FROM threads
       WHERE archived = 0 AND updated_at >= ? AND source IN ('cli', 'vscode', 'appServer', 'unknown')
         AND COALESCE(thread_source, 'user') = 'user'

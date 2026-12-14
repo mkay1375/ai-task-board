@@ -44,6 +44,10 @@ Click a column header to collapse it into a narrow vertical rail. Its name, task
 
 Each lane groups chats by project and sorts projects alphabetically. The project name appears once and opens the main Git checkout, even for chats in linked worktrees. The selected project's folder line also shows only that main folder; each chat's Terminal action still opens its own working folder. Restart the board and rerun `./scripts/install-mac-connector.sh` after updating so the connector supplies main-folder metadata.
 
+Attached chats appear in a **Child threads** count badge on the parent card and list row. Open the badge to see child activity and open a child in Codex. A blue dot means a child is running. An amber dot takes priority when a child needs attention. Search includes child titles. Only the parent counts toward lane totals.
+
+If the parent is missing from loaded history, the child stays hidden by default. Turn on **Filters → Orphan Tasks** to include these chats with the other results. Resetting filters or reloading turns this option off. Once the parent loads, the child moves into its badge automatically. After updating, restart the board and Mac connector to pick up attachment metadata.
+
 Within each project, cards are ordered by latest status change, newest first, within each status group. Use **Display → Sort by** to switch to creation date (newest first); the board remembers the choice across reloads and browsers. Status-change times persist across restarts; chats without a recorded change fall back to creation time. Routine syncs, messages with unchanged status, and renames do not affect this order. Hover over a status icon to see its meaning. Use **Mark resolved** to finish a chat manually and **Move to Open** to reopen any completed chat, including one with a merged PR. New chat activity also moves completed chats back to Open automatically; they stay there until marked resolved again.
 
 ## Filters, views, and history

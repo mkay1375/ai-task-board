@@ -57,6 +57,10 @@ test('reads new Codex chats and PR links written to the live SQLite WAL', async 
     assert.equal(store.activity({ id: 'chat-1' }).reply, 'question');
     assert.match(store.conversation('chat-1', null).messages.at(-1).text, /Which branch\?/);
     store.close();
+    state.exec("ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT; UPDATE threads SET attached_thread_parent_id = 'parent' WHERE id = 'chat-1'");
+    store = openCodexStore(directory);
+    assert.equal([...store.threads(40)][0].attachedThreadParentId, 'parent');
+    store.close();
     state.exec('ALTER TABLE threads ADD COLUMN rollout_path TEXT');
     const rollout = join(directory, 'resumed.jsonl');
     state.prepare('UPDATE threads SET rollout_path = ? WHERE id = ?').run(rollout, 'chat-1');

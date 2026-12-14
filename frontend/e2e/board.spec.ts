@@ -1002,3 +1002,52 @@ test('wraps card actions without hiding activity on narrow columns', async ({
   );
   expect(actionsBounds!.y).toBeGreaterThan(statusBounds!.y);
 });
+
+test('shows attached chats in a count popover on the parent card and list row', async ({
+  page,
+  request,
+}) => {
+  await request.post(`${fixtureUrl}/__fixture/update`, {
+    data: { task: { id: 'demo-running', attachedParentId: 'demo-waiting' } },
+  });
+  await page.goto('/');
+  const badge = page.getByRole('button', { name: '1 child thread · Running' });
+  await expect(page.locator('#all-count')).toHaveText('4');
+  await expect(taskCard(page, 'demo-running')).toHaveCount(0);
+  await badge.click();
+  const link = page.locator('.thread-row');
+  await expect(link).toBeVisible();
+  await expect(link).toContainText('Improve keyboard navigation');
+  await expect(link).toHaveAttribute('href', /demo-running/);
+  await page.keyboard.press('Escape');
+  await expect(link).toBeHidden();
+  await page.locator('#list-view-button').click();
+  await badge.click();
+  await expect(link).toBeVisible();
+  await page.getByRole('button', { name: 'Close child threads' }).click();
+  await expect(link).toBeHidden();
+});
+
+test('hides orphan tasks until enabled and attaches them when their parent appears', async ({
+  page,
+  request,
+}) => {
+  const attach = (attachedParentId: string) =>
+    request.post(`${fixtureUrl}/__fixture/update`, {
+      data: { task: { id: 'demo-running', attachedParentId } },
+    });
+  await attach('missing');
+  await page.goto('/');
+  const count = page.locator('#all-count');
+  await expect(count).toHaveText('4');
+  await page.locator('#status-trigger').click();
+  await page.getByLabel('Orphan Tasks').check();
+  await expect(count).toHaveText('5');
+  await page.locator('#reset-all-filters').click();
+  await expect(count).toHaveText('4');
+  await page.getByLabel('Orphan Tasks').check();
+  await page.locator('#done-status').click();
+  await attach('demo-waiting');
+  await expect(count).toHaveText('4');
+  await expect(page.locator('.thread-badge:visible')).toBeVisible();
+});

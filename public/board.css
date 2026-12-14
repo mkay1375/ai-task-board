@@ -1027,3 +1027,19 @@ body { min-width:280px; }
  .status-option{min-height:40px}
  .task-card .card-actions{gap:1px}
 }
+
+.thread-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;background:var(--tint);color:var(--accent);font-size:12px;font-weight:600;flex-shrink:0;margin-right:6px}
+.thread-badge:hover,.thread-badge[aria-expanded=true]{box-shadow:0 0 0 1px var(--accent)}
+.thread-badge .warning{color:var(--amber)}
+.thread-badge .progress{color:var(--blue)}
+.thread-menu{width:min(320px,calc(100vw - 24px));font-size:13px;overflow:hidden}
+.thread-heading,.thread-row{display:flex;align-items:center;gap:8px}
+.thread-heading{padding:9px 14px;border-bottom:1px solid var(--line);font-weight:600}
+.thread-heading span{background:var(--hover);color:var(--muted);font-size:12px;padding:1px 5px;border-radius:4px}
+.thread-heading button,.thread-row>.icon{margin-left:auto}
+.thread-list{padding:6px;max-height:min(300px,calc(var(--available-height,80vh) - 54px));overflow:auto;overscroll-behavior:contain}
+.thread-row{padding:8px;color:var(--ink);border-radius:6px;text-decoration:none}
+a.thread-row:hover,a.thread-row:focus-visible{background:var(--hover)}
+.thread-row strong{display:block;overflow-wrap:anywhere;font-weight:500;margin-bottom:3px}
+.thread-row>.icon{width:14px;color:var(--muted);flex-shrink:0}
+.compact-toolbar .filter-panel-body .today + .today{padding-top:14px}

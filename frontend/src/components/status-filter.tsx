@@ -17,6 +17,8 @@ interface StatusFilterProps extends SelectionProps {
   instances: Instance[];
   instance: string;
   onInstanceChange: (instance: string) => void;
+  showOrphans: boolean;
+  onOrphansChange: (value: boolean) => void;
   today: boolean;
   onTodayChange: (today: boolean) => void;
   onReset: () => void;
@@ -39,6 +41,8 @@ export function StatusFilter({
   onInstanceChange,
   today,
   onTodayChange,
+  showOrphans,
+  onOrphansChange,
   onReset,
 }: StatusFilterProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -49,7 +53,10 @@ export function StatusFilter({
   const selected = selection(statuses);
   const active = selected.length !== ids.length;
   const filterCount =
-    Number(active) + Number(Boolean(instance)) + Number(today);
+    Number(active) +
+    Number(Boolean(instance)) +
+    Number(today) +
+    Number(showOrphans);
   const counts = new Map<string, number>(ids.map((id) => [id, 0]));
   for (const entry of entries) {
     const id = entryStatusKey(entry);
@@ -179,6 +186,18 @@ export function StatusFilter({
               type="checkbox"
               checked={today}
               onChange={(event) => onTodayChange(event.target.checked)}
+            />
+          </label>
+          <label
+            className="today"
+            title="Include attached chats whose parent is unavailable"
+          >
+            <span>Orphan Tasks</span>
+            <input
+              id="orphan-tasks"
+              type="checkbox"
+              checked={showOrphans}
+              onChange={(event) => onOrphansChange(event.target.checked)}
             />
           </label>
           <label className="panel-label" htmlFor="instance-filter">

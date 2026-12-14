@@ -103,6 +103,26 @@ export function taskHighlight(previous, current) {
   return null;
 }
 
+// Group only loaded chats. Roots with missing parents or cycles stay available to the orphan filter.
+function groupAttachedThreads(entries) {
+  const byId = new Map(entries.map(entry => [entry.task.id, entry]));
+  return entries.filter(entry => {
+    if (!entry.task.attachedParentId) return true;
+    let root = entry;
+    const seen = new Set();
+    while (root.task.attachedParentId) {
+      if (seen.has(root)) return true;
+      seen.add(root);
+      const parent = byId.get(root.task.attachedParentId);
+      if (!parent || parent.task.instanceId !== entry.task.instanceId) break;
+      root = parent;
+    }
+    if (root === entry) return true;
+    (root.children ??= []).push(entry);
+    return false;
+  });
+}
+
 export function boardEntries(board) {
   const repositories = new Map((board.tasks || []).filter(task => task.repository && task.projectFolder)
     .map(task => [task.projectFolder, task]));
@@ -114,7 +134,7 @@ export function boardEntries(board) {
       repositoryUrl: task.repositoryUrl || (!task.repository || task.repository === project?.repository ? project?.repositoryUrl : undefined) };
   };
   return [...(board.todos || []).map((task, index) => ({ task: withProject(task), kind: 'todo', lane: 'todo', status: todoStatus(task), order: index })),
-    ...(board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) }))];
+    ...groupAttachedThreads((board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) })))];
 }
 
 export const taskStatusFilters = [
@@ -138,20 +158,24 @@ export function entryStatusKey(entry) {
   return 'other';
 }
 
-export function filterEntries(entries, { project = '', instance = '', today = true, search = '', attention = false, statuses = null, sort = 'status' } = {}, now = new Date()) {
+export function filterEntries(entries, { project = '', instance = '', today = true, showOrphans = false, search = '', attention = false, statuses = null, sort = 'status' } = {}, now = new Date()) {
   const day = date => new Date(date).toDateString();
   const sortTime = task => (sort === 'created' ? null : task.statusChangedAt) ?? task.createdAt ?? task.updatedAt ?? 0;
   const query = search.trim().toLocaleLowerCase();
   return entries.filter(entry => {
     const { task, kind, status } = entry;
-    return (!project || projectKey(task) === project)
+    // Attached entries left at the top level have no usable parent.
+    return (showOrphans || !task.attachedParentId)
+      && (!project || projectKey(task) === project)
       && (!instance || task.instanceId === instance)
       && (!attention || status.attention)
       && (statuses === null || statuses.includes(entryStatusKey(entry)))
       // Saved Todos have no activity timestamp and remain available on every day.
       && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
-        && day((task.updatedAt ?? task.createdAt) * 1000) === day(now)))
-      && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label]
+        && day((task.updatedAt ?? task.createdAt) * 1000) === day(now))
+        || entry.children?.some(child => day(child.task.updatedAt * 1000) === day(now)))
+      && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label,
+        ...(entry.children || []).map(child => child.task.title)]
         .filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
   })
     .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order

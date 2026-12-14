@@ -29,6 +29,7 @@ const data = [
   { ...common, id: 'chat', gitInfo: { originUrl: '${repo}', branch: 'main' } },
   { ...common, id: 'ambiguous', gitInfo: { originUrl: '${repo}', branch: 'main' } },
   { ...common, id: 'untied' },
+  { ...common, id: 'attached', attachedThreadParentId: 'untied' },
 ];
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params } = JSON.parse(line);
@@ -73,6 +74,7 @@ console.log(JSON.stringify(result));
     await board.refresh();
     const card = (id, current = board) => current.snapshot().tasks.find(task => task.id === `local-${id}`);
     assert.deepEqual(board.snapshot().sources, { codex: null, github: null });
+    assert.equal(card('attached').attachedParentId, 'local-untied');
     assert.equal(card('attachment').pullState, 'open');
     assert.equal(card('attachment').repositoryUrl, repo);
     assert.equal(card('branch').pullState, 'closed');

@@ -265,3 +265,19 @@ test('merged PRs have a distinct status and filter without changing lane resolut
   assert.equal(taskStatus({ ...task, resolvePulls: false, codexStatus: 'Codex running' }).label, 'Codex running');
   assert.equal(taskStatus({ ...task, resolvePulls: false, codexStatus: 'Waiting for input' }).attention, true);
 });
+
+test('attached chats follow the loaded parent across lanes and search with optional orphans', () => {
+  const entries = boardEntries({ tasks: [
+    { id: 'child', title: 'Filter dates', attachedParentId: 'parent', manualDone: true },
+    { id: 'parent', title: 'Report' },
+    { id: 'same', title: 'Report' },
+    { id: 'nested', attachedParentId: 'child' },
+    { id: 'orphan', attachedParentId: 'missing' },
+    { id: 'cycle', attachedParentId: 'cycle' },
+  ] });
+  assert.deepEqual(entries.map(entry => entry.task.id), ['parent', 'same', 'orphan', 'cycle']);
+  assert.deepEqual(filterEntries(entries, { today: false }).map(entry => entry.task.id), ['parent', 'same']);
+  assert.equal(filterEntries(entries, { today: false, showOrphans: true }).length, 4);
+  assert.deepEqual(entries[0].children.map(entry => entry.task.id), ['child', 'nested']);
+  assert.deepEqual(filterEntries(entries, { today: false, search: 'dates' }), [entries[0]]);
+});

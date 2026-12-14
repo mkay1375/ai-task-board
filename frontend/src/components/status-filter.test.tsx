@@ -62,6 +62,8 @@ function Harness({
         ]}
         instance={instance}
         onInstanceChange={setInstance}
+        showOrphans={false}
+        onOrphansChange={() => {}}
         today={today}
         onTodayChange={setToday}
         onReset={() => {

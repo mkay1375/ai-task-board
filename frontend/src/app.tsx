@@ -81,6 +81,7 @@ interface Filters {
   project: string;
   instance: string;
   today: boolean;
+  showOrphans?: boolean;
   search: string;
   attention: boolean;
   statuses: string[] | null;
@@ -295,6 +296,7 @@ export function BoardApp() {
   const statusFilter = useStatusFilterState();
   const [selectedProject, setSelectedProject] = useState('');
   const [instance, setInstance] = useState('');
+  const [showOrphans, setShowOrphans] = useState(false);
   const [today, setToday] = useState(true);
   const [search, setSearch] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
@@ -356,6 +358,7 @@ export function BoardApp() {
     project: selectedProject,
     instance,
     today,
+    showOrphans,
     search,
     attention: attentionOnly,
     statuses: statusFilter.statuses,
@@ -393,6 +396,7 @@ export function BoardApp() {
       shown.filters.project,
       shown.filters.instance,
       shown.filters.today,
+      shown.filters.showOrphans,
       shown.filters.search,
       shown.filters.attention,
       shown.filters.statuses,
@@ -449,6 +453,7 @@ export function BoardApp() {
       setSelectedProject('');
       setInstance('');
       setToday(false);
+      setShowOrphans(false);
       setSearch('');
       setAttentionOnly(false);
       statusFilter.reset();
@@ -1071,6 +1076,10 @@ export function BoardApp() {
                     onInstanceChange={(value) =>
                       changeFilters(() => setInstance(value))
                     }
+                    showOrphans={showOrphans}
+                    onOrphansChange={(value) =>
+                      changeFilters(() => setShowOrphans(value))
+                    }
                     today={today}
                     onTodayChange={(value) =>
                       changeFilters(() => setToday(value))
@@ -1078,6 +1087,7 @@ export function BoardApp() {
                     onReset={() =>
                       changeFilters(() => {
                         setToday(false);
+                        setShowOrphans(false);
                         setInstance('');
                         statusFilter.reset();
                       })

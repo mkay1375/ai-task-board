@@ -35,6 +35,7 @@ export interface AutoResolveState {
 }
 
 export interface Task {
+  attachedParentId?: string | null;
   id: string;
   instanceId: string;
   title: string;
@@ -87,6 +88,7 @@ export interface TaskStatus {
 }
 
 export interface TaskEntry {
+  children?: TaskEntry[];
   kind: 'chat' | 'todo';
   task: Task;
   lane: Lane;

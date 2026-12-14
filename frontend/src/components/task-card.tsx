@@ -12,6 +12,7 @@ import {
   type EditField,
   type TaskActions,
 } from '../lib/task-actions.ts';
+import { ChildThreads } from './child-threads.tsx';
 import { Icon } from './icon.tsx';
 import {
   AutoResolveControl,
@@ -212,6 +213,7 @@ export function TaskCard({
             </span>
           </div>
         </TaskOpen>
+        <ChildThreads entry={entry} board={board} actions={actions} />
         {kind === 'chat' && !taskIsDone(task) && (
           <AutoResolveControl
             task={task}
@@ -530,6 +532,7 @@ export function TaskListEntry({
           <StatusView entry={entry} board={board} pending={pending} />
           <span className="list-instance">{instanceName(board, task)}</span>
         </div>
+        <ChildThreads entry={entry} board={board} actions={actions} />
         {choices.alternate && (
           <TaskOpen
             entry={entry}

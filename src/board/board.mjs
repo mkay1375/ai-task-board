@@ -7,7 +7,7 @@ import { isDone, taskStatus, taskAutoResolveEnabled } from '../../public/board-m
 import { attachedPulls, findPull, localRepository, mentionedPulls, pullUrl, readPull, repoKey, repository } from '../integrations/github.mjs';
 
 const refreshDiscoveryMs = 5 * 60 * 1000;
-const localFields = ['title', 'titlePending', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount', 'pullSuggestions'];
+const localFields = ['attachedParentId', 'title', 'titlePending', 'project', 'projectFolder', 'mainProjectFolder', 'repo', 'branch', 'createdAt', 'updatedAt', 'codexStatus', 'turn', 'userMessageCount', 'pullSuggestions'];
 const githubFields = ['pull', 'linkSource', 'match', 'pullState', 'mergedAt', 'pullTitle', 'githubError'];
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const statusKey = task => [task.codexStatus ?? null, task.pullState ?? null, taskStatus(task).label,
@@ -143,10 +143,12 @@ export async function createBoard(stateFile, historyDays, instances, host, { tod
           projectFolders.set(thread.cwd, mainProjectFolder(thread.cwd));
         }
         const mainFolder = thread.mainProjectFolder || await projectFolders.get(thread.cwd) || null;
-        const title = thread.name?.trim() || thread.preview?.trim();
+        const emptyChild = thread.attachedThreadParentId && activity.userMessageCount === 0 && activity.status === 'Activity unavailable';
+        const title = thread.name?.trim() || (emptyChild ? 'Untitled thread' : thread.preview?.trim());
         const task = {
           ...previous, id, threadId: thread.id, instanceId: instance.id,
           title: (title || 'Untitled Codex chat').slice(0, 240),
+          attachedParentId: thread.attachedThreadParentId ? `${instance.id}-${thread.attachedThreadParentId}` : null,
           titlePending: !title,
           project: basename(mainFolder || thread.cwd || '') || 'Codex',
           projectFolder: thread.cwd || null,
