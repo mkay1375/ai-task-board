@@ -769,12 +769,6 @@ export function BoardApp() {
             </span>
             AI Task Board
           </a>
-          <div className="workspace">
-            <div className="workspace-avatar">W</div>
-            <div className="workspace-name">
-              My workspace<small>Personal workspace</small>
-            </div>
-          </div>
           <nav aria-label="Task views">
             <button
               className={

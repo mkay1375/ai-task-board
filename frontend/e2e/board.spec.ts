@@ -25,6 +25,7 @@ test('preserves the board layout, list view, and search shortcut', async ({
   page,
 }) => {
   await openBoard(page);
+  await expect(page.locator('#home-link + nav #all-projects')).toBeVisible();
   await expect(page.locator('#lane-open .task-card')).toHaveCount(3);
   await expect(page.locator('#lane-later')).toHaveClass(/column-collapsed/);
   await expect(page.locator('#lane-resolved')).toHaveClass(/column-collapsed/);
