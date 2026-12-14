@@ -271,7 +271,33 @@ it('distinguishes filter counts and clears every filter from the empty state', a
   expect(el('#all-count').textContent).toBe('2');
   expect(document.activeElement).toBe(el('#search'));
 });
-it('shows an undo toast when a pending automatic resolution finishes', async () => {
+it('plays one sweep per board update that moves existing tasks between lanes', async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  const first = snapshot();
+  data.board = first;
+  await render();
+  data.board = structuredClone(first);
+  await render();
+  expect(play).not.toHaveBeenCalled();
+
+  for (const flags of [
+    { later: true },
+    { later: false, manualDone: true },
+    { later: false, manualDone: false },
+  ]) {
+    data.board = {
+      ...first,
+      tasks: first.tasks.map((task) => ({ ...task, ...flags })),
+    };
+    await render();
+  }
+  expect(play).toHaveBeenCalledTimes(3);
+});
+
+it('shows automatic resolution Undo even when playback is blocked', async () => {
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, 'play')
+    .mockRejectedValue(new DOMException('Playback blocked', 'NotAllowedError'));
   const first = snapshot();
   first.tasks[0].autoResolve = {
     state: 'pending',
@@ -289,6 +315,7 @@ it('shows an undo toast when a pending automatic resolution finishes', async () 
     ),
   };
   await render();
+  expect(play).toHaveBeenCalledOnce();
   expect(el('#toast').hidden).toBe(false);
   expect(el('#toast-text').textContent).toBe(
     'Quick task automatically moved to Resolved.',
