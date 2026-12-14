@@ -670,8 +670,10 @@ test('imports legacy browser preferences once without writing them and preserves
   expect(state.preferences).not.toHaveProperty('unrelated-setting');
   await page.locator('#settings').click();
   await expect(page.locator('.settings-scope')).toHaveText(
-    'Card click and appearance preferences are saved on this board.',
+    'Card click, sound, and appearance preferences are saved on this board.',
   );
+  await expect(page.locator('#sound-enabled')).toBeChecked();
+  await page.locator('#sound-enabled').uncheck();
   await page.locator('#card-click-codex').check();
   await page.locator('#appearance-section summary').click();
   await page.locator('#theme').selectOption('system');
@@ -696,6 +698,8 @@ test('imports legacy browser preferences once without writing them and preserves
   expect(
     await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))),
   ).toEqual(legacy);
+  await page.locator('#settings').click();
+  await expect(page.locator('#sound-enabled')).not.toBeChecked();
 });
 
 test('keeps failed durable preference selections editable and retries them before closing settings', async ({
@@ -714,11 +718,13 @@ test('keeps failed durable preference selections editable and retries them befor
     data: {
       path: '/api/preferences',
       error: 'Preference storage unavailable.',
-      times: 2,
+      // Each preference queues a write that can retry the failed batch.
+      times: 3,
     },
   });
   await page.locator('#settings').click();
   await page.locator('#card-click-details').check();
+  await page.locator('#sound-enabled').uncheck();
   await page.locator('#appearance-section summary').click();
   await page.locator('#theme').selectOption('dark');
   await page
@@ -730,6 +736,7 @@ test('keeps failed durable preference selections editable and retries them befor
   await expect(page.locator('#settings-dialog')).toBeVisible();
   await expect(page.locator('#card-click-details')).toBeChecked();
   await expect(page.locator('#theme')).toHaveValue('dark');
+  await expect(page.locator('#sound-enabled')).not.toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
   await page
     .getByRole('button', { name: 'Save settings', exact: true })
@@ -741,6 +748,7 @@ test('keeps failed durable preference selections editable and retries them befor
   ).json();
   expect(state.preferences).toMatchObject({
     'ai-board-theme': 'dark',
+    'ai-board-sound': 'false',
     'ai-board-card-click': 'details',
   });
   expect(

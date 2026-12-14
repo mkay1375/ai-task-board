@@ -294,6 +294,20 @@ it('plays one sweep per board update that moves existing tasks between lanes', a
   expect(play).toHaveBeenCalledTimes(3);
 });
 
+it('keeps lane changes silent when sound is disabled', async () => {
+  preferenceStorage.setItem('ai-board-sound', 'false');
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  const first = snapshot();
+  data.board = first;
+  await render();
+  data.board = {
+    ...first,
+    tasks: first.tasks.map((task) => ({ ...task, later: true })),
+  };
+  await render();
+  expect(play).not.toHaveBeenCalled();
+});
+
 it('shows automatic resolution Undo even when playback is blocked', async () => {
   const play = vi
     .spyOn(HTMLMediaElement.prototype, 'play')

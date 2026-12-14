@@ -5,6 +5,7 @@ import { preferenceStorage } from '../../../public/preferences.js';
 export interface BrowserPreferences {
   cardClick: CardClickPreference;
   theme: ThemePreference;
+  soundEnabled: boolean;
 }
 
 export function readPreferences(): BrowserPreferences {
@@ -18,7 +19,11 @@ export function readPreferences(): BrowserPreferences {
     const saved = preferenceStorage.getItem('ai-board-theme');
     if (saved === 'light' || saved === 'dark') theme = saved;
   } catch {}
-  return { cardClick, theme };
+  let soundEnabled = true;
+  try {
+    soundEnabled = preferenceStorage.getItem('ai-board-sound') !== 'false';
+  } catch {}
+  return { cardClick, theme, soundEnabled };
 }
 
 export async function savePreferences(
@@ -26,9 +31,10 @@ export async function savePreferences(
   next: BrowserPreferences,
 ): Promise<void> {
   try {
-    // Reassert both values so Save can retry a write with an uncertain result.
+    // Reassert all values so Save can retry a write with an uncertain result.
     preferenceStorage.setItem('ai-board-card-click', next.cardClick);
     preferenceStorage.setItem('ai-board-theme', next.theme);
+    preferenceStorage.setItem('ai-board-sound', String(next.soundEnabled));
     await preferenceStorage.whenSaved();
   } catch {
     throw new Error(

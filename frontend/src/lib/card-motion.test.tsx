@@ -283,7 +283,7 @@ it('keeps task highlights anchored to activity changes and expires after 1.8 sec
   const root = createRoot(container);
   let highlights = new Map<string, { kind: string; startedAt: number }>();
   function Harness({ entries }: { entries: TaskEntry[] }) {
-    highlights = useTaskHighlights(entries);
+    highlights = useTaskHighlights(entries, false);
     return null;
   }
   const running: TaskEntry = {

@@ -340,7 +340,7 @@ export function BoardApp() {
       ),
     [board],
   );
-  const highlights = useTaskHighlights(liveEntries);
+  const highlights = useTaskHighlights(liveEntries, preferences.soundEnabled);
   const displayedHighlights = useRef(highlights);
   // React must keep card classes stable while the drag controller owns the lift.
   // Releasing the lift uses the live map, including highlights that expired meanwhile.
@@ -1442,6 +1442,7 @@ export function BoardApp() {
         onSaved={load}
         cardClick={preferences.cardClick}
         theme={preferences.theme}
+        soundEnabled={preferences.soundEnabled}
         onPreferencesChange={preferences.onSaved}
         notify={notify}
       />

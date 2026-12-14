@@ -30,6 +30,7 @@ interface SettingsDialogProps {
   onSaved: () => void | Promise<void>;
   cardClick: CardClickPreference;
   theme: ThemePreference;
+  soundEnabled: boolean;
   onPreferencesChange: (preferences: BrowserPreferences) => void;
   notify: (message: string) => void;
 }
@@ -245,6 +246,7 @@ export function SettingsDialog({
   onSaved,
   cardClick,
   theme,
+  soundEnabled,
   onPreferencesChange,
   notify,
 }: SettingsDialogProps) {
@@ -252,12 +254,13 @@ export function SettingsDialog({
   const [instances, setInstances] = useState<InstanceDraft[]>([]);
   const [click, setClick] = useState(cardClick);
   const [appearance, setAppearance] = useState(theme);
+  const [sound, setSound] = useState(soundEnabled);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [sections, setSections] = useState<Record<string, boolean>>({});
   const savingRef = useRef(false);
-  const latest = useRef({ board, cardClick, theme });
-  latest.current = { board, cardClick, theme };
+  const latest = useRef({ board, cardClick, theme, soundEnabled });
+  latest.current = { board, cardClick, theme, soundEnabled };
   const dialog = useNativeDialog(open, onClose, !saving);
   const nextInstance = useRef(0);
   useLayoutEffect(() => {
@@ -267,6 +270,7 @@ export function SettingsDialog({
     setInstances(instanceDrafts(current.board?.instances || []));
     setClick(current.cardClick);
     setAppearance(current.theme);
+    setSound(current.soundEnabled);
     setError('');
   }, [open]);
   const showSection = (id: string, expanded = true) =>
@@ -287,7 +291,11 @@ export function SettingsDialog({
     savingRef.current = true;
     setSaving(true);
     setError('');
-    const preferences = { cardClick: click, theme: appearance };
+    const preferences = {
+      cardClick: click,
+      theme: appearance,
+      soundEnabled: sound,
+    };
     try {
       await request(
         '/api/instances',
@@ -317,7 +325,7 @@ export function SettingsDialog({
           },
         }),
       );
-      await savePreferences({ cardClick, theme }, preferences);
+      await savePreferences({ cardClick, theme, soundEnabled }, preferences);
       onPreferencesChange(preferences);
       onClose();
       await onSaved();
@@ -423,10 +431,21 @@ export function SettingsDialog({
               <Icon name="info" />
               <span>Tasks without a linked Codex chat still open details.</span>
             </p>
-            <p className="settings-scope">
-              Card click and appearance preferences are saved on this board.
-            </p>
           </fieldset>
+          <label className="instance-toggle sound-setting">
+            <input
+              id="sound-enabled"
+              type="checkbox"
+              checked={sound}
+              disabled={saving}
+              onChange={(event) => setSound(event.target.checked)}
+            />
+            Play a sound when tasks move between lanes
+          </label>
+          <p className="settings-scope">
+            Card click, sound, and appearance preferences are saved on this
+            board.
+          </p>
           <div className="settings-sections">
             <SettingsSection
               active={open}

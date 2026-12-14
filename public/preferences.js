@@ -1,5 +1,5 @@
 export const preferenceKeys = [
-  'ai-board-theme', 'ai-board-card-click', 'ai-board-sort', 'ai-board-sidebar',
+  'ai-board-theme', 'ai-board-sound', 'ai-board-card-click', 'ai-board-sort', 'ai-board-sidebar',
   'ai-board-sidebar-width', 'ai-board-status-filter', 'ai-board-collapsed-projects',
   'ai-board-collapsed-columns', 'ai-board-task-preferences',
 ];

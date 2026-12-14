@@ -311,7 +311,10 @@ export interface TaskHighlightState {
   kind: 'attention' | 'complete';
   startedAt: number;
 }
-export function useTaskHighlights(entries: readonly TaskEntry[]) {
+export function useTaskHighlights(
+  entries: readonly TaskEntry[],
+  soundEnabled: boolean,
+) {
   const previous = useRef<Map<string, TaskEntry> | null>(null);
   const sweep = useRef<HTMLAudioElement | null>(null);
   const active = useRef(new Map<string, TaskHighlightState>());
@@ -364,7 +367,7 @@ export function useTaskHighlights(entries: readonly TaskEntry[]) {
         changed = true;
       }
     previous.current = current;
-    if (moved) {
+    if (moved && soundEnabled) {
       const audio = (sweep.current ??= new Audio(
         new URL('../assets/soft-sweep.wav', import.meta.url).href,
       ));
@@ -373,7 +376,7 @@ export function useTaskHighlights(entries: readonly TaskEntry[]) {
       void audio.play().catch(() => {});
     }
     if (changed) setHighlights(new Map(active.current));
-  }, [entries]);
+  }, [entries, soundEnabled]);
   useLayoutEffect(
     () => () => {
       timers.current.forEach((timer) => clearTimeout(timer));

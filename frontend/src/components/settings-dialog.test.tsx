@@ -76,6 +76,7 @@ function Harness({ snapshot }: { snapshot: BoardSnapshot }) {
         onSaved={saved}
         cardClick={preferences.cardClick}
         theme={preferences.theme}
+        soundEnabled={preferences.soundEnabled}
         onPreferencesChange={preferences.onSaved}
         notify={() => {}}
       />
@@ -397,8 +398,10 @@ it('retains the preference draft after a durable save failure and requeues the s
   expect(persistence.writes).toEqual([
     'ai-board-card-click',
     'ai-board-theme',
+    'ai-board-sound',
     'ai-board-card-click',
     'ai-board-theme',
+    'ai-board-sound',
   ]);
   expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
   expect(document.documentElement.dataset.theme).toBe('dark');
