@@ -50,6 +50,7 @@ fn profile_identity_and_concurrent_edits() -> Result<()> {
         notify: Box::new(|| {}),
         local: mpsc::sync_channel(1).0,
         git: mpsc::sync_channel(1).0,
+        refresh_remote: Default::default(),
     });
     let id = text(&demo["id"]);
     request(&e, "later", id, json!({"later":true}))?;

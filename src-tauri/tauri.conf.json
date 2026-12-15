@@ -3,7 +3,7 @@
   "productName": "AI Task Board",
   "version": "0.1.0",
   "identifier": "com.mkay1375.aitaskboard",
-  "plugins": {"updater":{"pubkey":"","endpoints":[]}},
+  "plugins": {"updater":{"pubkey":"","endpoints":[],"requireSignedVersion":true}},
   "build": {
     "frontendDist": "../frontend/dist",
     "beforeBuildCommand": "npm run build"

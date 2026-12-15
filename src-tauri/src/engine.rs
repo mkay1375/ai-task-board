@@ -1,3 +1,4 @@
+mod watches;
 use crate::{board::*, discovery, lifecycle::*, platform};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -14,6 +15,7 @@ pub struct Engine {
     notify: Box<dyn Fn() + Send + Sync>,
     local: mpsc::SyncSender<()>,
     git: mpsc::SyncSender<()>,
+    refresh_remote: std::sync::atomic::AtomicBool,
 }
 impl Engine {
     pub fn start(
@@ -29,10 +31,12 @@ impl Engine {
             notify: Box::new(notify),
             local,
             git,
+            refresh_remote: Default::default(),
         });
         for (remote, queue) in [(false, listen), (true, github)] {
             let weak = Arc::downgrade(&engine);
             thread::spawn(move || {
+                let mut watches = watches::Watches::default();
                 let mut previous = vec![];
                 let mut tick = 0;
                 loop {
@@ -52,12 +56,17 @@ impl Engine {
                                 return engine.github();
                             }
                             tick += 1;
-                            let files = fingerprint(&engine.lock().profiles);
+                            let profiles = engine.lock().profiles.clone();
+                            watches.update(&profiles, weak.clone());
+                            let files = fingerprint(&profiles);
                             if forced || files != previous || tick >= 15 || engine.due()? {
                                 previous = files;
                                 tick = 0;
                                 engine.sync()?;
-                                if forced {
+                                if engine
+                                    .refresh_remote
+                                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+                                {
                                     let _ = engine.git.try_send(());
                                 }
                             }
@@ -90,6 +99,8 @@ impl Engine {
         (self.change)(b.revision);
     }
     fn refresh(&self) {
+        self.refresh_remote
+            .store(true, std::sync::atomic::Ordering::Release);
         let _ = self.local.try_send(());
     }
     fn due(&self) -> Result<bool> {

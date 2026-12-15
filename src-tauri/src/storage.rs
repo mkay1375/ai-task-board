@@ -101,6 +101,7 @@ fn copy_tables(from: &Connection, to: &Connection) -> Result<()> {
         }
     }
     if v < 2 {
+        to.execute("UPDATE tasks SET payload=json_set(payload,'$.instanceId',instance_id,'$.threadId',thread_id) WHERE json_extract(payload,'$.instanceId') IS NULL OR json_extract(payload,'$.threadId') IS NULL",[])?;
         // Older payloads can omit the two indexed fields. The v1 columns
         // already contain the resolved profile and native session ID.
         to.execute("INSERT INTO task_sessions SELECT id,'local','codex',instance_id,thread_id FROM tasks WHERE instance_id IS NOT NULL AND thread_id IS NOT NULL",[])?;
@@ -203,7 +204,7 @@ impl Store {
                 store.save_setting("desktop-import", &json!(input))?;
             }
         }
-        store.instances()?;
+        crate::platform::profiles(store.instances()?)?;
         store.preferences()?;
         for name in ["settings", "column-layout"] {
             let setting = store.setting(name)?;

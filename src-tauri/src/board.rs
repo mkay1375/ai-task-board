@@ -156,6 +156,10 @@ impl Board {
                 if task["pull"].is_object() && !items.contains(&task["pull"]) {
                     items.push(task["pull"].clone())
                 }
+                items.retain(|pull| {
+                    task["repo"].is_null()
+                        || discovery::repo_key(pull) == discovery::repo_key(&task["repo"])
+                });
                 task["pullSuggestions"] = json!(items);
                 clear_pull(&mut task);
                 store.put("tasks", &task)?;
@@ -318,7 +322,14 @@ impl Board {
         }
         for mut patch in incoming {
             let id = &ids[&format!("{}-{}", text(&p["id"]), text(&patch["threadId"]))];
-            let old = rows.remove(id).unwrap_or_default();
+            // Several sessions may refer to one local task. Only the latest session
+            // supplies the display fields for this batch. Never drop manual fields.
+            let old = rows.get(id).cloned().unwrap_or_default();
+            if old["threadId"] != patch["threadId"]
+                && old["updatedAt"].as_f64() > patch["updatedAt"].as_f64()
+            {
+                continue;
+            }
             let unchanged = old["revision"] == before.get(id).unwrap_or(&Value::Null)["revision"];
             let mut t = if old.is_null() {
                 json!({"id":id})
@@ -351,6 +362,7 @@ impl Board {
                 reconcile(&mut t, &old, &self.settings, now())
             }
             notify |= active(&old) && !active(&t);
+            rows.insert(id.clone(), t.clone());
             self.write(&old, t)?;
         }
         tx.commit()?;

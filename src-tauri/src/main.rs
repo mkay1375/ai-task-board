@@ -291,7 +291,16 @@ fn main() {
                 })
                 .build(),
         )
-        .setup(|app| setup(app).map_err(Into::into))
+        .setup(|app| {
+            if let Err(error) = setup(app) {
+                eprintln!("Startup failed: {error:#}");
+                if std::env::var_os("AI_BOARD_DATA_DIR").is_none() {
+                    alert(&format!("{error:#}"))
+                }
+                app.handle().exit(1);
+            }
+            Ok(())
+        })
         .on_window_event(|w, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
