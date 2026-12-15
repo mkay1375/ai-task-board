@@ -35,7 +35,7 @@ On a disposable Mac account with no real chats, credentials or other running boa
 scripts/smoke-desktop.sh '/Applications/AI Task Board.app'
 ```
 
-The harness starts the binary in a temporary home with an empty PATH, blank profile and isolated data. It skips the import dialog, checks for an initialized database, samples for backend children and TCP listeners, and terminates its own process. This does not disable networking or exercise the WebView controls.
+The harness starts the binary in a temporary home with an empty PATH, synthetic profile and isolated data. It skips the import dialog, checks WebView preference IPC, a second launch and a live synthetic title update, samples for backend children and TCP listeners, and terminates its own process. This does not disable networking or exercise the WebView controls.
 
 Also test on a clean Mac without build tools. Open the installed app from Finder, verify first-run onboarding and empty state, close and reopen from the tray, launch twice and quit. Exercise a cold import using only synthetic profiles. Check both profiles, notes, Todo order, lane changes, settings and interrupted sends after restart. Verify no orphan process after quit. Record architecture, OS, bytes, effective profile, which packages launched and failures. Keep PR artifacts internal. Unsigned packages are for controlled development tests only.
 
