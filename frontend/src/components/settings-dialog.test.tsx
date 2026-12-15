@@ -50,7 +50,6 @@ function board(): BoardSnapshot {
     columnLayout: null,
     pollSeconds: 60,
     tasks: [],
-    todos: [],
     instances: [{ id: 'demo', name: 'Codex', enabled: true, custom: false }],
     autoResolve: {
       enabled: false,

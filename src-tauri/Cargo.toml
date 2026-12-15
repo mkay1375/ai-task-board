@@ -10,7 +10,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
-tauri-plugin-notification = "2"
 tauri-plugin-updater = {version="2", default-features=false, features= ["native-tls", "zip"] }
 anyhow = "1"
 chrono = "0.4"
@@ -28,6 +27,9 @@ notify = { version = "8", default-features = false, features = ["macos_fsevent"]
 tungstenite = "0.28"
 objc2-app-kit = { version="0.3", default-features=false, features= ["NSRunningApplication", "NSWorkspace", "libc"] }
 objc2-foundation = { version="0.3", default-features=false, features= ["NSAppleEventDescriptor", "NSString", "NSArray", "NSURL", "NSError", "objc2-core-services", "NSDate", "libc"] }
+objc2-user-notifications = "0.3"
+block2 = "0.6"
+objc2 = "0.6"
 
 [profile.release]
 opt-level = "z"

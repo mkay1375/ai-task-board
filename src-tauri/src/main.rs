@@ -4,6 +4,7 @@ mod discovery;
 mod engine;
 mod ipc;
 mod lifecycle;
+mod notifications;
 mod platform;
 mod storage;
 
@@ -11,7 +12,6 @@ use anyhow::{ensure, Context, Result};
 use board::{Board, Input};
 use engine::Engine;
 use serde::Serialize;
-use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -23,7 +23,6 @@ use tauri::{
     AppHandle, Emitter, Manager,
 };
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Serialize)]
@@ -64,7 +63,7 @@ macro_rules! commands {
             }
         )*
         fn builder() -> tauri::Builder<tauri::Wry> {
-            tauri::Builder::default().invoke_handler(tauri::generate_handler![$($name,)*external_link])
+            tauri::Builder::default().invoke_handler(tauri::generate_handler![$($name,)*external_link, notifications::notifications])
         }
     }
 }
@@ -78,22 +77,16 @@ commands!(
     instances(Vec<ipc::Fields>) -> ipc::Instances,
     open_codex(ipc::Url) -> ipc::Requested,
     projects(()) -> Vec<ipc::Project>,
-    models(()) -> Vec<ipc::Model>,
-    skills(ipc::Folder) -> Vec<ipc::Skill>,
     history_more(Option<ipc::Fields>) -> board::Snapshot,
     refresh(Option<ipc::Fields>) -> ipc::Refreshing,
-    create_todo(ipc::Create) -> ipc::Created,
     open_terminal(Option<ipc::Fields>) -> ipc::Requested,
     note(ipc::Note) -> board::Snapshot,
     rename(ipc::Title) -> board::Snapshot,
-    send_todo(Option<ipc::Fields>) -> board::Snapshot,
-    remove_todo(Option<ipc::Fields>) -> board::Snapshot,
     auto_resolve(ipc::Override) -> board::Snapshot,
     cancel_auto_resolve(ipc::Countdown) -> board::Snapshot,
     later(ipc::Hold) -> board::Snapshot,
     done(ipc::Completion) -> board::Snapshot,
     pull(ipc::Pull) -> board::Snapshot,
-    todo_detail(()) -> ipc::Fields,
     conversation(()) -> ipc::Transcript,
 );
 
@@ -192,7 +185,6 @@ async fn update(app: AppHandle) -> Result<()> {
 }
 fn setup(app: &mut tauri::App) -> Result<()> {
     let b = open_board(app.handle())?;
-    let enabled = b.store.setting("notifications")? == true;
     let handle = app.handle().clone();
     let notifier = handle.clone();
     let engine = Engine::start(
@@ -201,19 +193,11 @@ fn setup(app: &mut tauri::App) -> Result<()> {
             let _ = handle.emit("board-changed", revision);
         },
         move || {
-            if notifier.try_state::<Arc<Engine>>().is_some_and(|e| {
-                e.lock()
-                    .store
-                    .setting("notifications")
-                    .ok()
-                    .is_some_and(|v| v == true)
-            }) {
-                let _ = notifier
-                    .notification()
-                    .builder()
-                    .title("AI Task Board")
-                    .body("Task activity changed.")
-                    .show();
+            if notifier
+                .try_state::<Arc<Engine>>()
+                .is_some_and(|e| notifications::enabled(&e.lock().store))
+            {
+                notifications::send();
             }
         },
     );
@@ -225,14 +209,6 @@ fn setup(app: &mut tauri::App) -> Result<()> {
         "Open at Login",
         true,
         app.autolaunch().is_enabled().unwrap_or(false),
-        None::<&str>,
-    )?;
-    let notify = CheckMenuItem::with_id(
-        app,
-        "notify",
-        "Private Notifications",
-        true,
-        enabled,
         None::<&str>,
     )?;
     let configured =
@@ -249,7 +225,7 @@ fn setup(app: &mut tauri::App) -> Result<()> {
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(app, "quit", "Quit AI Task Board", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &login, &notify, &updates, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &login, &updates, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().context("Missing icon")?.clone())
         .menu(&menu)
@@ -266,11 +242,6 @@ fn setup(app: &mut tauri::App) -> Result<()> {
                             manager.disable()?
                         }
                     }
-                    "notify" => app
-                        .state::<Arc<Engine>>()
-                        .lock()
-                        .store
-                        .save_setting("notifications", &Value::Bool(notify.is_checked()?))?,
                     "update" if configured => {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
@@ -294,7 +265,6 @@ fn main() {
     let result = builder()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation")

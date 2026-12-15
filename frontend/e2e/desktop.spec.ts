@@ -19,6 +19,8 @@ test('desktop subscribes before reading, sends native edits and reloads on revis
   await page.addInitScript((snapshot) => {
     let listener: ((arg: unknown) => void) | undefined;
     let revision = 1;
+    let notifications = false;
+    let deny = true;
     const board = () => ({ ...snapshot, revision });
     Object.assign(window, {
       isTauri: true,
@@ -30,13 +32,14 @@ test('desktop subscribes before reading, sends native edits and reloads on revis
         },
         async invoke(
           name: string,
-          args: { input: { body: { note: string } } },
+          args: { value?: boolean; input: { body: { note: string } } },
         ) {
           await (
             window as unknown as {
               recordCommand: (n: string, i: unknown) => Promise<void>;
             }
-          ).recordCommand(name, args.input);
+          ).recordCommand(name, args?.input ?? args?.value);
+
           switch (name) {
             case 'plugin:event|listen':
               return 1;
@@ -46,6 +49,16 @@ test('desktop subscribes before reading, sends native edits and reloads on revis
               return {};
             case 'column_layout':
               return { columnLayout: snapshot.columnLayout };
+            case 'settings':
+            case 'instances':
+              return board();
+            case 'notifications':
+              if (args?.value && deny) {
+                deny = false;
+                throw 'Allow notifications in System Settings.';
+              }
+              notifications = args?.value ?? notifications;
+              return notifications;
             case 'board':
               return board();
             case 'note': {
@@ -89,4 +102,33 @@ test('desktop subscribes before reading, sends native edits and reloads on revis
   await expect
     .poll(() => calls.filter((c) => c.name === 'board').length)
     .toBeGreaterThan(1);
+
+  const settings = page.getByRole('button', { name: 'Board settings' });
+  const alerts = page.locator('#notifications-enabled');
+  const save = page.getByRole('button', { name: 'Save settings' });
+  await settings.click();
+  await expect(alerts).toBeEnabled();
+  await expect(alerts).not.toBeChecked();
+  await alerts.check();
+  await page.locator('#cancel-settings').click();
+  await settings.click();
+  await expect(alerts).not.toBeChecked();
+  await alerts.check();
+  await save.click();
+  await expect(page.locator('#settings-error')).toContainText(
+    'System Settings',
+  );
+  await save.click();
+  await settings.click();
+  await expect(alerts).toBeChecked();
+  await alerts.uncheck();
+  await save.click();
+  await settings.click();
+  await expect(alerts).toBeEnabled();
+  await expect(alerts).not.toBeChecked();
+  expect(
+    calls
+      .filter((c) => c.name === 'notifications' && typeof c.input === 'boolean')
+      .map((c) => c.input),
+  ).toEqual([true, true, false]);
 });
