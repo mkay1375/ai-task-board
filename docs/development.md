@@ -2,7 +2,7 @@
 
 Build on a Mac with Apple command-line tools, stable Rust, Node 24 and npm. Run `npm ci`, `npm run build`, then `cargo run --manifest-path src-tauri/Cargo.toml` for a local native build. Use a synthetic home and isolated app directory for testing. See [release checks](release.md) for both DMG targets and the restricted-PATH smoke script.
 
-The packaged executable embeds frontend/dist. Tauri uses the system WebView. The window listens for a committed revision before requesting a snapshot. Every invalidation fetches a full snapshot, so gaps and wake-ups converge without replay. The web transport is for development and tests only. Run `npm run dev:fixture` and `npm run dev:frontend` in separate terminals for a synthetic board.
+Start conversations in Codex. The board has no command for submitting prompts. Schema v3 removes legacy Todo storage. Keep old drafts out of imports and snapshots. The packaged executable embeds frontend/dist. Tauri uses the system WebView. The window listens for a committed revision before requesting a snapshot. Every invalidation fetches a full snapshot, so gaps and wake-ups converge without replay. The web transport is for development and tests only. Run `npm run dev:fixture` and `npm run dev:frontend` in separate terminals for a synthetic board.
 
 | Area | Location |
 | --- | --- |
@@ -10,7 +10,7 @@ The packaged executable embeds frontend/dist. Tauri uses the system WebView. The
 | Board state, mutation handling and timers | board.rs, engine.rs and lifecycle.rs |
 | SQLite schema, recovery and preferences | storage.rs |
 | Local Codex, transcript, rollout evidence and GitHub | discovery.rs and discovery/ |
-| Profile actions and shared daemon RPC | platform.rs and platform/ |
+| Profile-specific links, Terminal and project lookup | platform.rs and platform/ |
 | WebView transport, components and pure helpers | frontend/src and public |
 | Browser and IPC fixtures | frontend/e2e and test |
 

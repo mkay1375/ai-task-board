@@ -6,7 +6,7 @@ fn turn(entry: &Value) -> &Value {
     entry.get("turn").unwrap_or(entry)
 }
 pub(super) fn conversation(profile: &Value, thread: &str, cursor: Option<&str>) -> Result<Value> {
-    let mut rpc = crate::platform::rpc(profile, true)?;
+    let mut rpc = crate::platform::rpc(profile)?;
     let page=rpc.call("thread/turns/list",json!({"threadId":thread,"cursor":cursor,"limit":6,"sortDirection":"desc","itemsView":"full"}))?;
     let messages = arr(&page["data"])
         .iter()
@@ -98,7 +98,7 @@ fn activity(request: &mut Request, thread: &Value, task: &mut Value) -> Vec<Stri
     arr(&page["data"]).iter().map(answers).collect()
 }
 pub(super) fn discover(profile: &Value, since: i64) -> Result<Vec<Value>> {
-    let mut rpc = crate::platform::rpc(profile, true)?;
+    let mut rpc = crate::platform::rpc(profile)?;
     let mut call = |method: &str, args| rpc.call(method, args);
     let mut threads = vec![];
     pages(

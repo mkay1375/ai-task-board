@@ -115,11 +115,11 @@ test('waiting and failed tasks stay visible for attention even when a PR is open
   assert.equal(taskStatus({ pullState: 'closed' }).label, 'PR closed without merging');
 });
 
-test('new chats and Todos share the existing project while Git metadata is still syncing', () => {
+test('new chats share the existing project while Git metadata is still syncing', () => {
   const board = { tasks: [
     { id: 'existing', projectFolder: '/a/ai-task-board', repository: 'owner/ai-task-board', repositoryUrl: 'https://github.example.com/owner/ai-task-board' },
     { id: 'new', projectFolder: '/a/ai-task-board', repository: null },
-  ], todos: [{ id: 'todo', cwd: '/a/ai-task-board', status: 'draft' }] };
+  ] };
   assert.equal(groupProjects(boardEntries(board)).length, 1);
   assert.equal(groupProjects(boardEntries(board))[0].key, 'owner/ai-task-board');
   assert.equal(board.tasks[1].repository, null);
@@ -150,10 +150,10 @@ test('open status groups prioritize attention, completed turns, and running with
   assert.equal(entries[0].task.id, 'running');
 });
 
-test('combined filters preserve all Todos, original project keys, and merged completion rules', () => {
+test('combined filters preserve original project keys, and merged completion rules', () => {
   const now = new Date(2026, 11, 3, 12);
   const today = now.getTime() / 1000;
-  const board = { todos: [{ id: 'todo', cwd: '/a/ai-task-board', title: 'Saved task', instanceId: 'business', status: 'draft' }], tasks: [
+  const board = { tasks: [
     { id: 'active', project: 'ai-task-board', projectFolder: '/a/ai-task-board', instanceId: 'business', title: 'Waiting task', updatedAt: today, codexStatus: 'Waiting for input' },
     { id: 'merged', project: 'other', projectFolder: '/b/other', instanceId: 'personal', updatedAt: today, pullState: 'merged' },
     { id: 'closed', project: 'other', instanceId: 'business', updatedAt: today - 86400, pullState: 'closed' },
@@ -161,10 +161,10 @@ test('combined filters preserve all Todos, original project keys, and merged com
   const entries = boardEntries(board);
   assert.equal(entries.find(e => e.task.id === 'merged').lane, 'resolved');
   assert.equal(entries.find(e => e.task.id === 'closed').lane, 'open');
-  assert.deepEqual(filterEntries(entries, { project: '/a/ai-task-board', search: 'AI Task Board', instance: 'business' }, now).map(e => e.task.id), ['active', 'todo']);
+  assert.deepEqual(filterEntries(entries, { project: '/a/ai-task-board', search: 'AI Task Board', instance: 'business' }, now).map(e => e.task.id), ['active']);
   assert.deepEqual(filterEntries(entries, { attention: true }, now).map(e => e.task.id), ['active']);
-  assert.equal(filterEntries(entries, { today: false }, now).length, 4);
-  assert.equal(groupProjects(filterEntries(entries, {}, now)).find(g => g.name === 'AI Task Board').entries.length, 2);
+  assert.equal(filterEntries(entries, { today: false }, now).length, 3);
+  assert.equal(groupProjects(filterEntries(entries, {}, now)).find(g => g.name === 'AI Task Board').entries.length, 1);
 });
 
 test('Later tasks remain visible across days while keeping project and search filters', () => {
@@ -180,19 +180,17 @@ test('Later tasks remain visible across days while keeping project and search fi
   assert.equal(filterEntries(entries, { search: 'unrelated' }, now).length, 0);
 });
 
-test('sorts chats by latest status change, falls back to creation, and preserves Todo ordering', () => {
+test('sorts chats by latest status change and falls back to creation', () => {
   const entries = boardEntries({ tasks: [
     { id: 'newer-chat', createdAt: 200, updatedAt: 900 },
     { id: 'changed', createdAt: 100, statusChangedAt: 300 },
     { id: 'same-change-newer', createdAt: 150, statusChangedAt: 300 },
     { id: 'legacy', createdAt: 250 },
     { id: 'missing-date' },
-  ], todos: [{ id: 'first-todo' }, { id: 'second-todo' }] });
+  ] });
   const sorted = filterEntries(entries, { today: false });
   assert.deepEqual(sorted.filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
     ['same-change-newer', 'changed', 'legacy', 'newer-chat', 'missing-date']);
-  assert.deepEqual(sorted.filter(entry => entry.kind === 'todo').map(entry => entry.task.id),
-    ['second-todo', 'first-todo']);
   assert.deepEqual(filterEntries(entries, { today: false, sort: 'created' })
     .filter(entry => entry.kind === 'chat').map(entry => entry.task.id),
   ['legacy', 'newer-chat', 'same-change-newer', 'changed', 'missing-date']);

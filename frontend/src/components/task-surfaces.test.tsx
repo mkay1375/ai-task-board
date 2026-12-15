@@ -32,7 +32,6 @@ const snapshot = (): BoardSnapshot => ({
     maxUserMessages: 3,
   },
   tasks: [],
-  todos: [],
   pollSeconds: 60,
 });
 const entry = (): TaskEntry => ({
@@ -288,7 +287,7 @@ it('shows only the alternate footer action for the primary card-click preference
         )!
         .click(),
     );
-    expect(controller.openTerminal).toHaveBeenLastCalledWith(item.task, 'chat');
+    expect(controller.openTerminal).toHaveBeenLastCalledWith(item.task);
   }
 });
 

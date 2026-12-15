@@ -107,7 +107,6 @@ function snapshot(): BoardSnapshot {
       shortTaskSeconds: 120,
       maxUserMessages: 3,
     },
-    todos: [],
     tasks: [
       {
         id: 'first',

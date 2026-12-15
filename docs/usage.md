@@ -1,20 +1,22 @@
 # User guide
 
-AI Task Board runs locally on your Mac. Close the window to keep syncing in the background. Use the menu bar icon to reopen or quit, start at login or opt in to private notifications. A chat appears in **Open** when the board discovers it. When GitHub confirms its linked PR was closed or merged, it shows a cancellable countdown before moving to **Resolved**. In **Board settings → Auto-resolve tasks**, turn off **Auto-resolve closed or merged PRs** to keep these tasks open. This option is on by default and covers both merged PRs and PRs closed without merging. Turning it off cancels pending PR countdowns and prevents quick-answer rules from resolving closed or merged PR tasks; tasks already marked or auto-resolved stay resolved. Completed answers that take less than two minutes get a 30-second progress bar by default before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**. In **Board settings**, you can change the countdown (1–3600 seconds), set the short-task limit (1–86400 seconds, default 120), set the maximum user messages per session (0–1000000, default 3), or disable auto-resolve. Sessions with more than the configured message count stay open even when their latest answer is quick; closed or merged PRs still qualify regardless of message count when their option is enabled. Set the maximum to 0 to keep user conversations open. Lowering it cancels time-based countdowns that exceed the new limit. Existing saved countdown preferences are preserved. Settings persist across restarts. Delay changes apply to new countdowns; disabling cancels pending countdowns.
+AI Task Board runs locally on your Mac. Close the window to keep syncing in the background. Use the menu bar icon to reopen the board, quit or enable **Open at Login**.
 
-## Creating and opening tasks
+To receive alerts, open **Board settings**, select **Show macOS notifications when tasks stop running** and save. Notifications are off by default. They omit conversation titles, paths and messages. If alerts do not appear, check System Settings → Notifications.
+
+A chat appears in **Open** when the board discovers it. When GitHub confirms its linked PR was closed or merged, it shows a cancellable countdown before moving to **Resolved**. In **Board settings → Auto-resolve tasks**, turn off **Auto-resolve closed or merged PRs** to keep these tasks open. This option is on by default and covers both merged PRs and PRs closed without merging. Turning it off cancels pending PR countdowns and prevents quick-answer rules from resolving closed or merged PR tasks; tasks already marked or auto-resolved stay resolved. Completed answers that take less than two minutes get a 30-second progress bar by default before moving to **Resolved** automatically; use **Cancel** to keep one in **Open**. In **Board settings**, you can change the countdown (1–3600 seconds), set the short-task limit (1–86400 seconds, default 120), set the maximum user messages per session (0–1000000, default 3), or disable auto-resolve. Sessions with more than the configured message count stay open even when their latest answer is quick; closed or merged PRs still qualify regardless of message count when their option is enabled. Set the maximum to 0 to keep user conversations open. Lowering it cancels time-based countdowns that exceed the new limit. Existing saved countdown preferences are preserved. Settings persist across restarts. Delay changes apply to new countdowns; disabling cancels pending countdowns.
+
+## Opening chats and projects
 
 Click a task card or task name in List to open its linked chat in Codex. This is the default. In **Board settings**, choose **Open details** under **When I click a task card** to open task details instead. The card footer and list-row shortcut show only the other action: **Open details** when card clicks open Codex, or **Open in Codex** when card clicks open details. Tasks without a linked chat always open details and omit this shortcut. The choice is saved on this board and survives reloads; **Cancel** leaves the saved choice unchanged. Review requests, notes, renaming, Terminal, and PR controls keep their own actions.
 
-![Board settings with Open in Codex selected and expandable configuration sections](images/board-settings-light.jpg)
+![Board settings with Open in Codex selected and macOS notifications off](images/notification-settings.png)
 
 [View Board settings in dark appearance](images/board-settings-dark.jpg).
 
 Use **Go to project** in the sidebar (or **⌘K / Ctrl+K**) to search all saved projects across enabled Codex instances by name or folder, even when they have no tasks today. Click a result or use the arrow keys and Enter to open Codex for a new conversation in that folder. Each result shows its instance and path. Project lists are cached for one minute; **Refresh** reloads them immediately. If an instance is unavailable, available projects remain searchable.
 
-Use **Add task** in the sidebar to choose a project from the selected Codex instance, then **Save draft** to keep a Todo or **Send to Codex** to save and dispatch it immediately. Choose a model to see its supported reasoning levels, or leave **Codex default** and **Model default** to use the instance’s settings. Model choices load from the selected instance. Saved Todos retain these choices for later dispatch. Leave the title blank to generate it with AI using that instance, or enter your own title. Use the skills control to attach enabled skills for the selected project. Sending starts a new chat, which moves to Open when it syncs. The board uses the selected profile’s Codex permissions. For interactive requests such as approvals, open the chat in Codex. Opening a task never interrupts its turn. Dispatch uses a shared App Server connection so the desktop and board can access the same running chat. Completed turns release the App Server subscription automatically. Open **Outbox** to review a saved draft, send it or remove it. If a send is unconfirmed, check Codex before retrying.
-
-![Adding a synthetic task in the desktop app](images/desktop-composer.png)
+Start conversations and respond to approval requests in Codex. New conversations appear automatically when the selected profile syncs.
 
 **Open Terminal** on a task card, list row, or in task details opens macOS Terminal in that task’s saved working directory, including its worktree. The folder must still exist on the Mac.
 
@@ -99,7 +101,7 @@ Select fields and their open menus follow the active theme in browsers that supp
 
 ## Renaming tasks
 
-Open a task’s details and choose **Rename task** to change its title. Saved and uncertain Todos use the new title when sent to Codex. Imported chats keep a board-specific name across syncs and restarts; their Codex chat names are unchanged. Todos being sent can be renamed once they appear as chats.
+Open a task’s details and choose **Rename task** to change its title. The board keeps your chosen title across syncs and restarts. The Codex conversation keeps its original name.
 
 ## Automatic resolution
 
@@ -155,8 +157,7 @@ board context. Cards without notes use no extra row. In task details,
 Use the tick or Ctrl/Cmd+Enter to save a note and the cross or Escape to cancel.
 Clear its text and save to remove it. Longer notes have a three-line preview with
 **Show more**.
-Notes are saved locally with the board and follow a dispatched Todo into its
-chat. They are searchable and are kept separate from the prompt sent to Codex.
+Notes are searchable and saved locally with the board. Editing a note leaves the Codex conversation unchanged.
 
 Screenshots with synthetic tasks: [compact cards](images/compact-notes-light.jpg),
 [note editor](images/compact-notes-editor-dark.jpg), and

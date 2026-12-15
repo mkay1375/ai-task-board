@@ -10,10 +10,10 @@ use std::{
 use uuid::Uuid;
 
 mod desktop;
+mod projects;
+pub use projects::projects;
 mod transport;
 pub use transport::rpc;
-mod actions;
-pub use actions::{dispatch, models, projects, skills, title};
 
 fn absolute(path: &str) -> bool {
     path.len() <= 4096 && Path::new(path).is_absolute() && !path.contains('\0')

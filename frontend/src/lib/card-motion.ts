@@ -97,8 +97,6 @@ function capture(root: HTMLElement, reduced: boolean): Positions {
       copy: element.cloneNode(true) as HTMLElement,
     };
     positions.set(key, position);
-    if (element.dataset.motionAlias)
-      positions.set(element.dataset.motionAlias, position);
   }
   return positions;
 }

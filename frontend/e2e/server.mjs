@@ -42,7 +42,6 @@ export function createSnapshot() {
       widthMode: 'full',
       revision: 1,
     },
-    todos: [],
     tasks: [
       task('demo-running', 'Improve keyboard navigation', 'Codex running', {
         turn: { id: 'turn-running', startedAt: now - 90000 },

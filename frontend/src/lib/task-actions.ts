@@ -29,20 +29,14 @@ export interface TaskActions {
     location?: string,
   ) => Promise<void>;
   cancelAutoResolve: (task: Task) => Promise<void>;
-  editTask: (
-    task: Task,
-    field: EditField,
-    value: string,
-    kind?: TaskEntry['kind'],
-  ) => Promise<void>;
-  openTerminal: (task: Task, kind?: TaskEntry['kind']) => Promise<void>;
+  editTask: (task: Task, field: EditField, value: string) => Promise<void>;
+  openTerminal: (task: Task) => Promise<void>;
   linkPull: (task: Task, url: string | null) => Promise<void>;
 }
 export const laneNames: Record<Lane, string> = {
   open: 'Open',
   later: 'On Hold',
   resolved: 'Resolved',
-  todo: 'Todo',
 };
 const messageOf = (error: unknown) =>
   error instanceof Error
@@ -127,9 +121,7 @@ export function useTaskActions({
     async (task: Task, lane: Lane, focusRole?: string) => {
       if (pendingRef.current.has(task.id)) return;
       const entries = boardEntries(current.current.board || {}) as TaskEntry[];
-      const previous = entries.find(
-        (entry) => entry.kind === 'chat' && entry.task.id === task.id,
-      )?.lane;
+      const previous = entries.find((entry) => entry.task.id === task.id)?.lane;
       if (!previous || previous === lane) return;
       begin(task, lane);
       try {
@@ -178,9 +170,7 @@ export function useTaskActions({
             const control = card?.querySelector<HTMLElement>(selector);
             const destination = (
               boardEntries(current.current.board || {}) as TaskEntry[]
-            ).find(
-              (entry) => entry.kind === 'chat' && entry.task.id === task.id,
-            )?.lane;
+            ).find((entry) => entry.task.id === task.id)?.lane;
             (control?.getClientRects().length
               ? control
               : document.querySelector<HTMLElement>(
@@ -333,16 +323,9 @@ export function useTaskActions({
     [save],
   );
   const editTask = useCallback(
-    async (
-      task: Task,
-      field: EditField,
-      value: string,
-      kind: TaskEntry['kind'] = 'chat',
-    ) => {
+    async (task: Task, field: EditField, value: string) => {
       await save(
-        '/api/' +
-          (kind === 'todo' ? 'todos' : 'tasks') +
-          '/' +
+        '/api/tasks/' +
           encodeURIComponent(task.id) +
           '/' +
           (field === 'title' ? 'rename' : 'note'),
@@ -351,36 +334,29 @@ export function useTaskActions({
     },
     [save],
   );
-  const openTerminal = useCallback(
-    async (task: Task, kind: TaskEntry['kind'] = 'chat') => {
-      if (
-        terminalRef.current.has(task.id) ||
-        pendingRef.current.has(task.id) ||
-        !(task.cwd || task.projectFolder)
-      )
-        return;
-      terminalRef.current.add(task.id);
+  const openTerminal = useCallback(async (task: Task) => {
+    if (
+      terminalRef.current.has(task.id) ||
+      pendingRef.current.has(task.id) ||
+      !(task.cwd || task.projectFolder)
+    )
+      return;
+    terminalRef.current.add(task.id);
+    setTerminalPending(new Set(terminalRef.current));
+    try {
+      await request(
+        '/api/tasks/' + encodeURIComponent(task.id) + '/open-terminal',
+        post({}),
+      );
+      setError('');
+    } catch (failure) {
+      setError(messageOf(failure));
+      current.current.notify(messageOf(failure));
+    } finally {
+      terminalRef.current.delete(task.id);
       setTerminalPending(new Set(terminalRef.current));
-      try {
-        await request(
-          '/api/' +
-            (kind === 'todo' ? 'todos' : 'tasks') +
-            '/' +
-            encodeURIComponent(task.id) +
-            '/open-terminal',
-          post({}),
-        );
-        setError('');
-      } catch (failure) {
-        setError(messageOf(failure));
-        current.current.notify(messageOf(failure));
-      } finally {
-        terminalRef.current.delete(task.id);
-        setTerminalPending(new Set(terminalRef.current));
-      }
-    },
-    [],
-  );
+    }
+  }, []);
   const linkPull = useCallback(
     async (task: Task, url: string | null) => {
       await save('/api/tasks/' + encodeURIComponent(task.id) + '/pull', {

@@ -16,7 +16,6 @@ function snapshot(title = 'Example task'): BoardSnapshot {
     columnLayout: null,
     instances: [],
     tasks: [{ id: 'example', instanceId: 'demo', title }],
-    todos: [],
     autoResolve: {
       enabled: true,
       resolvePulls: true,

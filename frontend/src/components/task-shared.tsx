@@ -529,7 +529,7 @@ export function TerminalButton({
       disabled={disabled || !(task.cwd || task.projectFolder) || busy}
       aria-busy={busy}
       onClick={() => {
-        void actions.openTerminal(task, entry.kind);
+        void actions.openTerminal(task);
       }}
     >
       <Icon name="terminal" />
@@ -607,7 +607,6 @@ export function usePendingFocus(
 }
 export function InlineEditor({
   task,
-  kind = 'chat',
   field,
   actions,
   onFinish,
@@ -615,7 +614,6 @@ export function InlineEditor({
   detail = false,
 }: {
   task: Task;
-  kind?: TaskEntry['kind'];
   field: EditField;
   actions: TaskActions;
   onFinish: () => void;
@@ -657,7 +655,7 @@ export function InlineEditor({
         onPendingChange?.(true);
         setError('');
         try {
-          await actions.editTask(task, field, text, kind);
+          await actions.editTask(task, field, text);
           onFinish();
         } catch (failure) {
           setError(
@@ -783,7 +781,6 @@ export function TaskNote({
       {editing ? (
         <InlineEditor
           task={task}
-          kind={entry.kind}
           field="note"
           actions={actions}
           onFinish={onFinish}

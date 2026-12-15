@@ -20,18 +20,9 @@ record!(Hold { later: bool });
 record!(Completion { done: bool });
 record!(Override {enabled:Option<bool>});
 record!(Countdown { turn_id: String });
-record!(Folder {
-    instance_id: String,
-    cwd: String
-});
 record!(Configure {
     auto_resolve: Value
 });
-record!(Create {
-    instance_id:String,title:Option<String>,prompt:String,cwd:String,
-    skills:Vec<String>,model:Option<String>,reasoning_effort:Option<String>,send:Option<bool>
-});
-record!(Created { id: String });
 record!(Refreshing { refreshing: bool });
 record!(Requested { requested: bool });
 record!(Instances {instances:Vec<Value>});
@@ -43,17 +34,6 @@ record!(Project {
     name: String,
     path: String,
     project_open_url: Value
-});
-record!(Skill {
-    name: String,
-    path: String,
-    description: Value
-});
-record!(Model {
-    model: String,
-    display_name: Value,
-    supported_reasoning_efforts: Value,
-    default_reasoning_effort: Value
 });
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

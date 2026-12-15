@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { desktop } from '../lib/desktop.ts';
 import {
   useEffect,
   useLayoutEffect,
@@ -254,6 +256,8 @@ export function SettingsDialog({
   const [instances, setInstances] = useState<InstanceDraft[]>([]);
   const [click, setClick] = useState(cardClick);
   const [appearance, setAppearance] = useState(theme);
+  const [notifications, setNotifications] = useState<boolean | null>(null);
+  const initialNotifications = useRef<boolean | null>(null);
   const [sound, setSound] = useState(soundEnabled);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -272,6 +276,23 @@ export function SettingsDialog({
     setAppearance(current.theme);
     setSound(current.soundEnabled);
     setError('');
+    if (!desktop) return;
+    let cancelled = false;
+    setNotifications(null);
+    initialNotifications.current = null;
+    void invoke<boolean>('notifications').then(
+      (enabled) => {
+        if (cancelled) return;
+        initialNotifications.current = enabled;
+        setNotifications(enabled);
+      },
+      () => {
+        if (!cancelled) setError('Could not load notification settings.');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
   const showSection = (id: string, expanded = true) =>
     setSections((previous) => ({ ...previous, [id]: expanded }));
@@ -326,6 +347,17 @@ export function SettingsDialog({
         }),
       );
       await savePreferences({ cardClick, theme, soundEnabled }, preferences);
+      if (
+        notifications !== null &&
+        notifications !== initialNotifications.current
+      ) {
+        await invoke('notifications', { value: notifications }).catch(
+          (error: unknown) => {
+            throw new Error(String(error));
+          },
+        );
+        initialNotifications.current = notifications;
+      }
       onPreferencesChange(preferences);
       onClose();
       await onSaved();
@@ -442,6 +474,24 @@ export function SettingsDialog({
             />
             Play a sound when tasks move between lanes
           </label>
+          {desktop && (
+            <>
+              <label className="instance-toggle sound-setting">
+                <input
+                  id="notifications-enabled"
+                  type="checkbox"
+                  checked={notifications === true}
+                  disabled={saving || notifications === null}
+                  onChange={(event) => setNotifications(event.target.checked)}
+                />
+                Show macOS notifications when tasks stop running
+              </label>
+              <p className="settings-help">
+                Alerts hide task titles and messages. macOS may ask for
+                permission when you save.
+              </p>
+            </>
+          )}
           <p className="settings-scope">
             Card click, sound, and appearance preferences are saved on this
             board.

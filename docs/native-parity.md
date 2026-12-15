@@ -5,10 +5,11 @@ Baseline 8cd85c4. Compare synthetic examples in frontend/e2e/server.mjs with the
 - Board and events → revisioned snapshot, subscribe before read, wake and recovery reload.
 - Preferences, settings, layout, instances → private validated SQLite writes.
 - History and refresh → today then seven-day increments through 365, independent Codex and GitHub readers.
-- Chat, projects, models and skills → enabled profile and paginated transcript.
+- Chat and projects → enabled profile and paginated transcript.
 - Open Codex and terminal → validated native launch.
-- Todo create, detail, send and remove → persist before dispatch, recover interrupted attempts and redact lists.
-- Note and rename → task or draft, retain overrides on refresh.
+- Legacy Todos → drop the old table and skip imported drafts. No composer, outbox or submission commands.
+- Note and rename → retain task overrides on refresh.
+- Notifications → opt in through Board settings. Keep alerts free of chat content and paths.
 - Done, Later, auto-resolve override and cancellation → preserve manual intent, resume on new work, controlled deadlines.
 - Pull → verify before replacement, clear and rediscover, preserve suggestions and cancel on reopen.
 - Exclude connector claim, completion and HTTP routes from desktop.

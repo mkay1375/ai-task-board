@@ -185,7 +185,7 @@ impl Engine {
                 json!({"githubError":true})
             });
             let mut b = self.lock();
-            let current = b.find(false, text(&old["id"]))?;
+            let current = b.find(text(&old["id"]))?;
             if ["revision", "pull", "repo", "branch"]
                 .iter()
                 .any(|k| current[*k] != old[*k])
@@ -207,55 +207,9 @@ impl Engine {
         self.publish(&mut b);
         Ok(())
     }
-    fn send(self: &Arc<Self>, b: &mut Board, mut row: Value) -> Result<()> {
-        ensure!(
-            matches!(row["status"].as_str(), Some("draft" | "uncertain")),
-            "Conflict: Todo is already sending or sent."
-        );
-        let p = profile(&b.profiles, &row["instanceId"])?.clone();
-        row["status"] = json!("sending");
-        row["error"] = Value::Null;
-        b.store.put("todos", &row)?;
-        let engine = self.clone();
-        thread::spawn(move || {
-            row.as_object_mut().unwrap().remove("note");
-            let result = platform::dispatch(&p, &row);
-            let mut b = engine.lock();
-            let update = || -> Result<()> {
-                let mut latest = b.find(true, text(&row["id"]))?;
-                match result {
-                    Ok(res) => {
-                        latest["threadId"] = res["threadId"].clone();
-                        latest["status"] = json!(if res["uncertain"] == true {
-                            "uncertain"
-                        } else {
-                            "sent"
-                        });
-                    }
-                    Err(e) => {
-                        latest["status"] = json!(if e.to_string().contains("did not respond") {
-                            "uncertain"
-                        } else {
-                            "draft"
-                        });
-                        latest["error"] = json!(e.to_string());
-                    }
-                }
-                b.store.put("todos", &latest)
-            };
-            if update().is_err() {
-                b.sources["board"] =
-                    json!("Could not save dispatch result. Check Codex before retrying.")
-            }
-            engine.publish(&mut b);
-            engine.refresh();
-        });
-        Ok(())
-    }
     pub fn execute(self: &Arc<Self>, action: &str, input: Input) -> Result<Value> {
         let mut b = self.lock();
         let v = input.body;
-        let todo = input.todo;
         let id = input.id.as_deref().unwrap_or_default();
         let mut reply = None;
         match action {
@@ -285,49 +239,17 @@ impl Engine {
                 drop(b);
                 return platform::open(&profiles, field(&v["url"], 32768)?);
             }
-            "projects" | "skills" | "models" => {
+            "projects" => {
                 let instance = input
                     .instance_id
                     .map(Value::String)
-                    .unwrap_or_else(|| v["instanceId"].clone());
+                    .context("Choose a Codex instance.")?;
                 let p = profile(&b.profiles, &instance)?.clone();
                 drop(b);
-                return match action {
-                    "projects" => platform::projects(&p),
-                    "models" => platform::models(&p),
-                    _ => platform::skills(&p, field(&v["cwd"], 4096)?),
-                };
-            }
-            "create_todo" => {
-                let p = profile(&b.profiles, &v["instanceId"])?.clone();
-                drop(b);
-                let row = draft(&v, &p)?;
-                b = self.lock();
-                ensure!(
-                    profile(&b.profiles, &v["instanceId"])? == &p,
-                    "Conflict: profile changed"
-                );
-                reply = Some(json!({"id":row["id"]}));
-                if v["send"] == true {
-                    self.send(&mut b, row)?
-                } else {
-                    b.store.put("todos", &row)?
-                }
-            }
-            "todo_detail" => return b.find(true, id),
-            "send_todo" => {
-                let row = b.find(true, id)?;
-                self.send(&mut b, row)?;
-            }
-            "remove_todo" => {
-                ensure!(
-                    b.find(true, id)?["status"] != "sending",
-                    "Conflict: dispatch in progress"
-                );
-                b.store.remove("todos", id)?;
+                return platform::projects(&p);
             }
             "conversation" | "open_terminal" => {
-                let row = b.find(action == "open_terminal" && todo, id)?;
+                let row = b.find(id)?;
                 let p = profile(&b.profiles, &row["instanceId"])?.clone();
                 drop(b);
                 if action == "open_terminal" {
@@ -354,13 +276,9 @@ impl Engine {
                 return Ok(value);
             }
             _ => {
-                ensure!(
-                    !todo || matches!(action, "note" | "rename"),
-                    "Invalid Todo operation"
-                );
-                let mut old = b.find(todo, id)?;
+                let mut old = b.find(id)?;
                 let mut t = old.clone();
-                if !todo && action != "note" {
+                if action != "note" {
                     profile(&b.profiles, &t["instanceId"])?;
                 }
                 match action {
@@ -373,12 +291,7 @@ impl Engine {
                         t["note"] = json!(note.trim());
                     }
                     "rename" => {
-                        ensure!(
-                            !todo || matches!(t["status"].as_str(), Some("draft" | "uncertain")),
-                            "Conflict: Todo cannot be renamed."
-                        );
-                        t[if todo { "title" } else { "customTitle" }] =
-                            json!(field(&v["title"], 240)?.trim());
+                        t["customTitle"] = json!(field(&v["title"], 240)?.trim());
                     }
                     "done" | "later" => {
                         let value = v[action].as_bool().context("Expected boolean")?;
@@ -423,7 +336,7 @@ impl Engine {
                                 "Could not verify the PR. Check the link and GitHub access.",
                             )?;
                             b = self.lock();
-                            let latest = b.find(false, id)?;
+                            let latest = b.find(id)?;
                             profile(&b.profiles, &latest["instanceId"])?;
                             ensure!(
                                 latest["revision"] == old["revision"]
@@ -441,15 +354,11 @@ impl Engine {
                     }
                     _ => anyhow::bail!("Unknown command"),
                 }
-                if todo {
-                    b.store.put("todos", &t)?
-                } else {
-                    t["revision"] = json!(old["revision"]
-                        .as_u64()
-                        .unwrap_or_default()
-                        .saturating_add(1));
-                    b.write(&old, t)?;
-                }
+                t["revision"] = json!(old["revision"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_add(1));
+                b.write(&old, t)?;
             }
         }
         self.publish(&mut b);

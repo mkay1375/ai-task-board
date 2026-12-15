@@ -37,8 +37,6 @@ import type {
   Task,
   TaskEntry,
 } from './lib/types.ts';
-import { desktop } from './lib/desktop.ts';
-import { TodoPanel } from './components/todo-panel.tsx';
 import { Icon } from './components/icon.tsx';
 import { Button } from './components/ui/button.tsx';
 import { SettingsDialog } from './components/settings-dialog.tsx';
@@ -69,7 +67,6 @@ const emptyBoard: BoardSnapshot = {
   columnLayout: null,
   instances: [],
   tasks: [],
-  todos: [],
   pollSeconds: 60,
   autoResolve: {
     enabled: true,
@@ -336,10 +333,7 @@ export function BoardApp() {
     return handler;
   };
   const liveEntries = useMemo(
-    () =>
-      (boardEntries(board || {}) as TaskEntry[]).filter(
-        (entry) => entry.kind === 'chat',
-      ),
+    () => boardEntries(board || {}) as TaskEntry[],
     [board],
   );
   const highlights = useTaskHighlights(liveEntries, preferences.soundEnabled);
@@ -384,10 +378,7 @@ export function BoardApp() {
   const shown = model.current;
   const shownBoard = shown.board || emptyBoard;
   const entries = useMemo(
-    () =>
-      (boardEntries(shown.board || {}) as TaskEntry[]).filter(
-        (entry) => entry.kind === 'chat',
-      ),
+    () => boardEntries(shown.board || {}) as TaskEntry[],
     [shown.board],
   );
   const day = useDay();
@@ -772,14 +763,6 @@ export function BoardApp() {
             AI Task Board
           </a>
           <nav aria-label="Task views">
-            {desktop && board && (
-              <TodoPanel
-                board={board}
-                instance={instance || target?.instanceId}
-                folder={folder}
-                reload={load}
-              />
-            )}
             <button
               className={
                 'nav-item' +
