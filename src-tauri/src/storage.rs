@@ -1,0 +1,750 @@
+//! Single-writer board state. Imports rebuild only known tables in a private
+//! sibling file. No source triggers, connector queues or host caches cross over.
+use anyhow::{ensure, Context, Result};
+use fs2::FileExt;
+use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File, OpenOptions, Permissions},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    path::Path,
+};
+use tempfile::NamedTempFile;
+
+const SCHEMA: &str = "
+CREATE TABLE migrations(name TEXT PRIMARY KEY) STRICT;
+CREATE TABLE tasks(id TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload)),
+    instance_id TEXT, thread_id TEXT, updated_at REAL NOT NULL, later INTEGER NOT NULL, position INTEGER NOT NULL) STRICT;
+CREATE INDEX tasks_position ON tasks(position);
+CREATE INDEX tasks_instance_updated ON tasks(instance_id, updated_at);
+CREATE INDEX tasks_instance_later ON tasks(instance_id, later);
+CREATE TABLE task_sessions(task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    environment TEXT NOT NULL, harness TEXT NOT NULL, profile TEXT NOT NULL, native_id TEXT NOT NULL,
+    PRIMARY KEY(environment,harness,profile,native_id)) STRICT;
+CREATE INDEX task_sessions_owner ON task_sessions(task_id);
+CREATE TABLE todos(id TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload)),
+    instance_id TEXT, thread_id TEXT, status TEXT, position INTEGER NOT NULL) STRICT;
+CREATE INDEX todos_position ON todos(position);
+CREATE TABLE instances(id TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
+CREATE TABLE settings(key TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
+CREATE TABLE browser_preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
+CREATE TABLE browser_preferences_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
+";
+
+pub struct Store {
+    pub db: Connection,
+    _lock: File,
+}
+
+fn connect(path: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")?;
+    Ok(db)
+}
+
+fn version(db: &Connection) -> Result<i64> {
+    let version = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    ensure!(version <= 2, "Board database requires a newer app.");
+    Ok(version)
+}
+
+fn verify(db: &Connection) -> Result<()> {
+    let result: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    ensure!(result == "ok", "Board integrity check failed");
+    ensure!(
+        !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+        "Broken board references"
+    );
+    Ok(())
+}
+
+fn copy_tables(from: &Connection, to: &Connection) -> Result<()> {
+    let v = version(from)?;
+    ensure!((0..=2).contains(&v), "Invalid board version");
+    verify(from)?;
+    for (table, columns) in [
+        ("migrations", "name"),
+        (
+            "tasks",
+            "id,payload,instance_id,thread_id,updated_at,later,position",
+        ),
+        ("todos", "id,payload,instance_id,thread_id,status,position"),
+        ("settings", "key,payload"),
+        ("instances", "id,payload"),
+        ("browser_preferences", "key,value"),
+        ("browser_preferences_meta", "key,value"),
+        (
+            "task_sessions",
+            "task_id,environment,harness,profile,native_id",
+        ),
+    ] {
+        let exists = from
+            .prepare("SELECT 1 FROM sqlite_schema WHERE name=? AND type='table'")?
+            .exists([table])?;
+        if table == "task_sessions" && v < 2 {
+            continue;
+        }
+        if !exists && (table.starts_with("browser_") || (v == 0 && table != "tasks")) {
+            continue;
+        }
+        ensure!(exists, "Missing board table {table}");
+        let mut query = from.prepare(&format!("SELECT {columns} FROM {table} ORDER BY rowid"))?;
+        let n = query.column_count();
+        let mut rows = query.query([])?;
+        let marks = vec!["?"; n].join(",");
+        let mut insert = to.prepare(&format!("INSERT INTO {table} VALUES({marks})"))?;
+        while let Some(row) = rows.next()? {
+            let values = (0..n)
+                .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            insert.execute(params_from_iter(values))?;
+        }
+    }
+    if v < 2 {
+        // Older payloads can omit the two indexed fields. The v1 columns
+        // already contain the resolved profile and native session ID.
+        to.execute("INSERT INTO task_sessions SELECT id,'local','codex',instance_id,thread_id FROM tasks WHERE instance_id IS NOT NULL AND thread_id IS NOT NULL",[])?;
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn open(dir: &Path, import: Option<&Path>) -> Result<Self> {
+        Self::open_with_profile(dir, import, "local")
+    }
+    pub fn open_with_profile(dir: &Path, import: Option<&Path>, legacy_id: &str) -> Result<Self> {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        ensure!(
+            dir.symlink_metadata()?.is_dir(),
+            "Invalid application data directory"
+        );
+        fs::set_permissions(dir, Permissions::from_mode(0o700))?;
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(dir.join("board.lock"))?;
+        lock.try_lock_exclusive()
+            .context("Another app is using the board")?;
+        let path = dir.join("board.sqlite");
+        let existing = path.try_exists()?;
+        let source = import.map(fs::canonicalize).transpose()?;
+        if existing {
+            ensure!(path.symlink_metadata()?.is_file(), "Invalid database path");
+            fs::set_permissions(&path, Permissions::from_mode(0o600))?;
+            let db = connect(&path)?;
+            if version(&db)? == 2 {
+                let store = Self { db, _lock: lock };
+                if let Some(source) = source {
+                    ensure!(
+                        store.setting("desktop-import")? == json!(source),
+                        "Cannot overwrite an existing board"
+                    );
+                }
+                store.recover()?;
+                return Ok(store);
+            }
+            ensure!(
+                source.is_none(),
+                "Upgrade the existing board before importing"
+            );
+            let backup = tempfile::Builder::new()
+                .prefix("backup-")
+                .suffix(".sqlite")
+                .tempfile_in(dir)?;
+            db.backup("main", backup.path(), None)?;
+            backup.as_file().sync_all()?;
+            backup.keep()?;
+        }
+        let stage = NamedTempFile::new_in(dir)?;
+        let store = Self {
+            db: connect(stage.path())?,
+            _lock: lock,
+        };
+        let tx = store.db.unchecked_transaction()?;
+        tx.execute_batch(SCHEMA)?;
+        if let Some(input) = source.as_deref().or(existing.then_some(path.as_path())) {
+            let folder = if input.is_dir() {
+                input
+            } else {
+                input.parent().context("Invalid board path")?
+            };
+            let custom = input.is_file() && input.extension().is_some_and(|s| s == "json");
+            let database = if custom || input.is_dir() {
+                folder.join("board.sqlite")
+            } else {
+                input.to_owned()
+            };
+            let sqlite = database.try_exists()?;
+            if sqlite {
+                ensure!(
+                    database.symlink_metadata()?.is_file(),
+                    "Invalid source database"
+                );
+                for suffix in ["-journal", "-wal", "-shm"] {
+                    let mut journal = database.as_os_str().to_owned();
+                    journal.push(suffix);
+                    ensure!(
+                        !Path::new(&journal).try_exists()?,
+                        "Stop the old board and close its SQLite journal before importing"
+                    );
+                }
+                let old = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                old.execute_batch("PRAGMA trusted_schema=OFF; BEGIN")?;
+                copy_tables(&old, &tx)?;
+            }
+            let found = store.legacy(folder, custom.then_some(input), legacy_id)?;
+            ensure!(sqlite || found, "No board files found");
+            if !existing {
+                store.save_setting("desktop-import", &json!(input))?;
+            }
+        }
+        store.instances()?;
+        store.preferences()?;
+        for name in ["settings", "column-layout"] {
+            let setting = store.setting(name)?;
+            if !setting.is_null() {
+                validate(name, &setting)?;
+            }
+        }
+        for row in store.rows("tasks")? {
+            store.associate(&row)?;
+        }
+        for row in store.rows("todos")? {
+            store.link_todo(&row)?;
+        }
+        store.recover()?;
+        verify(&tx)?;
+        tx.pragma_update(None, "user_version", 2)?;
+        tx.commit()?;
+        drop(store.db);
+        stage.as_file().sync_all()?;
+        if existing {
+            stage.persist(&path)?;
+        } else {
+            stage.persist_noclobber(&path)?;
+        }
+        Ok(Self {
+            db: connect(&path)?,
+            _lock: store._lock,
+        })
+    }
+
+    fn legacy(&self, folder: &Path, custom: Option<&Path>, profile: &str) -> Result<bool> {
+        let mut found = false;
+        for table in ["tasks", "todos", "instances", "settings", "column-layout"] {
+            if self
+                .db
+                .prepare("SELECT 1 FROM migrations WHERE name=?")?
+                .exists([table])?
+            {
+                continue;
+            }
+            let default = folder.join(format!("{table}.json"));
+            let path = if table == "tasks" {
+                custom.unwrap_or(&default)
+            } else {
+                &default
+            };
+            if path.try_exists()? {
+                ensure!(path.symlink_metadata()?.is_file(), "Invalid {table} file");
+                let data: Value = serde_json::from_slice(&fs::read(path)?)
+                    .with_context(|| format!("Could not migrate {table}"))?;
+                found = true;
+                match table {
+                    "tasks" | "todos" => {
+                        for raw in data.as_array().context("Expected a board array")? {
+                            let mut row = raw.clone();
+                            let id = identifier(raw)?;
+                            if table == "tasks" {
+                                let instance = raw["instanceId"].as_str().unwrap_or(profile);
+                                let thread = raw["threadId"].as_str().unwrap_or(id);
+                                row["id"] = json!(format!("{instance}-{thread}"));
+                                row["instanceId"] = json!(instance);
+                                row["threadId"] = json!(thread);
+                            }
+                            ensure!(
+                                !self
+                                    .db
+                                    .prepare(&format!("SELECT 1 FROM {table} WHERE id=?"))?
+                                    .exists([identifier(&row)?])?,
+                                "Duplicate {table} ID"
+                            );
+                            self.write(table, &row)?;
+                        }
+                    }
+                    "instances" => self.save_instances(&data)?,
+                    _ => {
+                        validate(table, &data)?;
+                        self.save_setting(table, &data)?;
+                    }
+                }
+            }
+            self.db
+                .execute("INSERT INTO migrations VALUES(?)", [table])?;
+        }
+        Ok(found)
+    }
+
+    fn recover(&self) -> Result<()> {
+        self.db.execute("UPDATE todos SET status='uncertain', payload=json_set(payload,'$.status','uncertain','$.error','The board restarted during dispatch. Check Codex before retrying.') WHERE status='sending' OR json_extract(payload,'$.status')='sending'",[])?;
+        Ok(())
+    }
+
+    pub fn rows(&self, table: &str) -> Result<Vec<Value>> {
+        ensure!(matches!(table, "tasks" | "todos"), "Unknown collection");
+        let mut statement = self.db.prepare(&format!(
+            "SELECT id,payload FROM {table} ORDER BY position,rowid"
+        ))?;
+        let mut rows = statement.query([])?;
+        let mut result = vec![];
+        while let Some(row) = rows.next()? {
+            let payload: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            ensure!(
+                identifier(&payload)? == row.get::<_, String>(0)?,
+                "Inconsistent record ID"
+            );
+            result.push(payload);
+        }
+        Ok(result)
+    }
+
+    fn atomic(&self, op: impl FnOnce() -> Result<()>) -> Result<()> {
+        if !self.db.is_autocommit() {
+            return op();
+        }
+        let tx = self.db.unchecked_transaction()?;
+        op()?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn put(&self, table: &str, row: &Value) -> Result<()> {
+        self.atomic(|| {
+            self.write(table, row)?;
+            if table == "tasks" {
+                self.associate(row)
+            } else {
+                self.link_todo(row)
+            }
+        })
+    }
+
+    fn write(&self, table: &str, row: &Value) -> Result<()> {
+        let id = identifier(row)?;
+        let profile = row["instanceId"].as_str();
+        let thread = row["threadId"].as_str();
+        match table{
+            "tasks"=>self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,(SELECT coalesce(max(position),-1)+1 FROM tasks))
+                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,instance_id=excluded.instance_id,thread_id=excluded.thread_id,updated_at=excluded.updated_at,later=excluded.later",
+                params![id,row.to_string(),profile,thread,row["updatedAt"].as_f64().unwrap_or_default(),row["later"].as_bool().unwrap_or(false)])?,
+            "todos"=>self.db.execute("INSERT INTO todos VALUES (?,?,?,?,?,(SELECT coalesce(max(position),-1)+1 FROM todos))
+                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,instance_id=excluded.instance_id,thread_id=excluded.thread_id,status=excluded.status",
+                params![id,row.to_string(),profile,thread,row["status"].as_str()])?,
+            _=>anyhow::bail!("Unknown collection"),
+        };
+        Ok(())
+    }
+
+    fn associate(&self, row: &Value) -> Result<()> {
+        if let Some(thread) = row["threadId"].as_str() {
+            let profile = row["instanceId"].as_str().context("Missing task profile")?;
+            ensure!(
+                !profile.is_empty() && !thread.is_empty(),
+                "Missing session identifier"
+            );
+            let id = identifier(row)?;
+            if let Some(owner) = self.task_id(profile, thread)? {
+                ensure!(
+                    owner == id,
+                    "Session is already associated with another task"
+                );
+            } else {
+                self.db.execute(
+                    "INSERT INTO task_sessions VALUES(?,'local','codex',?,?)",
+                    [id, profile, thread],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn link_todo(&self, row: &Value) -> Result<()> {
+        if let (Some("sent" | "uncertain"), Some(profile), Some(thread)) = (
+            row["status"].as_str(),
+            row["instanceId"].as_str(),
+            row["threadId"].as_str(),
+        ) {
+            if self.task_id(profile, thread)?.is_none() {
+                let id = identifier(row)?;
+                if self
+                    .db
+                    .prepare("SELECT 1 FROM tasks WHERE id=?")?
+                    .exists([id])?
+                {
+                    self.associate(row)?;
+                } else {
+                    self.put("tasks",&json!({"id":id,"instanceId":profile,"threadId":thread,"title":row["title"],"note":row["note"],"cwd":row["cwd"]}))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn task_id(&self, profile: &str, thread: &str) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT task_id FROM task_sessions WHERE environment='local' AND harness='codex' AND profile=? AND native_id=?",[profile,thread],|r|r.get(0)).optional()?)
+    }
+
+    pub fn remove(&self, table: &str, id: &str) -> Result<()> {
+        ensure!(matches!(table, "tasks" | "todos"), "Unknown collection");
+        self.db
+            .execute(&format!("DELETE FROM {table} WHERE id=?"), [id])?;
+        Ok(())
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Value> {
+        let saved: Option<String> = self
+            .db
+            .query_row("SELECT payload FROM settings WHERE key=?", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(serde_json::from_str(saved.as_deref().unwrap_or("null"))?)
+    }
+
+    pub fn save_setting(&self, key: &str, value: &Value) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings VALUES(?,?)",
+            params![key, value.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn instances(&self) -> Result<Option<Value>> {
+        let mut result = json!({});
+        let mut query = self.db.prepare("SELECT id,payload FROM instances")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            let entry: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            ensure!(entry.is_object(), "Invalid profile");
+            result[row.get::<_, String>(0)?] = entry;
+        }
+        Ok(
+            (self.setting("instances-initialized")? == true || result != json!({}))
+                .then_some(result),
+        )
+    }
+
+    pub fn save_instances(&self, instances: &Value) -> Result<()> {
+        self.atomic(|| {
+            self.db.execute("DELETE FROM instances", [])?;
+            for (id, entry) in instances.as_object().context("Invalid profiles")? {
+                ensure!(entry.is_object(), "Invalid profile");
+                self.db.execute(
+                    "INSERT INTO instances VALUES(?,?)",
+                    params![id, entry.to_string()],
+                )?;
+            }
+            self.save_setting("instances-initialized", &json!(true))
+        })
+    }
+
+    pub fn preferences(&self) -> Result<Value> {
+        let mut result = json!({});
+        let mut q = self
+            .db
+            .prepare("SELECT key,value FROM browser_preferences")?;
+        let mut rows = q.query([])?;
+        while let Some(row) = rows.next()? {
+            result[row.get::<_, String>(0)?] = Value::String(row.get(1)?);
+        }
+        Ok(result)
+    }
+
+    pub fn update_preferences(&self, body: &Value) -> Result<Value> {
+        const KEYS: [&str; 10] = [
+            "ai-board-theme",
+            "ai-board-sound",
+            "ai-board-card-click",
+            "ai-board-sort",
+            "ai-board-sidebar",
+            "ai-board-sidebar-width",
+            "ai-board-status-filter",
+            "ai-board-collapsed-projects",
+            "ai-board-collapsed-columns",
+            "ai-board-task-preferences",
+        ];
+        const INVALID: &str = "Send known preference keys with text values or null.";
+        const LIMIT: usize = 5 * 1024 * 1024;
+        ensure!(body.as_object().is_some_and(|o| o.len() == 1), INVALID);
+        let legacy = body.get("legacy").is_some();
+        let changes = body[if legacy { "legacy" } else { "changes" }]
+            .as_object()
+            .context(INVALID)?;
+        let mut length = 0;
+        for (key, value) in changes {
+            ensure!(
+                KEYS.contains(&key.as_str()) && (value.is_string() || (!legacy && value.is_null())),
+                INVALID
+            );
+            length += value.as_str().unwrap_or_default().encode_utf16().count();
+            ensure!(length <= LIMIT, INVALID);
+        }
+        self.atomic(|| {
+            if legacy
+                && self
+                    .db
+                    .prepare("SELECT 1 FROM browser_preferences_meta WHERE key='legacy-imported'")?
+                    .exists([])?
+            {
+                return Ok(());
+            }
+            for (key, value) in changes {
+                if let Some(text) = value.as_str() {
+                    let sql = if legacy {
+                        "INSERT OR IGNORE INTO browser_preferences VALUES(?,?)"
+                    } else {
+                        "INSERT OR REPLACE INTO browser_preferences VALUES(?,?)"
+                    };
+                    self.db.execute(sql, params![key, text])?;
+                } else {
+                    self.db
+                        .execute("DELETE FROM browser_preferences WHERE key=?", [key])?;
+                }
+            }
+            let next = self.preferences()?;
+            ensure!(
+                next.as_object()
+                    .unwrap()
+                    .values()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.encode_utf16().count())
+                    .sum::<usize>()
+                    <= LIMIT,
+                INVALID
+            );
+            if legacy {
+                self.db.execute(
+                    "INSERT INTO browser_preferences_meta VALUES('legacy-imported','1')",
+                    [],
+                )?;
+            }
+            Ok(())
+        })?;
+        self.preferences()
+    }
+}
+
+fn identifier(row: &Value) -> Result<&str> {
+    row["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .context("Missing record ID")
+}
+
+fn validate(name: &str, data: &Value) -> Result<()> {
+    let valid = if name == "settings" {
+        let a = &data["autoResolve"];
+        a["enabled"].is_boolean()
+            && a["delaySeconds"]
+                .as_u64()
+                .is_some_and(|d| (1..=3600).contains(&d))
+            && a.get("resolvePulls").is_none_or(Value::is_boolean)
+            && a.get("maxUserMessages")
+                .is_none_or(|n| n.as_u64().is_some_and(|n| n <= 1000000))
+            && a.get("shortTaskSeconds")
+                .is_none_or(|n| n.as_u64().is_some_and(|n| (1..=86400).contains(&n)))
+    } else {
+        data.get("widthMode")
+            .is_none_or(|v| matches!(v.as_str(), Some("full" | "limited")))
+            && data["revision"].as_u64().is_some_and(|n| n > 0)
+            && data["collapsedColumns"].as_array().is_some_and(|columns| {
+                columns
+                    .iter()
+                    .all(|v| matches!(v.as_str(), Some("todo" | "open" | "later" | "resolved")))
+            })
+    };
+    ensure!(valid, "Invalid legacy {name}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn legacy_import_and_restart() -> Result<()> {
+        let old = tempdir()?;
+        let dir = tempdir()?;
+        let custom = old.path().join("custom.json");
+        let tasks = json!([{"id":"chat","note":"Keep","updatedAt":123}]).to_string();
+        fs::write(&custom, &tasks)?;
+        fs::write(old.path().join("todos.json"),json!([{"id":"a","prompt":"Private prompt","skills":["/skill/SKILL.md"],"status":"draft"},{"id":"b","status":"sending"}]).to_string())?;
+        fs::write(
+            old.path().join("instances.json"),
+            json!({"demo":{"name":"Demo","enabled":true}}).to_string(),
+        )?;
+        fs::write(
+            old.path().join("column-layout.json"),
+            json!({"collapsedColumns":["resolved"],"revision":5}).to_string(),
+        )?;
+        let settings = old.path().join("settings.json");
+        for bad in ["{", r#"{"autoResolve":{"enabled":true,"delaySeconds":-1}}"#] {
+            fs::write(&settings, bad)?;
+            assert!(Store::open(dir.path(), Some(&custom)).is_err());
+            assert!(!dir.path().join("board.sqlite").exists());
+        }
+        fs::write(
+            settings,
+            json!({"autoResolve":{"enabled":false,"delaySeconds":30}}).to_string(),
+        )?;
+        let s = Store::open_with_profile(dir.path(), Some(&custom), "demo")?;
+        assert!(Store::open(dir.path(), None).is_err());
+        assert_eq!(
+            fs::metadata(dir.path().join("board.sqlite"))?
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(s.task_id("demo", "chat")?.as_deref(), Some("demo-chat"));
+        assert_eq!(s.rows("tasks")?[0]["note"], "Keep");
+        assert_eq!(s.instances()?.unwrap()["demo"]["name"], "Demo");
+        assert_eq!(s.setting("column-layout")?["revision"], 5);
+        assert_eq!(s.rows("todos")?[1]["status"], "uncertain");
+        s.remove("tasks", "demo-chat")?;
+        drop(s);
+        let s = Store::open(dir.path(), Some(&custom))?;
+        assert_eq!(s.rows("todos")?[0]["prompt"], "Private prompt");
+        assert!(s.rows("tasks")?.is_empty());
+        assert_eq!(fs::read_to_string(custom)?, tasks);
+        Ok(())
+    }
+
+    #[test]
+    fn copy_v1_without_resurrection() -> Result<()> {
+        let old = tempdir()?;
+        let dir = tempdir()?;
+        let path = old.path().join("board.sqlite");
+        let db = Connection::open(&path)?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch(
+            "DROP TABLE task_sessions; PRAGMA user_version=1;
+        INSERT INTO migrations VALUES ('tasks');
+        INSERT INTO browser_preferences VALUES('ai-board-theme','dark');
+        INSERT INTO browser_preferences_meta VALUES('legacy-imported','1');",
+        )?;
+        db.execute(
+            "INSERT INTO tasks VALUES('stable',?,'demo','chat',0,0,11)",
+            [
+                json!({"id":"stable","instanceId":"demo","threadId":"chat","pull":{"number":9}})
+                    .to_string(),
+            ],
+        )?;
+        drop(db);
+        fs::write(old.path().join("tasks.json"), "broken")?;
+        let before = fs::read(&path)?;
+        let s = Store::open(dir.path(), Some(old.path()))?;
+        assert_eq!(before, fs::read(&path)?);
+        assert_eq!(s.rows("tasks")?[0]["pull"]["number"], 9);
+        assert_eq!(s.task_id("demo", "chat")?.unwrap(), "stable");
+        assert_eq!(
+            s.db.query_row("SELECT position FROM tasks", [], |r| r.get::<_, i64>(0))?,
+            11
+        );
+        assert_eq!(
+            s.update_preferences(&json!({"legacy":{"ai-board-sort":"foo"}}))?,
+            json!({"ai-board-theme":"dark"})
+        );
+        drop(s);
+        assert!(Store::open(dir.path(), Some(&path)).is_err());
+        Connection::open(&path)?.execute_batch("PRAGMA user_version=3")?;
+        assert!(Store::open(tempdir()?.path(), Some(&path)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_preserves_a_cold_backup() -> Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("board.sqlite");
+        let db = Connection::open(&path)?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch("DROP TABLE task_sessions; PRAGMA user_version=1;")?;
+        db.execute(
+            "INSERT INTO tasks VALUES('stable',?,'demo','chat',0,0,11)",
+            [json!({"id":"stable"}).to_string()],
+        )?;
+        drop(db);
+        let store = Store::open(dir.path(), None)?;
+        assert_eq!(store.task_id("demo", "chat")?.as_deref(), Some("stable"));
+        let backup = fs::read_dir(dir.path())?
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("backup-"))
+            .unwrap();
+        assert_eq!(version(&Connection::open(backup.path())?)?, 1);
+        assert_eq!(version(&store.db)?, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn identity_and_rollback() -> Result<()> {
+        let dir = tempdir()?;
+        let s = Store::open(dir.path(), None)?;
+        s.put("tasks", &json!({"id":"a"}))?;
+        for profile in ["first", "second"] {
+            s.put(
+                "tasks",
+                &json!({"id":"a","instanceId":profile,"threadId":"same"}),
+            )?;
+        }
+        s.put(
+            "todos",
+            &json!({"id":"b","status":"sent","instanceId":"first","threadId":"same"}),
+        )?;
+        assert_eq!(s.rows("tasks")?.len(), 1);
+        assert!(s
+            .put(
+                "tasks",
+                &json!({"id":"c","instanceId":"second","threadId":"same"})
+            )
+            .is_err());
+        assert_eq!(s.rows("tasks")?.len(), 1);
+        s.db.execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT,'disk full'); END;")?;
+        assert!(s
+            .put(
+                "todos",
+                &json!({"id":"d","status":"sent","instanceId":"third","threadId":"same"})
+            )
+            .is_err());
+        assert_eq!(s.rows("todos")?.len(), 1);
+        s.remove("tasks", "a")?;
+        assert_eq!(s.task_id("first", "same")?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn preferences_seed_once_and_reject_invalid_changes() -> Result<()> {
+        let dir = tempdir()?;
+        let s = Store::open(dir.path(), None)?;
+        s.update_preferences(&json!({"changes":{"ai-board-theme":"dark"}}))?;
+        s.update_preferences(&json!({"legacy":{"ai-board-sort":"date","ai-board-theme":"light"}}))?;
+        s.update_preferences(&json!({"changes":{"ai-board-sort":null}}))?;
+        assert_eq!(
+            s.update_preferences(&json!({"legacy":{"ai-board-sort":"date"}}))?,
+            json!({"ai-board-theme":"dark"})
+        );
+        assert!(s
+            .update_preferences(&json!({"changes":{"bad":""}}))
+            .is_err());
+        assert!(s
+            .update_preferences(&json!({"changes":{"ai-board-sort":"🙂".repeat(5*512*1024)}}))
+            .is_err());
+        assert_eq!(s.preferences()?, json!({"ai-board-theme":"dark"}));
+        Ok(())
+    }
+}
