@@ -47,3 +47,28 @@ The [GitHub Actions workflow](../.github/workflows/desktop.yml) uses read-only r
 2. Provision a separate password-protected Tauri updater key pair offline using the Tauri signer. Back it up outside the repository. Store the private key contents and password in the environment secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Supply the public key contents in the environment variable `BOARD_UPDATER_KEY` and an HTTPS update endpoint in `BOARD_UPDATER_URL`. Builds without this configuration disable updates.
 3. After versioning and reviewing main, manually dispatch Desktop with mode signed. Both unsigned targets must pass before the environment approval. Each protected job signs, notarizes and checks the app, requests a notarization ticket for the DMG and staples it. Download the signed DMG, .app.tar.gz, .sig and byte report for each target. No job publishes a release or changes the update endpoint.
 4. Before separate publication, verify both downloads with Gatekeeper on clean Macs. Test a staging feed with disposable keys, an increased version and the matching target entries `darwin-aarch64` and `darwin-x86_64`. Pair an archive with a signature from a different build and verify rejection and unchanged installed version after relaunch. Test the correct pair next. Keep architecture-specific URLs separate even if archive names match. Never distribute signing secrets with the app.
+
+## Initial release measurements
+
+Measured on macOS 27.2.1 (Apple Silicon) with Rust 1.100.1. Values are bytes for local development builds without Developer ID signing or notarization. The installed column totals regular files in the application bundle. The comparison builds ran during development, before the final IPC and composer changes. The first Apple Silicon baseline exposed an unconfigured updater startup failure. Use the final rows for future comparisons.
+
+| Target | Release profile | Executable | Installed app | DMG |
+| --- | --- | ---: | ---: | ---: |
+| Apple Silicon | Baseline | 21,310,688 | 21,348,673 | 6,215,808 |
+| Apple Silicon | s | 9,718,000 | 9,755,985 | 3,924,262 |
+| Apple Silicon | z | 7,638,976 | 7,676,961 | 3,555,684 |
+| Intel | Baseline | 21,656,160 | 21,694,145 | 6,388,521 |
+| Intel | s | 10,095,632 | 10,133,617 | 4,148,376 |
+| Intel | z | 8,909,568 | 8,947,553 | 3,660,847 |
+| Apple Silicon | Final z | 7,774,256 | 7,812,241 | 3,640,949 |
+| Intel | Final z | 9,036,896 | 9,074,881 | 3,728,683 |
+
+Both comparisons favored z with full LTO, one codegen unit and symbol stripping. The normal dependency trees for both targets use Tokio 1.54.2 and native-tls 0.2.18. No second async runtime or second TLS implementation appeared. The app inspector checked Mach-O architecture, linkage and bundle contents. The system WebView runs the bundled React interface.
+
+## Verification scope
+
+- Ran the Apple Silicon app natively and the Intel app through Rosetta. The isolated package harness checked two homes with the same thread ID, recovery from an invalid profile database, SQLite persistence, WebView preference initialization, a live title change, another launch, termination and restart. It sampled TCP listeners and backend children.
+- Launched the Apple Silicon package again with outbound TCP and UDP blocked, an empty tool PATH and no execution from Homebrew, Xcode or Command Line Tools. Both synthetic tasks and the WebView preference marker were present. Tray interaction was not verified because the UI automation session expired.
+- Rust tests exercised import and rollback, profile-specific links, Terminal arguments, duplicate session ownership, failed and interrupted sends, local WebSocket exchanges, auto-resolution, conversation history and PR evidence. A loopback updater test accepted signed test data and rejected modified bytes.
+- Browser checks covered both synthetic web requests and an injected desktop bridge. They exercised search, drag and undo, settings, note editing, history, task composition and retry confirmation.
+- No physical Intel Mac, clean OS without developer tools installed, live ChatGPT session, Apple Events authorization, live GitHub changes, login registration, notification delivery, signing, notarization or production update was tested. Dispatch and privileged actions used synthetic data. The local packages are development builds.
