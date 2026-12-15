@@ -10,7 +10,7 @@ A chat appears in **Open** when the board discovers it. When GitHub confirms its
 
 Click a task card or task name in List to open its linked chat in Codex. This is the default. In **Board settings**, choose **Open details** under **When I click a task card** to open task details instead. The card footer and list-row shortcut show only the other action: **Open details** when card clicks open Codex, or **Open in Codex** when card clicks open details. Tasks without a linked chat always open details and omit this shortcut. The choice is saved on this board and survives reloads; **Cancel** leaves the saved choice unchanged. Review requests, notes, renaming, Terminal, and PR controls keep their own actions.
 
-![Board settings with Open in Codex selected and expandable configuration sections](images/board-settings-light.jpg)
+![Board settings with Open in Codex selected and macOS notifications off](images/notification-settings.png)
 
 [View Board settings in dark appearance](images/board-settings-dark.jpg).
 

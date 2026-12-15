@@ -6,6 +6,10 @@ On first launch, **Start empty** creates private board state. The board reads in
 
 Closing the window leaves sync running. Use the menu bar icon to show the board or quit it. Use **Open at Login** in the menu bar to start automatically. To opt in to alerts, select **Show macOS notifications when tasks stop running** in **Board settings** and save. Notifications omit conversation titles, paths and messages. If they are blocked, check System Settings → Notifications. The update menu stays disabled in unconfigured builds.
 
+## Upgrading from the first native release
+
+Quit the old app before starting this version. The first launch upgrades the active database to schema 3 and deletes the previous Todo outbox, including unsent drafts. Existing conversations and linked chat notes remain. The earlier app cannot open a schema 3 database. If you need to roll back, keep a private copy of the stopped data directory before upgrading. An older backup can still contain prompts.
+
 ## Import a stopped board
 
 1. Wait for the old board to finish any pending work and quit it. For Compose, run `docker compose down` from the old checkout before updating it. For a direct Node process, stop it in its terminal.

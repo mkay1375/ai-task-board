@@ -39,6 +39,12 @@ The harness starts the binary in a temporary home with an empty PATH, synthetic 
 
 Also test on a clean Mac without build tools. Open the installed app from Finder, verify first-run onboarding and empty state, close and reopen from the tray, launch twice and quit. Exercise a cold import using only synthetic profiles. Check both profiles, notes, lane changes and settings after restart. Verify the active database has no Todo table and existing chat tasks remain intact. Confirm notifications are off by default, opt in from Board settings and verify that alerts omit private details. Verify no orphan process after quit. Record architecture, OS, bytes, effective profile, which packages launched and failures. Keep PR artifacts internal. Unsigned packages are for controlled development tests only.
 
+## Homebrew distribution
+
+A [third-party Homebrew tap](https://docs.brew.sh/Taps) can distribute the app as a cask. Publish the two verified DMGs first. Pin the version and SHA-256 for each architecture in the cask and install the enclosed AI Task Board.app. Update the cask with each release. Test upgrades with the app closed and keep its Application Support directory intact.
+
+Homebrew handles installation and upgrades. [Gatekeeper](https://support.apple.com/en-us/102445) still checks downloaded apps. For public releases, use [Developer ID signing and notarization](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) before publishing the DMGs. This repository does not currently publish a tap.
+
 ## Signing and updates
 
 The [GitHub Actions workflow](../.github/workflows/desktop.yml) uses read-only repository permissions. PR checks and packaging run without signing secrets. For official releases, an administrator must configure a protected GitHub environment named `desktop-release` with required reviewers and deployments limited to protected main. Restrict workflow changes and verify dependency changes before approval. Follow the [Tauri macOS signing guide](https://v2.tauri.app/distribute/sign/macos/) and [updater guide](https://v2.tauri.app/plugin/updater/).
