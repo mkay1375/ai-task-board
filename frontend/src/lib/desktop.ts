@@ -10,18 +10,13 @@ const commands: Record<string, string> = {
   instances: 'instances',
   'open-codex': 'open_codex',
   projects: 'projects',
-  models: 'models',
-  skills: 'skills',
   'history/more': 'history_more',
   refresh: 'refresh',
-  todos: 'create_todo',
 };
 const actions: Record<string, string> = {
   'open-terminal': 'open_terminal',
   note: 'note',
   rename: 'rename',
-  send: 'send_todo',
-  remove: 'remove_todo',
   'auto-resolve': 'auto_resolve',
   'cancel-auto-resolve': 'cancel_auto_resolve',
   later: 'later',
@@ -36,18 +31,15 @@ export function desktopRequest<T>(path: string, init?: RequestInit) {
     route === 'preferences' && init?.method === 'POST'
       ? 'save_preferences'
       : (commands[route] ??
-        (action
+        (group === 'tasks' && action
           ? actions[action]
-          : group === 'todos'
-            ? 'todo_detail'
-            : group === 'chats'
-              ? 'conversation'
-              : undefined));
+          : group === 'chats'
+            ? 'conversation'
+            : undefined));
   if (!command) throw new Error('Unsupported desktop operation');
   return invoke<T>(command, {
     input: {
       id: id ? decodeURIComponent(id) : null,
-      todo: group === 'todos',
       instanceId: url.searchParams.get('instanceId'),
       before: url.searchParams.get('before'),
       body: init?.body ? JSON.parse(String(init.body)) : null,

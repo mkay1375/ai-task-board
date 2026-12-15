@@ -81,14 +81,6 @@ export function formatTimeAgo(changedAt, now = Date.now()) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-export function todoStatus(todo) {
-  return { kind: todo.error || todo.status === 'uncertain' ? 'warning' : todo.status === 'sending' ? 'progress' : 'unknown',
-    label: todo.status === 'uncertain' ? 'Dispatch unconfirmed' : todo.error ? 'Send failed'
-      : ({ draft: 'Ready when you are', sending: 'Sending…', sent: 'Sent to Codex' })[todo.status] || todo.status,
-    icon: todo.error || todo.status === 'uncertain' ? 'attention' : 'clock',
-    attention: Boolean(todo.error || todo.status === 'uncertain') };
-}
-
 // Compare feed snapshots, not rendered/filter results, so routine redraws stay quiet.
 export function taskHighlight(previous, current) {
   if (!previous) return null;
@@ -126,15 +118,13 @@ function groupAttachedThreads(entries) {
 export function boardEntries(board) {
   const repositories = new Map((board.tasks || []).filter(task => task.repository && task.projectFolder)
     .map(task => [task.projectFolder, task]));
-  // Newly dispatched chats may sync before their Git metadata. Keep their project
-  // alongside existing chats and Todos from that same folder during discovery.
+  // New chats can sync before their Git metadata. Group them with existing chats in the same folder.
   const withProject = task => {
     const project = repositories.get(task.projectFolder || task.cwd);
     return { ...task, repository: task.repository || project?.repository,
       repositoryUrl: task.repositoryUrl || (!task.repository || task.repository === project?.repository ? project?.repositoryUrl : undefined) };
   };
-  return [...(board.todos || []).map((task, index) => ({ task: withProject(task), kind: 'todo', lane: 'todo', status: todoStatus(task), order: index })),
-    ...groupAttachedThreads((board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) })))];
+  return groupAttachedThreads((board.tasks || []).map(task => ({ task: withProject(task), kind: 'chat', lane: isDone(task) ? 'resolved' : task.later ? 'later' : 'open', status: taskStatus(task) })));
 }
 
 export const taskStatusFilters = [
@@ -163,23 +153,21 @@ export function filterEntries(entries, { project = '', instance = '', today = tr
   const sortTime = task => (sort === 'created' ? null : task.statusChangedAt) ?? task.createdAt ?? task.updatedAt ?? 0;
   const query = search.trim().toLocaleLowerCase();
   return entries.filter(entry => {
-    const { task, kind, status } = entry;
+    const { task, status } = entry;
     // Attached entries left at the top level have no usable parent.
     return (showOrphans || !task.attachedParentId)
       && (!project || projectKey(task) === project)
       && (!instance || task.instanceId === instance)
       && (!attention || status.attention)
       && (statuses === null || statuses.includes(entryStatusKey(entry)))
-      // Saved Todos have no activity timestamp and remain available on every day.
-      && (!today || kind === 'todo' || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
+      && (!today || task.later || (Number.isFinite(task.updatedAt ?? task.createdAt)
         && day((task.updatedAt ?? task.createdAt) * 1000) === day(now))
         || entry.children?.some(child => day(child.task.updatedAt * 1000) === day(now)))
-      && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, task.error, status.label,
+      && (!query || [task.title, task.note, task.branch, task.project, projectLabel(task), task.projectFolder, task.cwd, status.label,
         ...(entry.children || []).map(child => child.task.title)]
         .filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
   })
-    .sort((a, b) => a.kind === 'todo' && b.kind === 'todo' ? b.order - a.order
-      : sortTime(b.task) - sortTime(a.task)
+    .sort((a, b) => sortTime(b.task) - sortTime(a.task)
         || (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0));
 }
 

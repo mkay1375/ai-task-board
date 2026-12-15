@@ -116,7 +116,7 @@ export function TaskCard({
   onEditingChange,
   highlight,
 }: TaskSurfaceProps) {
-  const { task, kind, status } = entry;
+  const { task, status } = entry;
   const highlightDelay = useMemo(
     () =>
       highlight
@@ -125,7 +125,7 @@ export function TaskCard({
     [highlight?.startedAt],
   );
   const key = entryKey(entry);
-  const pending = kind === 'chat' ? actions.pending.get(task.id) : undefined;
+  const pending = actions.pending.get(task.id);
   const root = useRef<HTMLLIElement>(null);
   useTaskTextMotion(
     root,
@@ -166,18 +166,11 @@ export function TaskCard({
       data-highlight-key={key}
       data-highlight-started-at={highlight?.startedAt}
       style={highlight ? { animationDelay: highlightDelay } : undefined}
-      data-drag-task={kind === 'chat' ? key : undefined}
-      data-motion-alias={
-        kind === 'todo' && task.threadId
-          ? 'chat:' + task.instanceId + '-' + task.threadId
-          : undefined
-      }
-      role={kind === 'chat' ? 'group' : undefined}
-      aria-roledescription={kind === 'chat' ? 'draggable task' : undefined}
-      aria-describedby={kind === 'chat' ? 'card-drag-help' : undefined}
-      aria-labelledby={
-        kind === 'chat' ? 'card-title-' + encodeURIComponent(key) : undefined
-      }
+      data-drag-task={key}
+      role="group"
+      aria-roledescription="draggable task"
+      aria-describedby="card-drag-help"
+      aria-labelledby={'card-title-' + encodeURIComponent(key)}
       data-task-pending={pending?.lane}
       aria-busy={pending ? true : undefined}
       tabIndex={pending ? -1 : undefined}
@@ -214,7 +207,7 @@ export function TaskCard({
           </div>
         </TaskOpen>
         <ChildThreads entry={entry} board={board} actions={actions} />
-        {kind === 'chat' && !taskIsDone(task) && (
+        {!taskIsDone(task) && (
           <AutoResolveControl
             task={task}
             board={board}
@@ -223,32 +216,29 @@ export function TaskCard({
             reset={false}
           />
         )}
-        {kind === 'chat' && (
-          <button
-            type="button"
-            className="card-drag-handle"
-            title="Drag to move"
-            aria-label={'Move task: ' + task.title}
-            aria-describedby="card-drag-help"
-            data-task-focus-key={key}
-            data-task-focus-role="drag"
-            disabled={Boolean(pending)}
-          >
-            <svg className="grip-icon" viewBox="0 0 16 16" aria-hidden="true">
-              {[3, 8, 13].map((cy) =>
-                [5, 11].map((cx) => (
-                  <circle key={cx + ':' + cy} cx={cx} cy={cy} r="1.25" />
-                )),
-              )}
-            </svg>
-          </button>
-        )}
+        <button
+          type="button"
+          className="card-drag-handle"
+          title="Drag to move"
+          aria-label={'Move task: ' + task.title}
+          aria-describedby="card-drag-help"
+          data-task-focus-key={key}
+          data-task-focus-role="drag"
+          disabled={Boolean(pending)}
+        >
+          <svg className="grip-icon" viewBox="0 0 16 16" aria-hidden="true">
+            {[3, 8, 13].map((cy) =>
+              [5, 11].map((cx) => (
+                <circle key={cx + ':' + cy} cx={cx} cy={cy} r="1.25" />
+              )),
+            )}
+          </svg>
+        </button>
       </div>
       <div className="card-title-row">
         {editing === 'title' ? (
           <InlineEditor
             task={task}
-            kind={kind}
             field="title"
             actions={actions}
             onFinish={finishEdit}
@@ -359,7 +349,7 @@ export function TaskCard({
             </TaskOpen>
           )}
           <span className="card-action-separator" aria-hidden="true" />
-          {kind === 'chat' && !taskIsDone(task) && (
+          {!taskIsDone(task) && (
             <button
               type="button"
               className="icon-btn"
@@ -384,28 +374,26 @@ export function TaskCard({
               <Icon name={task.later ? 'undo' : 'clock'} />
             </button>
           )}
-          {kind === 'chat' && (
-            <button
-              type="button"
-              className="icon-btn mark-done-button"
-              data-done={task.id}
-              disabled={Boolean(pending)}
-              title={taskIsDone(task) ? 'Move to Open' : 'Mark as resolved'}
-              aria-label={
-                (taskIsDone(task) ? 'Move to Open: ' : 'Mark as resolved: ') +
-                task.title
-              }
-              onClick={() => {
-                void actions.moveTask(
-                  task,
-                  taskIsDone(task) ? 'open' : 'resolved',
-                  'done',
-                );
-              }}
-            >
-              <Icon name={taskIsDone(task) ? 'undo' : 'check'} />
-            </button>
-          )}
+          <button
+            type="button"
+            className="icon-btn mark-done-button"
+            data-done={task.id}
+            disabled={Boolean(pending)}
+            title={taskIsDone(task) ? 'Move to Open' : 'Mark as resolved'}
+            aria-label={
+              (taskIsDone(task) ? 'Move to Open: ' : 'Mark as resolved: ') +
+              task.title
+            }
+            onClick={() => {
+              void actions.moveTask(
+                task,
+                taskIsDone(task) ? 'open' : 'resolved',
+                'done',
+              );
+            }}
+          >
+            <Icon name={taskIsDone(task) ? 'undo' : 'check'} />
+          </button>
         </div>
       </div>
       {status.attention && (
@@ -426,19 +414,17 @@ export function TaskCard({
           <Icon name="chevron" />
         </button>
       )}
-      {kind === 'chat' && (
-        <>
-          <AutoResolvePanel
-            task={task}
-            board={board}
-            actions={actions}
-            disabled={Boolean(pending)}
-          />
-          <TaskMoveError task={task} actions={actions} />
-          <PendingFeedback pending={pending} rail />
-          <RuntimeBar task={task} board={board} />
-        </>
-      )}
+      <>
+        <AutoResolvePanel
+          task={task}
+          board={board}
+          actions={actions}
+          disabled={Boolean(pending)}
+        />
+        <TaskMoveError task={task} actions={actions} />
+        <PendingFeedback pending={pending} rail />
+        <RuntimeBar task={task} board={board} />
+      </>
     </li>
   );
 }
@@ -458,8 +444,8 @@ export function TaskListEntry({
         : undefined,
     [highlight?.startedAt],
   );
-  const { task, kind } = entry;
-  const pending = kind === 'chat' ? actions.pending.get(task.id) : undefined;
+  const { task } = entry;
+  const pending = actions.pending.get(task.id);
   const root = useRef<HTMLDivElement>(null);
   usePendingFocus(root, pending);
   const choices = taskClickActions(entry, cardClick) as {
@@ -557,7 +543,7 @@ export function TaskListEntry({
           actions={actions}
           disabled={Boolean(pending)}
         />
-        {kind === 'chat' && !taskIsDone(task) && (
+        {!taskIsDone(task) && (
           <AutoResolveControl
             task={task}
             board={board}
@@ -567,18 +553,16 @@ export function TaskListEntry({
           />
         )}
       </div>
-      {kind === 'chat' && (
-        <>
-          <AutoResolvePanel
-            task={task}
-            board={board}
-            actions={actions}
-            disabled={Boolean(pending)}
-          />
-          <TaskMoveError task={task} actions={actions} />
-          <PendingFeedback pending={pending} rail />
-        </>
-      )}
+      <>
+        <AutoResolvePanel
+          task={task}
+          board={board}
+          actions={actions}
+          disabled={Boolean(pending)}
+        />
+        <TaskMoveError task={task} actions={actions} />
+        <PendingFeedback pending={pending} rail />
+      </>
     </div>
   );
 }

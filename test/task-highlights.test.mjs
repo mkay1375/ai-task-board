@@ -24,8 +24,4 @@ test('new attention takes priority over completion and stays quiet on repeated s
   assert.equal(taskHighlight(waiting, chat('Waiting for input')), 'attention');
   assert.equal(taskHighlight(waiting, running), null);
   assert.equal(taskHighlight(running, chat('Last turn completed', { githubError: 'Unavailable' })), 'attention');
-  const draft = boardEntries({ todos: [{ id: 'todo', status: 'draft' }] })[0];
-  const failed = boardEntries({ todos: [{ id: 'todo', status: 'draft', error: 'Could not send' }] })[0];
-  assert.equal(taskHighlight(draft, failed), 'attention');
-  assert.equal(taskHighlight(failed, failed), null);
 });

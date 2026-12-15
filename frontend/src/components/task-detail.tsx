@@ -100,7 +100,7 @@ function TaskDetailContent({
   onEditingChange?: (active: boolean) => void;
 }) {
   const { task, kind, lane, status } = entry;
-  const pending = kind === 'chat' ? actions.pending.get(task.id) : undefined;
+  const pending = actions.pending.get(task.id);
   const body = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLElement>(null);
   usePendingFocus(body, pending);
@@ -150,11 +150,7 @@ function TaskDetailContent({
   };
   const key = ['task-content', kind, task.id] as const;
   const client = useQueryClient();
-  const base =
-    '/api/' +
-    (kind === 'todo' ? 'todos' : 'chats') +
-    '/' +
-    encodeURIComponent(task.id);
+  const base = '/api/chats/' + encodeURIComponent(task.id);
   const content = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => request<ChatData>(base, { signal }),
@@ -220,7 +216,6 @@ function TaskDetailContent({
           {editing === 'title' ? (
             <InlineEditor
               task={task}
-              kind={kind}
               field="title"
               actions={actions}
               onFinish={finishEdit}
@@ -273,7 +268,7 @@ function TaskDetailContent({
               }).format(date)}
             </time>
           )}
-          {kind === 'chat' && !taskIsDone(task) && (
+          {!taskIsDone(task) && (
             <AutoResolveControl
               task={task}
               board={board}
@@ -285,38 +280,26 @@ function TaskDetailContent({
         </div>
         {status.attention && (
           <div className="attention-callout">
-            {kind === 'todo' ? (
-              task.error ||
-              'The dispatch could not be confirmed. Check Codex before retrying.'
-            ) : (
-              <>
-                <strong>{status.label}</strong>
-                {/Waiting/.test(status.label)
-                  ? 'Open the chat in Codex to respond and continue this task.'
-                  : task.githubError ||
-                    task.match ||
-                    'Review this task before continuing.'}
-              </>
-            )}
+            <strong>{status.label}</strong>
+            {/Waiting/.test(status.label)
+              ? 'Open the chat in Codex to respond and continue this task.'
+              : task.githubError ||
+                task.match ||
+                'Review this task before continuing.'}
           </div>
         )}
-        {kind === 'chat' && (
-          <AutoResolvePanel
-            task={task}
-            board={board}
-            actions={actions}
-            disabled={Boolean(pending)}
-          />
-        )}
+        <AutoResolvePanel
+          task={task}
+          board={board}
+          actions={actions}
+          disabled={Boolean(pending)}
+        />
         <div
           className="detail-tabs"
           role="tablist"
           aria-label="Task content"
           onKeyDown={(event) => {
-            if (
-              kind === 'chat' &&
-              ['ArrowLeft', 'ArrowRight'].includes(event.key)
-            ) {
+            if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
               event.preventDefault();
               const next = tab === 'prompt' ? 'chat' : 'prompt';
               setTab(next);
@@ -338,20 +321,18 @@ function TaskDetailContent({
           >
             Details
           </button>
-          {kind === 'chat' && (
-            <button
-              role="tab"
-              id="chat-tab"
-              data-detail-tab="chat"
-              aria-selected={tab === 'chat'}
-              tabIndex={tab === 'chat' ? 0 : -1}
-              aria-controls="detail-content"
-              disabled={Boolean(pending)}
-              onClick={() => setTab('chat')}
-            >
-              Read chat
-            </button>
-          )}
+          <button
+            role="tab"
+            id="chat-tab"
+            data-detail-tab="chat"
+            aria-selected={tab === 'chat'}
+            tabIndex={tab === 'chat' ? 0 : -1}
+            aria-controls="detail-content"
+            disabled={Boolean(pending)}
+            onClick={() => setTab('chat')}
+          >
+            Read chat
+          </button>
         </div>
         <div
           id="detail-content"
@@ -383,17 +364,13 @@ function TaskDetailContent({
             </p>
           ) : tab === 'prompt' ? (
             <>
-              <h3 className="content-label">
-                {kind === 'todo' ? 'Prompt' : 'Latest saved request'}
-              </h3>
+              <h3 className="content-label">Latest saved request</h3>
               <div className="prompt-content markdown">
                 <TaskMarkdown
                   text={
-                    (kind === 'todo'
-                      ? content.data.prompt
-                      : [...content.data.messages]
-                          .reverse()
-                          .find((message) => message.role === 'You')?.text) ||
+                    [...content.data.messages]
+                      .reverse()
+                      .find((message) => message.role === 'You')?.text ||
                     'No saved request was found.'
                   }
                 />
@@ -485,40 +462,38 @@ function TaskDetailContent({
               <strong>{task.branch}</strong>
             </div>
           )}
-          {kind === 'chat' && (
-            <>
+          <>
+            <div className="property">
+              <span>Pull request</span>
+              <button
+                className="link-control"
+                id="detail-link-pr"
+                disabled={Boolean(pending)}
+                onClick={() => link()}
+              >
+                <Icon name={task.pull ? 'pr' : 'link'} />
+                {task.pull
+                  ? '#' + task.pull.number + ' · Change PR'
+                  : 'Link a pull request'}
+              </button>
+            </div>
+            {task.pull && (
               <div className="property">
-                <span>Pull request</span>
-                <button
+                <span>PR status</span>
+                <a
+                  href={pending ? undefined : task.pull.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="link-control"
-                  id="detail-link-pr"
-                  disabled={Boolean(pending)}
-                  onClick={() => link()}
+                  aria-disabled={Boolean(pending) || undefined}
+                  tabIndex={pending ? -1 : undefined}
                 >
-                  <Icon name={task.pull ? 'pr' : 'link'} />
-                  {task.pull
-                    ? '#' + task.pull.number + ' · Change PR'
-                    : 'Link a pull request'}
-                </button>
+                  {task.pullState || 'Checking…'}
+                  <Icon name="open" />
+                </a>
               </div>
-              {task.pull && (
-                <div className="property">
-                  <span>PR status</span>
-                  <a
-                    href={pending ? undefined : task.pull.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="link-control"
-                    aria-disabled={Boolean(pending) || undefined}
-                    tabIndex={pending ? -1 : undefined}
-                  >
-                    {task.pullState || 'Checking…'}
-                    <Icon name="open" />
-                  </a>
-                </div>
-              )}
-            </>
-          )}
+            )}
+          </>
         </section>
         {!task.pull && Boolean(task.pullSuggestions?.length) && (
           <section className="detail-section pull-suggestions">
@@ -565,7 +540,7 @@ function TaskDetailContent({
             ))}
           </section>
         )}
-        {kind === 'chat' && <TaskMoveError task={task} actions={actions} />}
+        <TaskMoveError task={task} actions={actions} />
         <PendingFeedback pending={pending} />
       </div>
       <footer
@@ -585,39 +560,37 @@ function TaskDetailContent({
           disabled={Boolean(pending)}
           detail
         />
-        {kind === 'chat' && (
-          <>
-            {!taskIsDone(task) && (
-              <button
-                type="button"
-                id="detail-later"
-                className="btn quiet"
-                disabled={Boolean(pending)}
-                onClick={() => {
-                  void actions.moveTask(task, task.later ? 'open' : 'later');
-                }}
-              >
-                <Icon name={task.later ? 'undo' : 'clock'} />
-                {task.later ? 'Move to Open' : 'Move to On Hold'}
-              </button>
-            )}
+        <>
+          {!taskIsDone(task) && (
             <button
               type="button"
-              id="detail-done"
-              className="btn"
+              id="detail-later"
+              className="btn quiet"
               disabled={Boolean(pending)}
               onClick={() => {
-                void actions.moveTask(
-                  task,
-                  taskIsDone(task) ? 'open' : 'resolved',
-                );
+                void actions.moveTask(task, task.later ? 'open' : 'later');
               }}
             >
-              <Icon name={taskIsDone(task) ? 'undo' : 'check'} />
-              {taskIsDone(task) ? 'Move to Open' : 'Mark resolved'}
+              <Icon name={task.later ? 'undo' : 'clock'} />
+              {task.later ? 'Move to Open' : 'Move to On Hold'}
             </button>
-          </>
-        )}
+          )}
+          <button
+            type="button"
+            id="detail-done"
+            className="btn"
+            disabled={Boolean(pending)}
+            onClick={() => {
+              void actions.moveTask(
+                task,
+                taskIsDone(task) ? 'open' : 'resolved',
+              );
+            }}
+          >
+            <Icon name={taskIsDone(task) ? 'undo' : 'check'} />
+            {taskIsDone(task) ? 'Move to Open' : 'Mark resolved'}
+          </button>
+        </>
         {task.openUrl && (
           <CodexLink
             className="btn primary"

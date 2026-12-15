@@ -1,6 +1,5 @@
 {
   "id": "demo-running",
-  "todo": false,
   "before": null,
   "instanceId": null,
   "body": { "note": "Keep the same appearance." }

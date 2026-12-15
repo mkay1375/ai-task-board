@@ -28,10 +28,8 @@ test('the task icon provides the alternate action and tasks without linked chats
   assert.deepEqual(taskClickActions(linked, 'codex'), { primary: 'codex', alternate: 'details' });
   assert.deepEqual(taskClickActions(linked, 'details'), { primary: 'details', alternate: 'codex' });
   assert.deepEqual(taskClickActions(linked, 'unknown'), { primary: 'codex', alternate: 'details' });
-  for (const entry of [{ kind: 'chat', task: {} }, { kind: 'todo', task: {} }, { kind: 'todo', task: { openUrl: linked.task.openUrl } }]) {
-    for (const preference of ['details', 'codex']) {
-      assert.deepEqual(taskClickActions(entry, preference), { primary: 'details', alternate: null });
-    }
+  for (const preference of ['details', 'codex']) {
+    assert.deepEqual(taskClickActions({ kind: 'chat', task: {} }, preference), { primary: 'details', alternate: null });
   }
 });
 

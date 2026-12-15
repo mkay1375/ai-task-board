@@ -1,4 +1,4 @@
-export type Lane = 'open' | 'later' | 'resolved' | 'todo';
+export type Lane = 'open' | 'later' | 'resolved';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type CardClickPreference = 'codex' | 'details';
 
@@ -72,12 +72,6 @@ export interface Task {
   autoResolveEnabled?: boolean;
   turn?: TaskTurn | null;
   userMessageCount?: number | null;
-  status?: 'draft' | 'sending' | 'sent' | 'uncertain';
-  error?: string | null;
-  prompt?: string;
-  skills?: string[];
-  model?: string;
-  reasoningEffort?: string;
 }
 
 export interface TaskStatus {
@@ -89,11 +83,10 @@ export interface TaskStatus {
 
 export interface TaskEntry {
   children?: TaskEntry[];
-  kind: 'chat' | 'todo';
+  kind: 'chat';
   task: Task;
   lane: Lane;
   status: TaskStatus;
-  order?: number;
 }
 
 export interface PendingTaskAction {
@@ -129,7 +122,6 @@ export interface BoardSnapshot {
   instances: Instance[];
   autoResolve: AutoResolveSettings;
   tasks: Task[];
-  todos: Task[];
   pollSeconds: number;
 }
 
@@ -145,7 +137,6 @@ export interface ChatData {
   openUrl?: string | null;
   messages: ChatMessage[];
   nextCursor?: string | null;
-  prompt?: string;
 }
 
 export interface Project {

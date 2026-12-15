@@ -30,7 +30,6 @@ function initial(lane: Lane = 'open'): BoardSnapshot {
     sources: {},
     columnLayout: null,
     instances: [],
-    todos: [],
     pollSeconds: 60,
     autoResolve: {
       enabled: false,
