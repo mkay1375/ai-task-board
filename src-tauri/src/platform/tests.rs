@@ -33,19 +33,7 @@ fn validate_links_and_profile_removal() {
 }
 
 #[test]
-fn saved_projects_survive_missing_socket() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join(".codex-global-state.json"),
-        json!({"local-projects":{"a":{"name":"Demo","rootPaths":["/workspace/demo"]}}}).to_string(),
-    )
-    .unwrap();
-    let profile = json!({"id":"personal","home":dir.path(),"enabled":true,"socket":dir.path().join("missing")});
-    assert_eq!(projects(&profile).unwrap()[0]["name"], "Demo");
-    assert!(dispatch(&profile, &json!({})).is_err());
-}
-
-fn exchange(disconnect: bool) -> Value {
+fn explicit_socket_only_accepts_read_operations() {
     let dir = tempfile::tempdir_in("/private/tmp").unwrap();
     let path = dir.path().join("rpc.sock");
     let listener = UnixListener::bind(&path).unwrap();
@@ -60,59 +48,26 @@ fn exchange(disconnect: bool) -> Value {
             Ok(r)
         })
         .unwrap();
-        for expected in [
-            "initialize",
-            "initialized",
-            "skills/list",
-            "thread/start",
-            "thread/name/set",
-            "turn/start",
-            "thread/unsubscribe",
-        ] {
+        for expected in ["initialize", "initialized", "thread/list"] {
             let msg: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
             assert_eq!(msg["method"], expected);
-            let result = match expected {
-                "initialized" => continue,
-                "skills/list" => {
-                    json!({"data":[{"skills":[{"name":"sample","enabled":true,"path":"/demo/sample"}]}]})
-                }
-                "thread/start" => json!({"thread":{"id":"example"}}),
-                "turn/start" => {
-                    assert_eq!(msg["params"]["input"][1]["name"], "sample");
-                    assert_eq!(msg["params"]["clientUserMessageId"], "test");
-                    assert_eq!(msg["params"]["effort"], "high");
-                    assert!(!msg.to_string().contains("private note"));
-                    if disconnect {
-                        return;
-                    }
-                    ws.send(Message::text(json!({"method":"turn/completed","params":{"threadId":"example","turn":{"status":"completed"}}}).to_string())).unwrap();
-                    json!({})
-                }
-                _ => json!({}),
-            };
+            if expected == "initialized" {
+                continue;
+            }
+            let result = json!({"data":[]});
             ws.send(Message::text(
                 json!({"id":msg["id"],"result":result}).to_string(),
             ))
             .unwrap();
         }
     });
-    let client = transport::Rpc::shared(&path).unwrap();
-    let result=actions::send(client,&json!({"id":"test","cwd":dir.path(),"title":"Demo","prompt":"Example","note":"private note","skills":["/demo/sample"],"model":"demo","reasoningEffort":"high"})).unwrap();
-    server.join().unwrap();
-    result
-}
-
-#[test]
-fn early_completion_releases_subscription() {
-    assert_eq!(exchange(false), json!({"threadId":"example"}));
-}
-
-#[test]
-fn lost_acknowledgement_is_uncertain() {
+    let mut client = rpc(&json!({"home":dir.path(),"enabled":true,"socket":path})).unwrap();
+    assert!(client.call("thread/start", json!({})).is_err());
     assert_eq!(
-        exchange(true),
-        json!({"threadId":"example","uncertain":true})
+        client.call("thread/list", json!({})).unwrap(),
+        json!({"data":[]})
     );
+    server.join().unwrap();
 }
 
 #[test]
@@ -139,4 +94,16 @@ fn same_thread_targets_selected_profile() {
         assert_eq!(selected, profile);
         assert_eq!(url, format!("codex://threads/{id}"));
     }
+}
+
+#[test]
+fn saved_projects_survive_missing_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(".codex-global-state.json"),
+        json!({"local-projects":{"a":{"name":"Demo","rootPaths":["/workspace/demo"]}}}).to_string(),
+    )
+    .unwrap();
+    let profile = json!({"id":"personal","home":dir.path(),"enabled":true,"socket":dir.path().join("missing")});
+    assert_eq!(projects(&profile).unwrap()[0]["name"], "Demo");
 }

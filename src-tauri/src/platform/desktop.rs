@@ -17,20 +17,10 @@ fn bundle() -> Result<PathBuf> {
             .to_string(),
     ))
 }
-pub(super) fn cli() -> Result<PathBuf> {
-    let path = bundle()?.join("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
-    ensure!(
-        path.is_file(),
-        "Update ChatGPT. Bundled Codex CLI is missing at {}.",
-        path.display()
-    );
-    Ok(path)
-}
-
 // macOS KERN_PROCARGS2 contains argc, a padded executable path, then the
 // NUL-separated arguments and environment. Compare whole fields so profile
 // paths containing spaces cannot match a different profile by prefix.
-fn matches_process(data: &[u8], p: &Value, shared: bool) -> Result<bool> {
+fn matches_process(data: &[u8], p: &Value) -> Result<bool> {
     let argc = u32::from_ne_bytes(data.get(..4).context("Missing argc.")?.try_into()?) as usize;
     let start = data[4..]
         .iter()
@@ -67,7 +57,6 @@ fn matches_process(data: &[u8], p: &Value, shared: bool) -> Result<bool> {
         }
     }
     let mut codex = None;
-    let mut daemon = false;
     for field in fields.take_while(|f| !f.is_empty()) {
         if let Some(path) = field.strip_prefix(b"CODEX_HOME=") {
             codex = Some(path);
@@ -78,12 +67,8 @@ fn matches_process(data: &[u8], p: &Value, shared: bool) -> Result<bool> {
             }
             profile = Some(path);
         }
-        daemon |= field == b"CODEX_APP_SERVER_USE_LOCAL_DAEMON=1";
     }
     if profile != p["profile"].as_str().map(str::as_bytes) {
-        return Ok(false);
-    }
-    if shared && !daemon {
         return Ok(false);
     }
     Ok(match codex {
@@ -91,7 +76,7 @@ fn matches_process(data: &[u8], p: &Value, shared: bool) -> Result<bool> {
         None => p["id"] == "personal",
     })
 }
-fn matches_pid(pid: i32, p: &Value, shared: bool) -> Result<bool> {
+fn matches_pid(pid: i32, p: &Value) -> Result<bool> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut data = vec![0u8; 1024 * 1024];
     let mut length = data.len();
@@ -107,15 +92,15 @@ fn matches_pid(pid: i32, p: &Value, shared: bool) -> Result<bool> {
             0,
         )
     };
-    ensure!(ret==0,"Could not verify the running ChatGPT profile. Restart it with CODEX_HOME and CODEX_APP_SERVER_USE_LOCAL_DAEMON=1.");
-    matches_process(&data[..length], p, shared)
+    ensure!(ret==0,"Could not verify the running ChatGPT profile. Check CODEX_HOME and the desktop profile path.");
+    matches_process(&data[..length], p)
 }
-fn find(p: &Value, shared: bool) -> Result<Option<i32>> {
+fn find(p: &Value) -> Result<Option<i32>> {
     let apps = App::runningApplicationsWithBundleIdentifier(&NSString::from_str(BUNDLE));
     let mut pid = None;
     for i in 0..apps.count() {
         let id = apps.objectAtIndex(i).processIdentifier();
-        if id > 0 && matches_pid(id, p, shared)? {
+        if id > 0 && matches_pid(id, p)? {
             ensure!(
                 pid.is_none(),
                 "Multiple ChatGPT windows use this profile. Quit duplicate instances first."
@@ -124,18 +109,6 @@ fn find(p: &Value, shared: bool) -> Result<Option<i32>> {
         }
     }
     Ok(pid)
-}
-pub(super) fn verify_shared(p: &Value, path: &Path) -> Result<()> {
-    let expected = Path::new(home(p)?).join("app-server-control/app-server-control.sock");
-    ensure!(
-        expected
-            .canonicalize()
-            .context("Start the shared daemon for this Codex home before sending.")?
-            == path.canonicalize()?,
-        "The selected socket does not belong to this profile's shared App Server."
-    );
-    find(p,true)?.context("Start this ChatGPT profile with CODEX_HOME and CODEX_APP_SERVER_USE_LOCAL_DAEMON=1 before sending. A socket alone is insufficient.")?;
-    Ok(())
 }
 pub(super) fn run(command: &mut Command) -> Result<()> {
     let mut child = command
@@ -156,17 +129,13 @@ pub(super) fn launch(p: &Value, link: &str) -> Result<()> {
     if let Some(profile) = p["profile"].as_str() {
         directory(profile)?;
     }
-    let mut pid = find(p, false)?;
+    let mut pid = find(p)?;
     if pid.is_none() {
-        run(Command::new(cli()?)
-            .args(["app-server", "daemon", "start"])
-            .env("CODEX_HOME", home))?;
         let mut open = Command::new("/usr/bin/open");
         open.arg("-n")
             .arg(bundle()?)
             .arg("--env")
-            .arg(format!("CODEX_HOME={home}"))
-            .args(["--env", "CODEX_APP_SERVER_USE_LOCAL_DAEMON=1"]);
+            .arg(format!("CODEX_HOME={home}"));
         if let Some(profile) = p["profile"].as_str() {
             open.arg("--env")
                 .arg(format!("CODEX_ELECTRON_USER_DATA_PATH={profile}"))
@@ -176,7 +145,7 @@ pub(super) fn launch(p: &Value, link: &str) -> Result<()> {
         run(&mut open)?;
         for _ in 0..50 {
             thread::sleep(Duration::from_millis(200));
-            pid = find(p, false)?;
+            pid = find(p)?;
             if pid.is_some() {
                 break;
             }
@@ -212,15 +181,10 @@ pub(super) fn launch(p: &Value, link: &str) -> Result<()> {
 }
 
 #[test]
-fn verify_exact_profile_and_daemon() {
+fn verify_exact_profile_and_home() {
     let p = json!({"profile":"/demo/user","home":"/demo/codex"});
-    let data=b"\x02\0\0\0/app\0\0/app\0--user-data-dir=/demo/user\0CODEX_HOME=/demo/codex\0CODEX_APP_SERVER_USE_LOCAL_DAEMON=1\0";
-    assert!(matches_process(data, &p, true).unwrap());
-    assert!(!matches_process(&data[..data.len() - 3], &p, true).unwrap());
-    assert!(!matches_process(
-        data,
-        &json!({"profile":"/demo/use","home":"/demo/codex"}),
-        true
-    )
-    .unwrap());
+    let data = b"\x02\0\0\0/app\0\0/app\0--user-data-dir=/demo/user\0CODEX_HOME=/demo/codex\0";
+    assert!(matches_process(data, &p).unwrap());
+    assert!(!matches_process(&data[..data.len() - 3], &p).unwrap());
+    assert!(!matches_process(data, &json!({"profile":"/demo/use","home":"/demo/codex"})).unwrap());
 }

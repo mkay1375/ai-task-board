@@ -2,8 +2,7 @@ use super::*;
 use crate::storage::Store;
 use std::sync::atomic::{AtomicU64, Ordering};
 fn request(engine: &Arc<Engine>, command: &str, id: &str, body: Value) -> Result<Value> {
-    let input =
-        serde_json::from_value(json!({"id":id,"todo":command.contains("todo"),"body":body}))?;
+    let input = serde_json::from_value(json!({"id":id,"body":body}))?;
     engine.execute(command, input)
 }
 #[test]
@@ -36,8 +35,8 @@ fn profile_identity_and_concurrent_edits() -> Result<()> {
             json!({"instanceId":p["id"],"threadId":"same","title":"Sample","updatedAt":now()/1000});
         b.merge(p, vec![task], &HashMap::new())?;
     }
-    let demo = b.find(false, "demo-same")?;
-    let second = b.find(false, "second-same")?;
+    let demo = b.find("demo-same")?;
+    let second = b.find("second-same")?;
     assert_ne!(demo["id"], second["id"]);
     let stale = index(b.visible()?);
     let rev = Arc::new(AtomicU64::new(0));
@@ -68,21 +67,18 @@ fn profile_identity_and_concurrent_edits() -> Result<()> {
     assert!(request(&e, "cancel_auto_resolve", id, json!({"turnId":"stale"})).is_err());
     let undo = request(&e, "later", id, json!({"later":false}))?;
     assert_eq!(undo["tasks"][0]["later"], false);
-    let draft = request(
-        &e,
+    let snapshot = e.lock().snapshot()?;
+    assert!(snapshot.get("todos").is_none());
+    for command in [
         "create_todo",
-        "",
-        json!({"title":"Test","prompt":"secret","cwd":"/workspace/demo-project","skills":[],"instanceId":"demo"}),
-    )?;
-    let input = text(&draft["id"]);
-    let list = e.lock().snapshot()?;
-    assert!(list["todos"][0].get("prompt").is_none());
-    assert_eq!(
-        request(&e, "todo_detail", input, Value::Null)?["prompt"],
-        "secret"
-    );
-    request(&e, "remove_todo", input, Value::Null)?;
-    assert!(e.lock().snapshot()?["todos"].as_array().unwrap().is_empty());
+        "send_todo",
+        "remove_todo",
+        "todo_detail",
+        "models",
+        "skills",
+    ] {
+        assert!(request(&e, command, "legacy", Value::Null).is_err());
+    }
     let layout = request(
         &e,
         "column_layout",
@@ -92,7 +88,7 @@ fn profile_identity_and_concurrent_edits() -> Result<()> {
     assert_eq!(layout["columnLayout"]["collapsedColumns"], json!(["later"]));
     drop(e);
     let reopened = Store::open(dir.path(), None)?;
-    assert_eq!(reopened.rows("tasks")?[0]["note"], "Private");
+    assert_eq!(reopened.tasks()?[0]["note"], "Private");
     assert_eq!(reopened.setting("column-layout")?["revision"], 1);
     Ok(())
 }
@@ -101,7 +97,6 @@ fn webview_note_contract() -> Result<()> {
     let input: Input =
         serde_json::from_str(include_str!("../../../frontend/e2e/contracts/note.json"))?;
     assert_eq!(input.id.as_deref(), Some("demo-running"));
-    assert!(!input.todo);
     assert_eq!(input.body["note"], "Keep the same appearance.");
     Ok(())
 }

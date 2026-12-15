@@ -22,9 +22,6 @@ CREATE TABLE task_sessions(task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE 
     environment TEXT NOT NULL, harness TEXT NOT NULL, profile TEXT NOT NULL, native_id TEXT NOT NULL,
     PRIMARY KEY(environment,harness,profile,native_id)) STRICT;
 CREATE INDEX task_sessions_owner ON task_sessions(task_id);
-CREATE TABLE todos(id TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload)),
-    instance_id TEXT, thread_id TEXT, status TEXT, position INTEGER NOT NULL) STRICT;
-CREATE INDEX todos_position ON todos(position);
 CREATE TABLE instances(id TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
 CREATE TABLE settings(key TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
 CREATE TABLE browser_preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
@@ -44,7 +41,7 @@ fn connect(path: &Path) -> Result<Connection> {
 
 fn version(db: &Connection) -> Result<i64> {
     let version = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    ensure!(version <= 2, "Board database requires a newer app.");
+    ensure!(version <= 3, "Board database requires a newer app.");
     Ok(version)
 }
 
@@ -60,7 +57,7 @@ fn verify(db: &Connection) -> Result<()> {
 
 fn copy_tables(from: &Connection, to: &Connection) -> Result<()> {
     let v = version(from)?;
-    ensure!((0..=2).contains(&v), "Invalid board version");
+    ensure!((0..=3).contains(&v), "Invalid board version");
     verify(from)?;
     for (table, columns) in [
         ("migrations", "name"),
@@ -68,7 +65,6 @@ fn copy_tables(from: &Connection, to: &Connection) -> Result<()> {
             "tasks",
             "id,payload,instance_id,thread_id,updated_at,later,position",
         ),
-        ("todos", "id,payload,instance_id,thread_id,status,position"),
         ("settings", "key,payload"),
         ("instances", "id,payload"),
         ("browser_preferences", "key,value"),
@@ -109,6 +105,82 @@ fn copy_tables(from: &Connection, to: &Connection) -> Result<()> {
     Ok(())
 }
 
+// Keep notes already displayed on a chat. Never transfer prompts, drafts or
+// unattached records to the task table.
+fn preserve_notes(from: &Connection, to: &Connection) -> Result<()> {
+    if !from
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='todos'")?
+        .exists([])?
+    {
+        return Ok(());
+    }
+    let mut notes=from.prepare(
+        "SELECT instance_id,thread_id,json_extract(payload,'$.note') FROM todos
+         WHERE instance_id IS NOT NULL AND thread_id IS NOT NULL AND json_type(payload,'$.note')='text'
+         ORDER BY position")?;
+    let mut update = to.prepare(
+        "UPDATE tasks SET payload=json_set(payload,'$.note',?3)
+         WHERE instance_id=?1 AND thread_id=?2 AND json_extract(payload,'$.note') IS NULL",
+    )?;
+    let mut rows = notes.query([])?;
+    while let Some(row) = rows.next()? {
+        update.execute([row.get::<_, String>(0)?, row.get(1)?, row.get(2)?])?;
+    }
+    Ok(())
+}
+
+fn clean_layout(db: &Connection) -> Result<()> {
+    db.execute("DELETE FROM migrations WHERE name='todos'", [])?;
+    let cache: Option<String> = db
+        .query_row(
+            "SELECT value FROM browser_preferences WHERE key='ai-board-collapsed-columns'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(mut columns) =
+        cache.and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok())
+    {
+        columns.retain(|id| id != "todo");
+        db.execute(
+            "UPDATE browser_preferences SET value=? WHERE key='ai-board-collapsed-columns'",
+            [serde_json::to_string(&columns)?],
+        )?;
+    }
+    let saved: Option<String> = db
+        .query_row(
+            "SELECT payload FROM settings WHERE key='column-layout'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(saved) = saved {
+        let mut layout: Value = serde_json::from_str(&saved)?;
+        if let Some(columns) = layout["collapsedColumns"].as_array_mut() {
+            columns.retain(|id| id != "todo");
+            db.execute(
+                "UPDATE settings SET payload=? WHERE key='column-layout'",
+                [layout.to_string()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn upgrade_v2(db: &Connection) -> Result<()> {
+    // Roll back atomically if any step fails. Do not create another copy of
+    // the outbox in a backup file while retiring it.
+    db.execute_batch("PRAGMA secure_delete=ON;")?;
+    let tx = db.unchecked_transaction()?;
+    preserve_notes(&tx, &tx)?;
+    tx.execute_batch("DROP TABLE IF EXISTS todos;")?;
+    clean_layout(&tx)?;
+    verify(&tx)?;
+    tx.pragma_update(None, "user_version", 3)?;
+    tx.commit()?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(dir: &Path, import: Option<&Path>) -> Result<Self> {
         Self::open_with_profile(dir, import, "local")
@@ -138,7 +210,8 @@ impl Store {
             ensure!(path.symlink_metadata()?.is_file(), "Invalid database path");
             fs::set_permissions(&path, Permissions::from_mode(0o600))?;
             let db = connect(&path)?;
-            if version(&db)? == 2 {
+            let current = version(&db)?;
+            if current >= 2 {
                 let store = Self { db, _lock: lock };
                 if let Some(source) = source {
                     ensure!(
@@ -146,7 +219,9 @@ impl Store {
                         "Cannot overwrite an existing board"
                     );
                 }
-                store.recover()?;
+                if current == 2 {
+                    upgrade_v2(&store.db)?;
+                }
                 return Ok(store);
             }
             ensure!(
@@ -175,6 +250,10 @@ impl Store {
                 input.parent().context("Invalid board path")?
             };
             let custom = input.is_file() && input.extension().is_some_and(|s| s == "json");
+            ensure!(
+                !custom || input.file_name().is_none_or(|n| n != "todos.json"),
+                "Choose a board database or tasks file."
+            );
             let database = if custom || input.is_dir() {
                 folder.join("board.sqlite")
             } else {
@@ -197,6 +276,9 @@ impl Store {
                 let old = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
                 old.execute_batch("PRAGMA trusted_schema=OFF; BEGIN")?;
                 copy_tables(&old, &tx)?;
+                if version(&old)? <= 2 {
+                    preserve_notes(&old, &tx)?;
+                }
             }
             let found = store.legacy(folder, custom.then_some(input), legacy_id)?;
             ensure!(sqlite || found, "No board files found");
@@ -212,15 +294,12 @@ impl Store {
                 validate(name, &setting)?;
             }
         }
-        for row in store.rows("tasks")? {
+        for row in store.tasks()? {
             store.associate(&row)?;
         }
-        for row in store.rows("todos")? {
-            store.link_todo(&row)?;
-        }
-        store.recover()?;
+        clean_layout(&tx)?;
         verify(&tx)?;
-        tx.pragma_update(None, "user_version", 2)?;
+        tx.pragma_update(None, "user_version", 3)?;
         tx.commit()?;
         drop(store.db);
         stage.as_file().sync_all()?;
@@ -237,7 +316,7 @@ impl Store {
 
     fn legacy(&self, folder: &Path, custom: Option<&Path>, profile: &str) -> Result<bool> {
         let mut found = false;
-        for table in ["tasks", "todos", "instances", "settings", "column-layout"] {
+        for table in ["tasks", "instances", "settings", "column-layout"] {
             if self
                 .db
                 .prepare("SELECT 1 FROM migrations WHERE name=?")?
@@ -257,17 +336,15 @@ impl Store {
                     .with_context(|| format!("Could not migrate {table}"))?;
                 found = true;
                 match table {
-                    "tasks" | "todos" => {
+                    "tasks" => {
                         for raw in data.as_array().context("Expected a board array")? {
                             let mut row = raw.clone();
                             let id = identifier(raw)?;
-                            if table == "tasks" {
-                                let instance = raw["instanceId"].as_str().unwrap_or(profile);
-                                let thread = raw["threadId"].as_str().unwrap_or(id);
-                                row["id"] = json!(format!("{instance}-{thread}"));
-                                row["instanceId"] = json!(instance);
-                                row["threadId"] = json!(thread);
-                            }
+                            let instance = raw["instanceId"].as_str().unwrap_or(profile);
+                            let thread = raw["threadId"].as_str().unwrap_or(id);
+                            row["id"] = json!(format!("{instance}-{thread}"));
+                            row["instanceId"] = json!(instance);
+                            row["threadId"] = json!(thread);
                             ensure!(
                                 !self
                                     .db
@@ -275,7 +352,7 @@ impl Store {
                                     .exists([identifier(&row)?])?,
                                 "Duplicate {table} ID"
                             );
-                            self.write(table, &row)?;
+                            self.write(&row)?;
                         }
                     }
                     "instances" => self.save_instances(&data)?,
@@ -291,17 +368,8 @@ impl Store {
         Ok(found)
     }
 
-    fn recover(&self) -> Result<()> {
-        self.db.execute("UPDATE todos SET status='uncertain', payload=json_set(payload,'$.status','uncertain','$.error','The board restarted during dispatch. Check Codex before retrying.') WHERE status='sending' OR json_extract(payload,'$.status')='sending'",[])?;
-        Ok(())
-    }
-
-    pub fn row(&self, todo: bool, id: &str) -> Result<Option<Value>> {
-        let sql = if todo {
-            "SELECT payload FROM todos WHERE id=?"
-        } else {
-            "SELECT payload FROM tasks WHERE id=?"
-        };
+    pub fn row(&self, id: &str) -> Result<Option<Value>> {
+        let sql = "SELECT payload FROM tasks WHERE id=?";
         let payload: Option<String> = self.db.query_row(sql, [id], |r| r.get(0)).optional()?;
         payload
             .map(|data| Ok(serde_json::from_str(&data)?))
@@ -321,11 +389,10 @@ impl Store {
         Ok(query.exists([since, now])?)
     }
 
-    pub fn rows(&self, table: &str) -> Result<Vec<Value>> {
-        ensure!(matches!(table, "tasks" | "todos"), "Unknown collection");
-        let mut statement = self.db.prepare(&format!(
-            "SELECT id,payload FROM {table} ORDER BY position,rowid"
-        ))?;
+    pub fn tasks(&self) -> Result<Vec<Value>> {
+        let mut statement = self
+            .db
+            .prepare("SELECT id,payload FROM tasks ORDER BY position,rowid")?;
         let mut rows = statement.query([])?;
         let mut result = vec![];
         while let Some(row) = rows.next()? {
@@ -349,30 +416,20 @@ impl Store {
         Ok(())
     }
 
-    pub fn put(&self, table: &str, row: &Value) -> Result<()> {
+    pub fn put(&self, row: &Value) -> Result<()> {
         self.atomic(|| {
-            self.write(table, row)?;
-            if table == "tasks" {
-                self.associate(row)
-            } else {
-                self.link_todo(row)
-            }
+            self.write(row)?;
+            self.associate(row)
         })
     }
 
-    fn write(&self, table: &str, row: &Value) -> Result<()> {
+    fn write(&self, row: &Value) -> Result<()> {
         let id = identifier(row)?;
         let profile = row["instanceId"].as_str();
         let thread = row["threadId"].as_str();
-        match table{
-            "tasks"=>self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,(SELECT coalesce(max(position),-1)+1 FROM tasks))
+        self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,(SELECT coalesce(max(position),-1)+1 FROM tasks))
                 ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,instance_id=excluded.instance_id,thread_id=excluded.thread_id,updated_at=excluded.updated_at,later=excluded.later",
-                params![id,row.to_string(),profile,thread,row["updatedAt"].as_f64().unwrap_or_default(),row["later"].as_bool().unwrap_or(false)])?,
-            "todos"=>self.db.execute("INSERT INTO todos VALUES (?,?,?,?,?,(SELECT coalesce(max(position),-1)+1 FROM todos))
-                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,instance_id=excluded.instance_id,thread_id=excluded.thread_id,status=excluded.status",
-                params![id,row.to_string(),profile,thread,row["status"].as_str()])?,
-            _=>anyhow::bail!("Unknown collection"),
-        };
+                params![id,row.to_string(),profile,thread,row["updatedAt"].as_f64().unwrap_or_default(),row["later"].as_bool().unwrap_or(false)])?;
         Ok(())
     }
 
@@ -399,37 +456,8 @@ impl Store {
         Ok(())
     }
 
-    fn link_todo(&self, row: &Value) -> Result<()> {
-        if let (Some("sent" | "uncertain"), Some(profile), Some(thread)) = (
-            row["status"].as_str(),
-            row["instanceId"].as_str(),
-            row["threadId"].as_str(),
-        ) {
-            if self.task_id(profile, thread)?.is_none() {
-                let id = identifier(row)?;
-                if self
-                    .db
-                    .prepare("SELECT 1 FROM tasks WHERE id=?")?
-                    .exists([id])?
-                {
-                    self.associate(row)?;
-                } else {
-                    self.put("tasks",&json!({"id":id,"instanceId":profile,"threadId":thread,"title":row["title"],"note":row["note"],"cwd":row["cwd"]}))?;
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub fn task_id(&self, profile: &str, thread: &str) -> Result<Option<String>> {
         Ok(self.db.query_row("SELECT task_id FROM task_sessions WHERE environment='local' AND harness='codex' AND profile=? AND native_id=?",[profile,thread],|r|r.get(0)).optional()?)
-    }
-
-    pub fn remove(&self, table: &str, id: &str) -> Result<()> {
-        ensure!(matches!(table, "tasks" | "todos"), "Unknown collection");
-        self.db
-            .execute(&format!("DELETE FROM {table} WHERE id=?"), [id])?;
-        Ok(())
     }
 
     pub fn setting(&self, key: &str) -> Result<Value> {
@@ -629,6 +657,7 @@ mod tests {
             settings,
             json!({"autoResolve":{"enabled":false,"delaySeconds":30}}).to_string(),
         )?;
+        assert!(Store::open(dir.path(), Some(&old.path().join("todos.json"))).is_err());
         let s = Store::open_with_profile(dir.path(), Some(&custom), "demo")?;
         assert!(Store::open(dir.path(), None).is_err());
         assert_eq!(
@@ -639,15 +668,15 @@ mod tests {
             0o600
         );
         assert_eq!(s.task_id("demo", "chat")?.as_deref(), Some("demo-chat"));
-        assert_eq!(s.rows("tasks")?[0]["note"], "Keep");
+        assert_eq!(s.tasks()?[0]["note"], "Keep");
         assert_eq!(s.instances()?.unwrap()["demo"]["name"], "Demo");
         assert_eq!(s.setting("column-layout")?["revision"], 5);
-        assert_eq!(s.rows("todos")?[1]["status"], "uncertain");
-        s.remove("tasks", "demo-chat")?;
+        assert!(!s.db.table_exists(None, "todos")?);
+        s.db.execute("DELETE FROM tasks WHERE id='demo-chat'", [])?;
         drop(s);
         let s = Store::open(dir.path(), Some(&custom))?;
-        assert_eq!(s.rows("todos")?[0]["prompt"], "Private prompt");
-        assert!(s.rows("tasks")?.is_empty());
+        assert!(!s.db.table_exists(None, "todos")?);
+        assert!(s.tasks()?.is_empty());
         assert_eq!(fs::read_to_string(custom)?, tasks);
         Ok(())
     }
@@ -677,7 +706,7 @@ mod tests {
         let before = fs::read(&path)?;
         let s = Store::open(dir.path(), Some(old.path()))?;
         assert_eq!(before, fs::read(&path)?);
-        assert_eq!(s.rows("tasks")?[0]["pull"]["number"], 9);
+        assert_eq!(s.tasks()?[0]["pull"]["number"], 9);
         assert_eq!(s.task_id("demo", "chat")?.unwrap(), "stable");
         assert_eq!(
             s.db.query_row("SELECT position FROM tasks", [], |r| r.get::<_, i64>(0))?,
@@ -689,7 +718,7 @@ mod tests {
         );
         drop(s);
         assert!(Store::open(dir.path(), Some(&path)).is_err());
-        Connection::open(&path)?.execute_batch("PRAGMA user_version=3")?;
+        Connection::open(&path)?.execute_batch("PRAGMA user_version=4")?;
         assert!(Store::open(tempdir()?.path(), Some(&path)).is_err());
         Ok(())
     }
@@ -713,7 +742,55 @@ mod tests {
             .find(|entry| entry.file_name().to_string_lossy().starts_with("backup-"))
             .unwrap();
         assert_eq!(version(&Connection::open(backup.path())?)?, 1);
-        assert_eq!(version(&store.db)?, 2);
+        assert_eq!(version(&store.db)?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn retire_v2_outbox_without_losing_chat_notes() -> Result<()> {
+        let dir = tempdir()?;
+        let db = Connection::open(dir.path().join("board.sqlite"))?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch(r#"
+            PRAGMA user_version=2;
+            CREATE TABLE todos(id,payload,instance_id,thread_id,status,position);
+            INSERT INTO migrations VALUES('todos');
+            INSERT INTO browser_preferences VALUES('ai-board-collapsed-columns','["open","todo"]');
+            INSERT INTO tasks VALUES('a','{"id":"a"}','one','chat',4,0,1),
+                                     ('b','{"id":"b","note":"Keep"}','two','chat',5,1,2);
+            INSERT INTO task_sessions VALUES('a','local','codex','one','chat');
+            INSERT INTO todos VALUES('draft','{"prompt":"secret"}','one',NULL,'draft',1),
+                                    ('sent','{"note":"Carry"}','one','chat','sent',2),
+                                    ('other','{"note":"Unused"}','two','chat','sent',3);
+            INSERT INTO settings VALUES('column-layout','{"collapsedColumns":["todo","later"],"revision":4}');
+            CREATE TRIGGER fail BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT,'disk full'); END;
+        "#)?;
+        assert!(upgrade_v2(&db).is_err());
+        assert_eq!(version(&db)?, 2);
+        assert!(db.table_exists(None, "todos")?);
+        db.execute_batch("DROP TRIGGER fail")?;
+        drop(db);
+        for _ in 0..2 {
+            let store = Store::open(dir.path(), None)?;
+            assert_eq!(version(&store.db)?, 3);
+            assert!(!store.db.table_exists(None, "todos")?);
+            assert_eq!(
+                store.preferences()?["ai-board-collapsed-columns"],
+                r#"["open"]"#
+            );
+            assert_eq!(store.task_id("one", "chat")?.as_deref(), Some("a"));
+            assert_eq!(
+                store.tasks()?,
+                vec![
+                    json!({"id":"a","note":"Carry"}),
+                    json!({"id":"b","note":"Keep"})
+                ]
+            );
+            assert_eq!(
+                store.setting("column-layout")?,
+                json!({"collapsedColumns":["later"],"revision":4})
+            );
+        }
         Ok(())
     }
 
@@ -721,34 +798,21 @@ mod tests {
     fn identity_and_rollback() -> Result<()> {
         let dir = tempdir()?;
         let s = Store::open(dir.path(), None)?;
-        s.put("tasks", &json!({"id":"a"}))?;
+        s.put(&json!({"id":"a"}))?;
         for profile in ["first", "second"] {
-            s.put(
-                "tasks",
-                &json!({"id":"a","instanceId":profile,"threadId":"same"}),
-            )?;
+            s.put(&json!({"id":"a","instanceId":profile,"threadId":"same"}))?;
         }
-        s.put(
-            "todos",
-            &json!({"id":"b","status":"sent","instanceId":"first","threadId":"same"}),
-        )?;
-        assert_eq!(s.rows("tasks")?.len(), 1);
+        assert_eq!(s.tasks()?.len(), 1);
         assert!(s
-            .put(
-                "tasks",
-                &json!({"id":"c","instanceId":"second","threadId":"same"})
-            )
+            .put(&json!({"id":"c","instanceId":"second","threadId":"same"}))
             .is_err());
-        assert_eq!(s.rows("tasks")?.len(), 1);
+        assert_eq!(s.tasks()?.len(), 1);
         s.db.execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT,'disk full'); END;")?;
         assert!(s
-            .put(
-                "todos",
-                &json!({"id":"d","status":"sent","instanceId":"third","threadId":"same"})
-            )
+            .put(&json!({"id":"d","instanceId":"third","threadId":"same"}))
             .is_err());
-        assert_eq!(s.rows("todos")?.len(), 1);
-        s.remove("tasks", "a")?;
+        assert_eq!(s.tasks()?.len(), 1);
+        s.db.execute("DELETE FROM tasks WHERE id='a'", [])?;
         assert_eq!(s.task_id("first", "same")?, None);
         Ok(())
     }

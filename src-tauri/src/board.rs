@@ -3,10 +3,7 @@ use anyhow::{ensure, Context, Result};
 use chrono::{Days, Local, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub fn text(v: &Value) -> &str {
@@ -33,52 +30,6 @@ pub fn field(v: &Value, max: usize) -> Result<&str> {
         "Missing or oversized text"
     );
     Ok(value)
-}
-fn path(v: &Value) -> Result<&str> {
-    let folder = field(v, 4096)?;
-    ensure!(
-        Path::new(folder).is_absolute(),
-        "Enter an absolute project folder."
-    );
-    Ok(folder)
-}
-pub fn draft(v: &Value, p: &Value) -> Result<Value> {
-    let prompt = field(&v["prompt"], 32000)?;
-    let cwd = path(&v["cwd"])?;
-    let list = v["skills"].as_array().context("Expected skills")?;
-    ensure!(
-        list.len() <= 50 && (v["send"].is_null() || v["send"].is_boolean()),
-        "Invalid skills or send option."
-    );
-    let mut skills = vec![];
-    for item in list {
-        let skill = path(item)?;
-        if !skills.contains(&skill) {
-            skills.push(skill);
-        }
-    }
-    let mut row = json!({"id":Uuid::new_v4().to_string(),"instanceId":p["id"],"prompt":prompt,"cwd":cwd,"skills":skills,"status":"draft"});
-    if !v["model"].is_null() {
-        row["model"] = json!(field(&v["model"], 200)?);
-    }
-    if !v["reasoningEffort"].is_null() {
-        ensure!(row["model"].is_string(), "Select a model first");
-        row["reasoningEffort"] = json!(field(&v["reasoningEffort"], 100)?);
-    }
-    ensure!(
-        v["title"].is_null() || v["title"].is_string(),
-        "Invalid title"
-    );
-    row["title"] = if text(&v["title"]).trim().is_empty() {
-        json!(platform::title(p, prompt)?
-            .trim()
-            .chars()
-            .take(240)
-            .collect::<String>())
-    } else {
-        json!(field(&v["title"], 240)?.trim())
-    };
-    Ok(row)
 }
 pub struct Board {
     pub store: Store,
@@ -108,7 +59,6 @@ pub struct Snapshot {
     instances: Value,
     auto_resolve: Settings,
     tasks: Vec<Value>,
-    todos: Vec<Value>,
 }
 fn public_pull(p: &Value) -> Value {
     if p.is_null() {
@@ -147,7 +97,7 @@ impl Board {
         } else {
             Settings::parse(&saved["autoResolve"])?
         };
-        for mut task in store.rows("tasks")? {
+        for mut task in store.tasks()? {
             if task["linkSource"] == "chat" {
                 let mut items = task["pullSuggestions"]
                     .as_array()
@@ -162,7 +112,7 @@ impl Board {
                 });
                 task["pullSuggestions"] = json!(items);
                 clear_pull(&mut task);
-                store.put("tasks", &task)?;
+                store.put(&task)?;
             }
         }
         Ok(Self {
@@ -200,22 +150,12 @@ impl Board {
     }
     pub fn snapshot(&self) -> Result<Value> {
         let mut tasks = self.visible()?;
-        let mut todos = self.store.rows("todos")?;
-        let mut seen = HashSet::new();
         for t in &mut tasks {
-            let session = (t["instanceId"].clone(), t["threadId"].clone());
             if t["note"].is_null() {
-                t["note"] = json!(todos
-                    .iter()
-                    .find(|d| d["instanceId"] == session.0 && d["threadId"] == session.1)
-                    .map(|d| text(&d["note"]))
-                    .unwrap_or_default());
+                t["note"] = json!("");
             }
-            if let Ok(p) = profile(&self.profiles, &session.0) {
+            if let Ok(p) = profile(&self.profiles, &t["instanceId"]) {
                 links(t, p)
-            }
-            if session.1.is_string() {
-                seen.insert(session);
             }
             if !t["customTitle"].is_null() {
                 t["title"] = t["customTitle"].clone();
@@ -242,18 +182,6 @@ impl Board {
                 t.as_object_mut().unwrap().remove(k);
             }
         }
-        todos.retain(|d| {
-            d["status"] != "sent"
-                || !seen.contains(&(d["instanceId"].clone(), d["threadId"].clone()))
-        });
-        for d in &mut todos {
-            if let Ok(p) = profile(&self.profiles, &d["instanceId"]) {
-                links(d, p)
-            }
-            for k in ["prompt", "skills"] {
-                d.as_object_mut().unwrap().remove(k);
-            }
-        }
         Ok(serde_json::to_value(Snapshot {
             revision: self.revision,
             server_now: now(),
@@ -269,21 +197,18 @@ impl Board {
             instances: platform::public_profiles(&self.profiles),
             auto_resolve: self.settings.clone(),
             tasks,
-            todos,
         })?)
     }
-    pub fn find(&self, todo: bool, id: &str) -> Result<Value> {
-        if let Some(row) = self.store.row(todo, id)? {
+    pub fn find(&self, id: &str) -> Result<Value> {
+        if let Some(row) = self.store.row(id)? {
             return Ok(row);
         }
-        if !todo {
-            for (i, p) in self.profiles.iter().enumerate() {
-                let prefix = format!("{}-", text(&p["id"]));
-                if let Some(thread) = id.strip_prefix(&prefix).or_else(|| (i == 0).then_some(id)) {
-                    if let Some(local) = self.store.task_id(text(&p["id"]), thread)? {
-                        if let Some(row) = self.store.row(false, &local)? {
-                            return Ok(row);
-                        }
+        for (i, p) in self.profiles.iter().enumerate() {
+            let prefix = format!("{}-", text(&p["id"]));
+            if let Some(thread) = id.strip_prefix(&prefix).or_else(|| (i == 0).then_some(id)) {
+                if let Some(local) = self.store.task_id(text(&p["id"]), thread)? {
+                    if let Some(row) = self.store.row(&local)? {
+                        return Ok(row);
                     }
                 }
             }
@@ -297,7 +222,7 @@ impl Board {
         if !old.is_null() && status(old) != status(&t) {
             t["statusChangedAt"] = json!(now() as f64 / 1000.)
         }
-        self.store.put("tasks", &t)
+        self.store.put(&t)
     }
     pub fn merge(
         &self,
@@ -320,7 +245,7 @@ impl Board {
             let id = &ids[&format!("{}-{}", text(&p["id"]), text(&patch["threadId"]))];
             // Several sessions may refer to one local task. Only the latest session
             // supplies the display fields for this batch. Never drop manual fields.
-            let old = self.store.row(false, id)?.unwrap_or_default();
+            let old = self.store.row(id)?.unwrap_or_default();
             if (old["instanceId"] != patch["instanceId"] || old["threadId"] != patch["threadId"])
                 && old["updatedAt"].as_f64() > patch["updatedAt"].as_f64()
             {
@@ -383,7 +308,7 @@ impl Board {
             .context("Choose columns")?
         {
             ensure!(
-                matches!(id.as_str(), Some("todo" | "later" | "open" | "resolved")),
+                matches!(id.as_str(), Some("later" | "open" | "resolved")),
                 "Invalid column"
             );
             if !columns.contains(id) {
@@ -410,7 +335,7 @@ impl Board {
         let tx = self.store.db.unchecked_transaction()?;
         self.store
             .save_setting("settings", &json!({"autoResolve":settings}))?;
-        for mut task in self.store.rows("tasks")? {
+        for mut task in self.store.tasks()? {
             if task["autoResolve"]["state"] == "pending"
                 && (!settings.enabled_for(&task)
                     || (!settings.resolve_pulls
@@ -421,7 +346,7 @@ impl Board {
                             .is_none_or(|n| n > settings.max_user_messages)))
             {
                 cancel(&mut task);
-                self.store.put("tasks", &task)?;
+                self.store.put(&task)?;
             }
         }
         tx.commit()?;
@@ -447,7 +372,6 @@ pub fn clear_pull(t: &mut Value) {
 #[serde(rename_all = "camelCase")]
 pub struct Input {
     pub id: Option<String>,
-    pub todo: bool,
     pub instance_id: Option<String>,
     pub before: Option<String>,
     pub body: Value,
