@@ -5,6 +5,8 @@ export const preferenceKeys = [
 ];
 
 let preferenceErrorHandler;
+let nativeRequest;
+export function useNativePreferences(request) { nativeRequest = request; }
 export function setPreferenceErrorHandler(handler) {
   preferenceErrorHandler = handler;
 }
@@ -35,6 +37,7 @@ export function createPreferenceStorage({ fetch = globalThis.fetch, onError = re
   let loading;
   async function request(body) {
     const serialized = body === undefined ? undefined : JSON.stringify(body);
+    if (nativeRequest) return nativeRequest(body);
     const response = await fetch('/api/preferences', body === undefined ? undefined : {
       method: 'POST', keepalive: new TextEncoder().encode(serialized).length < 60000,
       headers: { 'Content-Type': 'application/json' }, body: serialized,

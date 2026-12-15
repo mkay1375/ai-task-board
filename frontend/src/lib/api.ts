@@ -1,3 +1,4 @@
+import { desktop, desktopRequest } from './desktop.ts';
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -9,6 +10,17 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (desktop) {
+    try {
+      return await desktopRequest<T>(path, init);
+    } catch (error) {
+      const failure = error as { message?: string; status?: number };
+      throw new ApiError(
+        failure.message || String(error),
+        failure.status || 500,
+      );
+    }
+  }
   const response = await fetch(path, { credentials: 'same-origin', ...init });
   if (!response.ok) {
     let message = 'The request could not be completed.';
