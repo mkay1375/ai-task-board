@@ -95,7 +95,7 @@ Use Node 24, stable Rust and the target's native toolchain. Run `npm ci` in the 
 ```sh
 target="$(uname -m)-unknown-linux-gnu"
 NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build --ci --target "$target" --bundles deb,rpm,appimage -- --locked
-dbus-run-session -- xvfb-run -a python3 scripts/smoke-packages.py "$target"
+xvfb-run -a dbus-run-session -- python3 scripts/smoke-packages.py "$target"
 ```
 
 For Windows build the WSL resource on Linux from the exact same commit. Install musl-tools, then run the following.

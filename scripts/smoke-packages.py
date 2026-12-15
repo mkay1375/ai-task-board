@@ -88,10 +88,7 @@ def unpack(package, root):
     if package.suffix == ".deb":
         subprocess.run(["dpkg-deb", "-x", package, root], check=True)
     else:
-        with subprocess.Popen(["rpm2cpio", package], stdout=subprocess.PIPE) as rpm:
-            subprocess.run(["cpio", "-id", "--no-absolute-filenames"], cwd=root, stdin=rpm.stdout, check=True)
-            if rpm.wait():
-                raise RuntimeError("RPM extraction failed")
+        subprocess.run(["bsdtar", "-xf", package, "-C", root], check=True)
     return root / "usr/bin/jab", root
 
 
@@ -119,6 +116,7 @@ def verify(target):
     checksums = []
     for pattern in (["nsis/*.exe"] if os.name == "nt" else ["deb/*.deb", "rpm/*.rpm", "appimage/*.AppImage"]):
         package, = bundle.glob(pattern)
+        print(f"Checking {package.name}", flush=True)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             launcher, install = unpack(package, root)
