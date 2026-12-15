@@ -1,10 +1,18 @@
 # Set up JAB
 
+Choose x64 or ARM64 for your processor. The [Desktop workflow](release.md) produces unsigned test artifacts. Quit JAB before upgrading and leave the local data directory in place.
+
+- On Windows 11 install WebView2 and run the matching per-user setup executable. Keep the included WSL helper next to the app.
+- On Ubuntu 22.04 or newer install the DEB with apt or make the AppImage executable and launch it with FUSE 2 installed. Use the RPM on a compatible Fedora system. Linux requires GTK 3 and WebKitGTK 4.1.
+- Windows and Linux start empty by default. To import an older board on first launch, set `JAB_IMPORT_PATH` to an absolute local folder or file after steps 1 and 2 below. Unset it after import. Use **Board settings → Codex instances** to add or disable profiles. Initialize each with Codex first.
+
+## macOS
+
 Choose the Apple Silicon or Intel DMG for macOS 13 or later. Drag **JAB** into Applications, eject the disk image and open the installed app. Use a trusted signed package for regular installation. For local development, see [release builds](release.md).
 
 On first launch, **Start empty** creates private board state. The board reads initialized profiles on this Mac. Open Codex once to initialize a missing profile, then refresh. If a profile has moved, check the paths under **Board settings**. Local browsing works without a GitHub login.
 
-Closing the window leaves sync running. Use the menu bar icon to show the board or quit it. Use **Open at Login** in the menu bar to start automatically. To opt in to alerts, select **Show macOS notifications when tasks stop running** in **Board settings** and save. Notifications omit conversation titles, paths and messages. If they are blocked, check System Settings → Notifications. The update menu stays disabled in unconfigured builds.
+Closing the window leaves sync running. Use the menu bar icon to show the board or quit it. Use **Open at Login** in the menu bar to start automatically. To opt in to alerts, select **Show desktop notifications when tasks stop running** in **Board settings** and save. Notifications omit conversation titles, paths and messages. If they are blocked, check System Settings → Notifications. The update menu stays disabled in unconfigured builds.
 
 ## Import a stopped board
 
