@@ -305,6 +305,12 @@ fn main() {
                 show(app)
             }
         }),
-        Err(error) => alert(&error.to_string()),
+        Err(error) => {
+            eprintln!("{error:?}");
+            if std::env::var_os("AI_BOARD_DATA_DIR").is_none() {
+                alert(&error.to_string())
+            }
+            std::process::exit(1)
+        }
     }
 }
