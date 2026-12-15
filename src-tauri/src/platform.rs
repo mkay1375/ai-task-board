@@ -46,8 +46,8 @@ pub fn profiles(saved: Option<Value>) -> Result<Vec<Value>> {
     let business = root.join(".chatgpt-business/codex");
     let saved = saved.unwrap_or(json!({}));
     let mut all = vec![];
-    let override_home = variable("AI_BOARD_CODEX_HOME").or_else(|| variable("CODEX_HOME"));
-    let socket = variable("AI_BOARD_CODEX_SOCKET");
+    let override_home = variable("JAB_CODEX_HOME").or_else(|| variable("CODEX_HOME"));
+    let socket = variable("JAB_CODEX_SOCKET");
     if override_home.is_some() || socket.is_some() {
         all.push(json!({"id":"local","name":"Codex","enabled":true,"home":override_home.map(PathBuf::from).unwrap_or(personal),"socket":socket}));
     } else {
@@ -145,7 +145,7 @@ fn base(p: &Value) -> Option<String> {
     Some(if id == "local" {
         "codex://".into()
     } else {
-        format!("ai-task-board://{id}/")
+        format!("jab://{id}/")
     })
 }
 pub fn chat_link(profile: &Value, thread: &str) -> Value {

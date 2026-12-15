@@ -16,10 +16,10 @@ if [[ ${#images[@]} != 1 ]]; then
   echo "Expected exactly one DMG in $bundle/dmg. Use a clean build directory." >&2
   exit 1
 fi
-app="$bundle/macos/AI Task Board.app"
+app="$bundle/macos/JAB.app"
 exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
 [[ "$(lipo -archs "$exe")" == "$arch" ]]
-[[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" == com.mkay1375.aitaskboard ]]
+[[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" == com.mkay1375.jab ]]
 if otool -L "$exe" | grep -Ei 'lib(node|v8)|electron|chromium|/opt/homebrew/|/usr/local/'; then
   echo "Unexpected runtime linkage" >&2
   exit 1

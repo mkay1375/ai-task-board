@@ -42,21 +42,21 @@ test('browser storage imports only known keys without writing browser storage', 
   const { store } = await fixture(t);
   const f = client(store);
   const reads = [];
-  const legacy = { getItem(key) { reads.push(key); return key === 'ai-board-theme' ? 'dark' : null; },
+  const legacy = { getItem(key) { reads.push(key); return key === 'jab-theme' ? 'dark' : null; },
     setItem() { assert.fail('Must never write localStorage'); }, removeItem() { assert.fail('Must never delete localStorage'); } };
   await f.storage.initialize(() => legacy);
   assert.deepEqual(reads, preferenceKeys);
-  assert.equal(f.storage.getItem('ai-board-theme'), 'dark');
-  f.storage.setItem('ai-board-sort', 'created');
-  f.storage.setItem('ai-board-sort', 'status');
+  assert.equal(f.storage.getItem('jab-theme'), 'dark');
+  f.storage.setItem('jab-sort', 'created');
+  f.storage.setItem('jab-sort', 'status');
   await f.storage.whenSaved();
-  assert.equal(store.list()['ai-board-sort'], 'status');
-  f.storage.removeItem('ai-board-theme');
+  assert.equal(store.list()['jab-sort'], 'status');
+  f.storage.removeItem('jab-theme');
   await f.storage.whenSaved();
-  assert.equal(store.list()['ai-board-theme'], undefined);
+  assert.equal(store.list()['jab-theme'], undefined);
   const next = client(store);
   await next.storage.initialize(() => legacy);
-  assert.equal(next.storage.getItem('ai-board-theme'), null);
+  assert.equal(next.storage.getItem('jab-theme'), null);
 });
 
 test('failed writes are reported and all unsaved changes retry on the next change', async t => {
@@ -64,21 +64,21 @@ test('failed writes are reported and all unsaved changes retry on the next chang
   const f = client(store);
   await f.storage.initialize(() => null);
   f.fail(true);
-  f.storage.setItem('ai-board-theme', 'dark');
+  f.storage.setItem('jab-theme', 'dark');
   await assert.rejects(f.storage.whenSaved(), /Offline/);
   assert.deepEqual(f.errors, ['Offline']);
   assert.deepEqual(store.list(), {});
   f.fail(false);
-  f.storage.setItem('ai-board-sort', 'created');
+  f.storage.setItem('jab-sort', 'created');
   await f.storage.whenSaved();
-  assert.deepEqual(store.list(), { 'ai-board-theme': 'dark', 'ai-board-sort': 'created' });
+  assert.deepEqual(store.list(), { 'jab-theme': 'dark', 'jab-sort': 'created' });
 });
 
 test('bootstrap failure disables persistence explicitly and reports the error', async t => {
   const errors = [];
   const storage = createPreferenceStorage({ fetch: async () => { throw new Error('Offline'); }, onError: error => errors.push(error.message) });
   assert.equal(await storage.initialize(() => null), false);
-  assert.throws(() => storage.setItem('ai-board-theme', 'dark'), /not loaded/);
+  assert.throws(() => storage.setItem('jab-theme', 'dark'), /not loaded/);
   assert.deepEqual(errors, ['Offline']);
   await assert.rejects(storage.whenSaved(), /Offline/);
 });
@@ -100,19 +100,19 @@ test('retrying the same preference selection waits for durable storage after a f
     },
   });
   await storage.initialize(() => null);
-  storage.setItem('ai-board-theme', 'dark');
+  storage.setItem('jab-theme', 'dark');
   await assert.rejects(storage.whenSaved(), /Offline/);
   online = true;
-  storage.setItem('ai-board-theme', 'dark');
+  storage.setItem('jab-theme', 'dark');
   let finished = false;
   const saving = storage.whenSaved().then(() => { finished = true; });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(finished, false);
-  assert.equal(store.list()['ai-board-theme'], undefined);
+  assert.equal(store.list()['jab-theme'], undefined);
   release();
   await saving;
   assert.equal(finished, true);
-  assert.equal(store.list()['ai-board-theme'], 'dark');
+  assert.equal(store.list()['jab-theme'], 'dark');
 });
 
 
@@ -121,18 +121,18 @@ test('large legacy preferences import completely and remain editable', async t =
   const original = JSON.stringify(Array.from({ length: 4000 }, (_, index) => `/workspace/demo-project-${index}`));
   assert.ok(original.length > 65536);
   const f = client(store);
-  assert.equal(await f.storage.initialize(() => ({ getItem: key => key === 'ai-board-collapsed-projects' ? original : null })), true);
-  assert.equal(f.storage.getItem('ai-board-collapsed-projects'), original);
+  assert.equal(await f.storage.initialize(() => ({ getItem: key => key === 'jab-collapsed-projects' ? original : null })), true);
+  assert.equal(f.storage.getItem('jab-collapsed-projects'), original);
   const changed = original.slice(0, -1) + ',"/workspace/another-demo-project"]';
-  f.storage.setItem('ai-board-collapsed-projects', changed);
+  f.storage.setItem('jab-collapsed-projects', changed);
   await f.storage.whenSaved();
-  assert.equal(store.list()['ai-board-collapsed-projects'], changed);
+  assert.equal(store.list()['jab-collapsed-projects'], changed);
   assert.equal(f.calls[0].keepalive, false);
 });
 
 test('reverting after a lost response reasserts the acknowledged value and waits for persistence', async t => {
   const { store } = await fixture(t);
-  store.update({ changes: { 'ai-board-theme': 'light' } });
+  store.update({ changes: { 'jab-theme': 'light' } });
   let release;
   let attempts = 0;
   const patches = [];
@@ -153,22 +153,22 @@ test('reverting after a lost response reasserts the acknowledged value and waits
     },
   });
   await storage.initialize(() => null);
-  storage.setItem('ai-board-theme', 'dark');
+  storage.setItem('jab-theme', 'dark');
   await assert.rejects(storage.whenSaved(), /Response lost/);
-  assert.equal(store.list()['ai-board-theme'], 'dark');
-  storage.setItem('ai-board-theme', 'light');
+  assert.equal(store.list()['jab-theme'], 'dark');
+  storage.setItem('jab-theme', 'light');
   let finished = false;
   const saving = storage.whenSaved().then(() => { finished = true; });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(finished, false);
-  assert.equal(store.list()['ai-board-theme'], 'dark');
-  assert.deepEqual(patches, [{ 'ai-board-theme': 'dark' }, { 'ai-board-theme': 'light' }]);
+  assert.equal(store.list()['jab-theme'], 'dark');
+  assert.deepEqual(patches, [{ 'jab-theme': 'dark' }, { 'jab-theme': 'light' }]);
   release();
   await saving;
   assert.equal(finished, true);
-  assert.equal(store.list()['ai-board-theme'], 'light');
+  assert.equal(store.list()['jab-theme'], 'light');
   // Re-saving the same selection is a successful no-op after acknowledgement.
-  storage.setItem('ai-board-theme', 'light');
+  storage.setItem('jab-theme', 'light');
   await storage.whenSaved();
   assert.equal(attempts, 2);
 });
@@ -196,12 +196,12 @@ test('React preference status receives bootstrap, failure and retry without muta
   assert.equal(await storage.initialize(() => null), true);
   assert.deepEqual(statuses.at(-1), { error: null, message: '' });
   offline = true;
-  storage.setItem('ai-board-theme', 'dark');
+  storage.setItem('jab-theme', 'dark');
   await assert.rejects(storage.whenSaved(), /Offline/);
   assert.equal(statuses.at(-1).error.message, 'Offline');
   assert.match(statuses.at(-1).message, /Could not persist board preferences/);
   offline = false;
-  storage.setItem('ai-board-theme', 'dark');
+  storage.setItem('jab-theme', 'dark');
   await storage.whenSaved();
   assert.deepEqual(statuses.at(-1), { error: null, message: '' });
   assert.equal(domReads, 0);

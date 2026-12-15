@@ -301,7 +301,7 @@ export function BoardApp() {
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [sort, setSort] = useState<'status' | 'created'>(() => {
     try {
-      return preferenceStorage.getItem('ai-board-sort') === 'created'
+      return preferenceStorage.getItem('jab-sort') === 'created'
         ? 'created'
         : 'status';
     } catch {
@@ -756,11 +756,11 @@ export function BoardApp() {
           aria-label="Workspace navigation"
           ref={rail}
         >
-          <a className="brand" href="/" id="home-link">
+          <a className="brand" aria-label="JAB" href="/" id="home-link">
             <span className="logo">
               <Icon name="logo" />
             </span>
-            AI Task Board
+            jab.
           </a>
           <nav aria-label="Task views">
             <button
@@ -1116,7 +1116,7 @@ export function BoardApp() {
                                 : 'status';
                             setSort(next);
                             try {
-                              preferenceStorage.setItem('ai-board-sort', next);
+                              preferenceStorage.setItem('jab-sort', next);
                             } catch {
                               /* Sort remains usable without storage. */
                             }

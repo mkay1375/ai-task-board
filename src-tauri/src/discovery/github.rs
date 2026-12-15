@@ -19,7 +19,7 @@ fn repository(remote: &str) -> Option<Value> {
     let host = url.host_str()?;
     if url.port().is_some()
         || !(host == "github.com"
-            || std::env::var("AI_BOARD_GITHUB_HOSTS")
+            || std::env::var("JAB_GITHUB_HOSTS")
                 .unwrap_or_default()
                 .split(',')
                 .any(|h| h.trim().eq_ignore_ascii_case(host)))

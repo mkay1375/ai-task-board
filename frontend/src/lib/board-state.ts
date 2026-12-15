@@ -24,9 +24,9 @@ interface LayoutOptions {
   persist?: (columns: string[], widthMode: WidthMode) => Promise<ColumnLayout>;
   notify?: Notify;
 }
-const collapseKey = 'ai-board-collapsed-columns';
-const projectKey = 'ai-board-collapsed-projects';
-const statusKey = 'ai-board-status-filter';
+const collapseKey = 'jab-collapsed-columns';
+const projectKey = 'jab-collapsed-projects';
+const statusKey = 'jab-status-filter';
 const laneNames = { open: 'Open', later: 'On Hold', resolved: 'Resolved' };
 const validLane = (lane: string): lane is BoardLane =>
   boardLanes.includes(lane as BoardLane);

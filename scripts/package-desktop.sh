@@ -30,16 +30,16 @@ case "$mode" in
     for variant in baseline z s; do build_variant "$variant"; done ;;
   release) build_variant release ;;
   signed)
-    for key in BOARD_UPDATER_URL BOARD_UPDATER_KEY TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD; do
+    for key in JAB_UPDATER_URL JAB_UPDATER_KEY TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD; do
       [[ -n "${!key:-}" ]] || { echo "Missing $key" >&2; exit 1; }
     done
-    [[ "$BOARD_UPDATER_URL" == https://* ]]
+    [[ "$JAB_UPDATER_URL" == https://* ]]
     config=$(node -e 'console.log(JSON.stringify({
       bundle: {createUpdaterArtifacts: true},
-      plugins: {updater: {pubkey: process.env.BOARD_UPDATER_KEY, endpoints: [process.env.BOARD_UPDATER_URL]}}
+      plugins: {updater: {pubkey: process.env.JAB_UPDATER_KEY, endpoints: [process.env.JAB_UPDATER_URL]}}
     }))')
     build_variant signed --config "$config"
-    app="$bundle/macos/AI Task Board.app"
+    app="$bundle/macos/JAB.app"
     codesign --verify --strict --deep "$app"
     xcrun stapler validate "$app"
     [[ -s "$app.tar.gz" && -s "$app.tar.gz.sig" ]]

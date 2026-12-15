@@ -1,6 +1,6 @@
-# Packaging AI Task Board
+# Packaging JAB
 
-The macOS bundle identifier is `com.mkay1375.aitaskboard`. Keep it stable across upgrades. Both builds require macOS 13 or later. Use a clean macOS build machine with Apple developer tools, Node 24, npm and stable Rust via rustup.
+The macOS bundle identifier is `com.mkay1375.jab`. Keep it stable across upgrades. Both builds require macOS 13 or later. Use a clean macOS build machine with Apple developer tools, Node 24, npm and stable Rust via rustup.
 
 ## Local checks and size reports
 
@@ -32,7 +32,7 @@ Each run replaces `src-tauri/target/sizes-<target>.tsv`. Preserve this file befo
 On a disposable Mac account with no real chats, credentials or other running board, disconnect networking, mount the matching DMG and drag the app into Applications. Run the following from the checkout on the test machine.
 
 ```sh
-scripts/smoke-desktop.sh '/Applications/AI Task Board.app'
+scripts/smoke-desktop.sh '/Applications/JAB.app'
 ```
 
 The harness starts the binary in a temporary home with an empty PATH, synthetic profile and isolated data. It skips the import dialog, checks WebView preference IPC, a second launch and a live synthetic title update, samples for backend children and TCP listeners, and terminates its own process. This does not disable networking or exercise the WebView controls.
@@ -41,7 +41,7 @@ Also test on a clean Mac without build tools. Open the installed app from Finder
 
 ## Homebrew distribution
 
-A [third-party Homebrew tap](https://docs.brew.sh/Taps) can distribute the app as a cask. Publish the two verified DMGs first. Pin the version and SHA-256 for each architecture in the cask and install the enclosed AI Task Board.app. Update the cask with each release. Test upgrades with the app closed and keep its Application Support directory intact.
+A [third-party Homebrew tap](https://docs.brew.sh/Taps) can distribute the app as a cask. Publish the two verified DMGs first. Pin the version and SHA-256 for each architecture in the cask and install the enclosed JAB.app. Update the cask with each release. Test upgrades with the app closed and keep its Application Support directory intact.
 
 Homebrew handles installation and upgrades. [Gatekeeper](https://support.apple.com/en-us/102445) still checks downloaded apps. For public releases, use [Developer ID signing and notarization](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) before publishing the DMGs. This repository does not currently publish a tap.
 
@@ -50,7 +50,7 @@ Homebrew handles installation and upgrades. [Gatekeeper](https://support.apple.c
 The [GitHub Actions workflow](../.github/workflows/desktop.yml) uses read-only repository permissions. PR checks and packaging run without signing secrets. For official releases, an administrator must configure a protected GitHub environment named `desktop-release` with required reviewers and deployments limited to protected main. Restrict workflow changes and verify dependency changes before approval. Follow the [Tauri macOS signing guide](https://v2.tauri.app/distribute/sign/macos/) and [updater guide](https://v2.tauri.app/plugin/updater/).
 
 1. Store the base64-encoded Developer ID Application certificate and private key export (.p12) in `APPLE_CERTIFICATE`. Use separate environment secrets `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_ID` and `APPLE_PASSWORD` (Apple app-specific password).
-2. Provision a separate password-protected Tauri updater key pair offline using the Tauri signer. Back it up outside the repository. Store the private key contents and password in the environment secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Supply the public key contents in the environment variable `BOARD_UPDATER_KEY` and an HTTPS update endpoint in `BOARD_UPDATER_URL`. Builds without this configuration disable updates.
+2. Provision a separate password-protected Tauri updater key pair offline using the Tauri signer. Back it up outside the repository. Store the private key contents and password in the environment secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Supply the public key contents in the environment variable `JAB_UPDATER_KEY` and an HTTPS update endpoint in `JAB_UPDATER_URL`. Builds without this configuration disable updates.
 3. After versioning and reviewing main, manually dispatch Desktop with mode signed. Both unsigned targets must pass before the environment approval. Each protected job signs, notarizes and checks the app, requests a notarization ticket for the DMG and staples it. Download the signed DMG, .app.tar.gz, .sig and byte report for each target. No job publishes a release or changes the update endpoint.
 4. Before separate publication, verify both downloads with Gatekeeper on clean Macs. Test a staging feed with disposable keys, an increased version and the matching target entries `darwin-aarch64` and `darwin-x86_64`. Pair an archive with a signature from a different build and verify rejection and unchanged installed version after relaunch. Test the correct pair next. Keep architecture-specific URLs separate even if archive names match. Never distribute signing secrets with the app.
 

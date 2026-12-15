@@ -29,11 +29,11 @@ it('defaults to Codex and System when saved board preferences are absent or unav
   });
 });
 it('reads canonical board preferences rather than stale browser import values', () => {
-  localStorage.setItem('ai-board-theme', 'light');
-  localStorage.setItem('ai-board-card-click', 'codex');
-  preferenceStorage.setItem('ai-board-theme', 'dark');
-  preferenceStorage.setItem('ai-board-card-click', 'details');
-  preferenceStorage.setItem('ai-board-sound', 'false');
+  localStorage.setItem('jab-theme', 'light');
+  localStorage.setItem('jab-card-click', 'codex');
+  preferenceStorage.setItem('jab-theme', 'dark');
+  preferenceStorage.setItem('jab-card-click', 'details');
+  preferenceStorage.setItem('jab-sound', 'false');
   expect(readPreferences()).toEqual({
     cardClick: 'details',
     theme: 'dark',
@@ -82,9 +82,9 @@ it('requeues unchanged selections after failure and awaits their retry', async (
   whenSaved.mockResolvedValue(undefined);
   await savePreferences(next, next);
   expect(write.mock.calls).toEqual([
-    ['ai-board-card-click', 'details'],
-    ['ai-board-theme', 'dark'],
-    ['ai-board-sound', 'false'],
+    ['jab-card-click', 'details'],
+    ['jab-theme', 'dark'],
+    ['jab-sound', 'false'],
   ]);
   expect(whenSaved).toHaveBeenCalledTimes(2);
 });

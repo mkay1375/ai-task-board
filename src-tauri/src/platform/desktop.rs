@@ -171,7 +171,7 @@ pub(super) fn launch(p: &Value, link: &str) -> Result<()> {
         .sendEventWithOptions_timeout_error(Options::NoReply | Options::NeverInteract, 5.0)
         .map_err(|e| {
             anyhow::anyhow!(
-                "Allow AI Task Board to control ChatGPT under Privacy & Security > Automation. {e}"
+                "Allow JAB to control ChatGPT under Privacy & Security > Automation. {e}"
             )
         })?;
     if let Some(app) = App::runningApplicationWithProcessIdentifier(pid) {

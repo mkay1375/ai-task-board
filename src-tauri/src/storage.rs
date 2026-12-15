@@ -133,7 +133,7 @@ fn clean_layout(db: &Connection) -> Result<()> {
     db.execute("DELETE FROM migrations WHERE name='todos'", [])?;
     let cache: Option<String> = db
         .query_row(
-            "SELECT value FROM browser_preferences WHERE key='ai-board-collapsed-columns'",
+            "SELECT value FROM browser_preferences WHERE key='jab-collapsed-columns'",
             [],
             |row| row.get(0),
         )
@@ -143,7 +143,7 @@ fn clean_layout(db: &Connection) -> Result<()> {
     {
         columns.retain(|id| id != "todo");
         db.execute(
-            "UPDATE browser_preferences SET value=? WHERE key='ai-board-collapsed-columns'",
+            "UPDATE browser_preferences SET value=? WHERE key='jab-collapsed-columns'",
             [serde_json::to_string(&columns)?],
         )?;
     }
@@ -521,16 +521,16 @@ impl Store {
 
     pub fn update_preferences(&self, body: &Value) -> Result<Value> {
         const KEYS: [&str; 10] = [
-            "ai-board-theme",
-            "ai-board-sound",
-            "ai-board-card-click",
-            "ai-board-sort",
-            "ai-board-sidebar",
-            "ai-board-sidebar-width",
-            "ai-board-status-filter",
-            "ai-board-collapsed-projects",
-            "ai-board-collapsed-columns",
-            "ai-board-task-preferences",
+            "jab-theme",
+            "jab-sound",
+            "jab-card-click",
+            "jab-sort",
+            "jab-sidebar",
+            "jab-sidebar-width",
+            "jab-status-filter",
+            "jab-collapsed-projects",
+            "jab-collapsed-columns",
+            "jab-task-preferences",
         ];
         const INVALID: &str = "Send known preference keys with text values or null.";
         const LIMIT: usize = 5 * 1024 * 1024;
@@ -691,7 +691,7 @@ mod tests {
         db.execute_batch(
             "DROP TABLE task_sessions; PRAGMA user_version=1;
         INSERT INTO migrations VALUES ('tasks');
-        INSERT INTO browser_preferences VALUES('ai-board-theme','dark');
+        INSERT INTO browser_preferences VALUES('jab-theme','dark');
         INSERT INTO browser_preferences_meta VALUES('legacy-imported','1');",
         )?;
         db.execute(
@@ -713,8 +713,8 @@ mod tests {
             11
         );
         assert_eq!(
-            s.update_preferences(&json!({"legacy":{"ai-board-sort":"foo"}}))?,
-            json!({"ai-board-theme":"dark"})
+            s.update_preferences(&json!({"legacy":{"jab-sort":"foo"}}))?,
+            json!({"jab-theme":"dark"})
         );
         drop(s);
         assert!(Store::open(dir.path(), Some(&path)).is_err());
@@ -755,7 +755,7 @@ mod tests {
             PRAGMA user_version=2;
             CREATE TABLE todos(id,payload,instance_id,thread_id,status,position);
             INSERT INTO migrations VALUES('todos');
-            INSERT INTO browser_preferences VALUES('ai-board-collapsed-columns','["open","todo"]');
+            INSERT INTO browser_preferences VALUES('jab-collapsed-columns','["open","todo"]');
             INSERT INTO tasks VALUES('a','{"id":"a"}','one','chat',4,0,1),
                                      ('b','{"id":"b","note":"Keep"}','two','chat',5,1,2);
             INSERT INTO task_sessions VALUES('a','local','codex','one','chat');
@@ -774,10 +774,7 @@ mod tests {
             let store = Store::open(dir.path(), None)?;
             assert_eq!(version(&store.db)?, 3);
             assert!(!store.db.table_exists(None, "todos")?);
-            assert_eq!(
-                store.preferences()?["ai-board-collapsed-columns"],
-                r#"["open"]"#
-            );
+            assert_eq!(store.preferences()?["jab-collapsed-columns"], r#"["open"]"#);
             assert_eq!(store.task_id("one", "chat")?.as_deref(), Some("a"));
             assert_eq!(
                 store.tasks()?,
@@ -821,20 +818,20 @@ mod tests {
     fn preferences_seed_once_and_reject_invalid_changes() -> Result<()> {
         let dir = tempdir()?;
         let s = Store::open(dir.path(), None)?;
-        s.update_preferences(&json!({"changes":{"ai-board-theme":"dark"}}))?;
-        s.update_preferences(&json!({"legacy":{"ai-board-sort":"date","ai-board-theme":"light"}}))?;
-        s.update_preferences(&json!({"changes":{"ai-board-sort":null}}))?;
+        s.update_preferences(&json!({"changes":{"jab-theme":"dark"}}))?;
+        s.update_preferences(&json!({"legacy":{"jab-sort":"date","jab-theme":"light"}}))?;
+        s.update_preferences(&json!({"changes":{"jab-sort":null}}))?;
         assert_eq!(
-            s.update_preferences(&json!({"legacy":{"ai-board-sort":"date"}}))?,
-            json!({"ai-board-theme":"dark"})
+            s.update_preferences(&json!({"legacy":{"jab-sort":"date"}}))?,
+            json!({"jab-theme":"dark"})
         );
         assert!(s
             .update_preferences(&json!({"changes":{"bad":""}}))
             .is_err());
         assert!(s
-            .update_preferences(&json!({"changes":{"ai-board-sort":"🙂".repeat(5*512*1024)}}))
+            .update_preferences(&json!({"changes":{"jab-sort":"🙂".repeat(5*512*1024)}}))
             .is_err());
-        assert_eq!(s.preferences()?, json!({"ai-board-theme":"dark"}));
+        assert_eq!(s.preferences()?, json!({"jab-theme":"dark"}));
         Ok(())
     }
 }

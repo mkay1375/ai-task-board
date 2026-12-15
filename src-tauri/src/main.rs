@@ -122,7 +122,7 @@ fn alert(message: &str) {
     let _ = Command::new("/usr/bin/osascript")
         .args([
             "-e",
-            "on run argv\ndisplay alert \"AI Task Board\" message (item 1 of argv)\nend run",
+            "on run argv\ndisplay alert \"JAB\" message (item 1 of argv)\nend run",
             "--",
             message,
         ])
@@ -132,7 +132,7 @@ fn choose(dir: &Path) -> Result<Option<PathBuf>> {
     if dir.join("board.sqlite").exists() || dir.join(".start-empty").exists() {
         return Ok(None);
     }
-    let prompt = r#"set choice to button returned of (display dialog "Start a new board or import a stopped board. Your original files stay in place. Closing hides the board. Quit from the menu bar." with title "AI Task Board" buttons {"Import folder", "Import file", "Start empty"} default button "Start empty")
+    let prompt = r#"set choice to button returned of (display dialog "Start a new board or import a stopped board. Your original files stay in place. Closing hides the board. Quit from the menu bar." with title "JAB" buttons {"Import folder", "Import file", "Start empty"} default button "Start empty")
 if choice is "Import folder" then return POSIX path of (choose folder with prompt "Choose the stopped .board folder")
 if choice is "Import file" then return POSIX path of (choose file with prompt "Choose a stopped SQLite database or tasks JSON file")
 return "" "#;
@@ -141,13 +141,13 @@ return "" "#;
         .output()?;
     ensure!(
         output.status.success(),
-        "Setup cancelled. Reopen AI Task Board to try again."
+        "Setup cancelled. Reopen JAB to try again."
     );
     let path = String::from_utf8(output.stdout)?;
     Ok((!path.trim_end().is_empty()).then(|| PathBuf::from(path.trim_end_matches('\n'))))
 }
 fn open_board(app: &AppHandle) -> Result<Board> {
-    let dir = match std::env::var_os("AI_BOARD_DATA_DIR") {
+    let dir = match std::env::var_os("JAB_DATA_DIR") {
         Some(path) => PathBuf::from(path),
         None => app.path().app_data_dir()?,
     };
@@ -165,8 +165,8 @@ fn open_board(app: &AppHandle) -> Result<Board> {
     };
     Board::new(store)
 }
-const KEY: Option<&str> = option_env!("BOARD_UPDATER_KEY");
-const FEED: Option<&str> = option_env!("BOARD_UPDATER_URL");
+const KEY: Option<&str> = option_env!("JAB_UPDATER_KEY");
+const FEED: Option<&str> = option_env!("JAB_UPDATER_URL");
 async fn update(app: AppHandle) -> Result<()> {
     let url = url::Url::parse(FEED.context("Updates are disabled.")?)?;
     ensure!(url.scheme() == "https", "Updates require HTTPS.");
@@ -179,7 +179,7 @@ async fn update(app: AppHandle) -> Result<()> {
         update.download_and_install(|_, _| {}, || {}).await?;
         alert("Update installed. Quit and reopen to finish.");
     } else {
-        alert("AI Task Board is up to date.")
+        alert("JAB is up to date.")
     }
     Ok(())
 }
@@ -202,7 +202,7 @@ fn setup(app: &mut tauri::App) -> Result<()> {
         },
     );
     app.manage(engine);
-    let open = MenuItem::with_id(app, "show", "Show AI Task Board", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "show", "Show JAB", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
         app,
         "login",
@@ -224,7 +224,7 @@ fn setup(app: &mut tauri::App) -> Result<()> {
         configured,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Quit AI Task Board", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit JAB", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &login, &updates, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().context("Missing icon")?.clone())
@@ -276,7 +276,7 @@ fn main() {
         .setup(|app| {
             if let Err(error) = setup(app) {
                 eprintln!("Startup failed: {error:#}");
-                if std::env::var_os("AI_BOARD_DATA_DIR").is_none() {
+                if std::env::var_os("JAB_DATA_DIR").is_none() {
                     alert(&format!("{error:#}"))
                 }
                 app.handle().exit(1);
@@ -298,7 +298,7 @@ fn main() {
         }),
         Err(error) => {
             eprintln!("{error:?}");
-            if std::env::var_os("AI_BOARD_DATA_DIR").is_none() {
+            if std::env::var_os("JAB_DATA_DIR").is_none() {
                 alert(&error.to_string())
             }
             std::process::exit(1)

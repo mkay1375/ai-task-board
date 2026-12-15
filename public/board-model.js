@@ -1,4 +1,4 @@
-const acronyms = new Set(['ai', 'api', 'ui', 'ux', 'dns', 'sql', 'css', 'html', 'http', 'https', 'url', 'pr', 'sdk', 'cli', 'ci', 'cd', 'id', 'ip']);
+const acronyms = new Set(['jab', 'ai', 'api', 'ui', 'ux', 'dns', 'sql', 'css', 'html', 'http', 'https', 'url', 'pr', 'sdk', 'cli', 'ci', 'cd', 'id', 'ip']);
 
 export function projectName(value = '') {
   return String(value).replace(/([a-z0-9])([A-Z])/g, '$1 $2')

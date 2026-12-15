@@ -4,7 +4,7 @@ import { initializeTheme } from '../public/theme.js';
 
 function fixture(t, saved = null) {
   const document = { documentElement: { dataset: {} } };
-  const storage = { getItem: () => saved, setItem: (key, value) => { assert.equal(key, 'ai-board-theme'); saved = value; } };
+  const storage = { getItem: () => saved, setItem: (key, value) => { assert.equal(key, 'jab-theme'); saved = value; } };
   for (const [key, value] of Object.entries({ document, localStorage: storage })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });

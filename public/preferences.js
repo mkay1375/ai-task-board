@@ -1,7 +1,7 @@
 export const preferenceKeys = [
-  'ai-board-theme', 'ai-board-sound', 'ai-board-card-click', 'ai-board-sort', 'ai-board-sidebar',
-  'ai-board-sidebar-width', 'ai-board-status-filter', 'ai-board-collapsed-projects',
-  'ai-board-collapsed-columns', 'ai-board-task-preferences',
+  'jab-theme', 'jab-sound', 'jab-card-click', 'jab-sort', 'jab-sidebar',
+  'jab-sidebar-width', 'jab-status-filter', 'jab-collapsed-projects',
+  'jab-collapsed-columns', 'jab-task-preferences',
 ];
 
 let preferenceErrorHandler;

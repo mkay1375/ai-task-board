@@ -27,7 +27,7 @@ it('rejects retired dispatch routes before invoking a native command', () => {
 
 it('keeps profile-specific Codex links available', () => {
   const body = {
-    url: 'ai-task-board://personal/threads/00000000-0000-0000-0000-000000000001',
+    url: 'jab://personal/threads/00000000-0000-0000-0000-000000000001',
   };
   desktopRequest('/api/open-codex', {
     method: 'POST',

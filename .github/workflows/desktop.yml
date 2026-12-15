@@ -58,7 +58,7 @@ jobs:
         run: scripts/package-desktop.sh ${{ matrix.target }} "$MODE"
       - name: Smoke test the native package
         if: matrix.target == 'aarch64-apple-darwin' && runner.arch == 'ARM64'
-        run: scripts/smoke-desktop.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/AI Task Board.app"
+        run: scripts/smoke-desktop.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/JAB.app"
       - run: cargo tree --manifest-path src-tauri/Cargo.toml --locked --target ${{ matrix.target }} --duplicates
       - uses: actions/upload-artifact@v4
         with:
@@ -88,8 +88,8 @@ jobs:
       - run: npm ci
       - name: Sign, notarize and verify packages
         env:
-          BOARD_UPDATER_KEY: ${{ vars.BOARD_UPDATER_KEY }}
-          BOARD_UPDATER_URL: ${{ vars.BOARD_UPDATER_URL }}
+          JAB_UPDATER_KEY: ${{ vars.JAB_UPDATER_KEY }}
+          JAB_UPDATER_URL: ${{ vars.JAB_UPDATER_URL }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}

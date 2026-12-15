@@ -285,6 +285,6 @@ export async function startFixtureServer(port = 4199) {
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  await startFixtureServer(Number(process.env.BOARD_FIXTURE_PORT || 4199));
+  await startFixtureServer(Number(process.env.JAB_FIXTURE_PORT || 4199));
   console.log('Synthetic board API listening on localhost.');
 }

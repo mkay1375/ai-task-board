@@ -1,15 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Task Board",
+  "productName": "JAB",
   "version": "0.1.0",
-  "identifier": "com.mkay1375.aitaskboard",
+  "identifier": "com.mkay1375.jab",
   "plugins": {"updater":{"pubkey":"","endpoints":[],"requireSignedVersion":true}},
   "build": {
     "frontendDist": "../frontend/dist",
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "windows": [{"label":"main","title":"AI Task Board","width":1280,"height":820,"minWidth":680,"minHeight":480,"dragDropEnabled":false}],
+    "windows": [{"label":"main","title":"JAB","width":1280,"height":820,"minWidth":680,"minHeight":480,"dragDropEnabled":false}],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'",
       "capabilities": [{"identifier":"board","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}]

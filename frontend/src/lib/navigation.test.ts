@@ -38,7 +38,7 @@ function fixture() {
   };
 }
 it('restores width, supports keyboard limits and reset, and removes handlers on cleanup', () => {
-  preferenceStorage.setItem('ai-board-sidebar-width', '320');
+  preferenceStorage.setItem('jab-sidebar-width', '320');
   const { handle, resize } = fixture();
   expect(
     document.documentElement.style.getPropertyValue('--sidebar-width'),
@@ -46,13 +46,13 @@ it('restores width, supports keyboard limits and reset, and removes handlers on 
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
   );
-  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBe('480');
+  expect(preferenceStorage.getItem('jab-sidebar-width')).toBe('480');
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
   );
-  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBe('220');
+  expect(preferenceStorage.getItem('jab-sidebar-width')).toBe('220');
   handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  expect(preferenceStorage.getItem('ai-board-sidebar-width')).toBeNull();
+  expect(preferenceStorage.getItem('jab-sidebar-width')).toBeNull();
   resize.destroy();
   handle.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
@@ -116,7 +116,7 @@ it('focuses All tasks before an earlier brand link when mobile navigation opens'
       createElement(
         'aside',
         { ref: rail },
-        createElement('a', { id: 'brand', href: '/' }, 'AI Task Board'),
+        createElement('a', { id: 'brand', href: '/' }, 'JAB'),
         createElement('button', { id: 'all-projects' }, 'All tasks'),
       ),
       createElement('div', { ref: content }),

@@ -12,16 +12,16 @@ export function readPreferences(): BrowserPreferences {
   let cardClick: CardClickPreference = 'codex';
   let theme: ThemePreference = 'system';
   try {
-    if (preferenceStorage.getItem('ai-board-card-click') === 'details')
+    if (preferenceStorage.getItem('jab-card-click') === 'details')
       cardClick = 'details';
   } catch {}
   try {
-    const saved = preferenceStorage.getItem('ai-board-theme');
+    const saved = preferenceStorage.getItem('jab-theme');
     if (saved === 'light' || saved === 'dark') theme = saved;
   } catch {}
   let soundEnabled = true;
   try {
-    soundEnabled = preferenceStorage.getItem('ai-board-sound') !== 'false';
+    soundEnabled = preferenceStorage.getItem('jab-sound') !== 'false';
   } catch {}
   return { cardClick, theme, soundEnabled };
 }
@@ -32,9 +32,9 @@ export async function savePreferences(
 ): Promise<void> {
   try {
     // Reassert all values so Save can retry a write with an uncertain result.
-    preferenceStorage.setItem('ai-board-card-click', next.cardClick);
-    preferenceStorage.setItem('ai-board-theme', next.theme);
-    preferenceStorage.setItem('ai-board-sound', String(next.soundEnabled));
+    preferenceStorage.setItem('jab-card-click', next.cardClick);
+    preferenceStorage.setItem('jab-theme', next.theme);
+    preferenceStorage.setItem('jab-sound', String(next.soundEnabled));
     await preferenceStorage.whenSaved();
   } catch {
     throw new Error(

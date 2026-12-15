@@ -97,15 +97,15 @@ test('selects one canonical main-folder link regardless of chat order or instanc
 });
 
 test('project display names use spaces and familiar acronyms without changing identity', () => {
-  assert.equal(projectName('ai-task-board'), 'AI Task Board');
+  assert.equal(projectName('jab'), 'JAB');
   assert.equal(projectName('market-pilot'), 'Market Pilot');
   assert.equal(projectName('api_client-ui'), 'API Client UI');
   assert.equal(projectName('myProject'), 'My Project');
-  assert.equal(projectName('AI Task Board'), 'AI Task Board');
-  const task = { project: 'ai-task-board', projectFolder: '/Projects/ai-task-board', repository: 'owner/ai-task-board' };
-  assert.equal(projectLabel(task), 'AI Task Board');
-  assert.equal(projectKey(task), 'owner/ai-task-board');
-  assert.equal(task.projectFolder, '/Projects/ai-task-board');
+  assert.equal(projectName('JAB'), 'JAB');
+  const task = { project: 'jab', projectFolder: '/Projects/jab', repository: 'owner/jab' };
+  assert.equal(projectLabel(task), 'JAB');
+  assert.equal(projectKey(task), 'owner/jab');
+  assert.equal(task.projectFolder, '/Projects/jab');
 });
 
 test('waiting and failed tasks stay visible for attention even when a PR is open', () => {
@@ -117,13 +117,13 @@ test('waiting and failed tasks stay visible for attention even when a PR is open
 
 test('new chats share the existing project while Git metadata is still syncing', () => {
   const board = { tasks: [
-    { id: 'existing', projectFolder: '/a/ai-task-board', repository: 'owner/ai-task-board', repositoryUrl: 'https://github.example.com/owner/ai-task-board' },
-    { id: 'new', projectFolder: '/a/ai-task-board', repository: null },
+    { id: 'existing', projectFolder: '/a/jab', repository: 'owner/jab', repositoryUrl: 'https://github.example.com/owner/jab' },
+    { id: 'new', projectFolder: '/a/jab', repository: null },
   ] };
   assert.equal(groupProjects(boardEntries(board)).length, 1);
-  assert.equal(groupProjects(boardEntries(board))[0].key, 'owner/ai-task-board');
+  assert.equal(groupProjects(boardEntries(board))[0].key, 'owner/jab');
   assert.equal(board.tasks[1].repository, null);
-  assert.ok(boardEntries(board).every(({ task }) => task.repositoryUrl === 'https://github.example.com/owner/ai-task-board'));
+  assert.ok(boardEntries(board).every(({ task }) => task.repositoryUrl === 'https://github.example.com/owner/jab'));
   assert.equal(board.tasks[1].repositoryUrl, undefined);
 });
 
@@ -154,17 +154,17 @@ test('combined filters preserve original project keys, and merged completion rul
   const now = new Date(2026, 11, 3, 12);
   const today = now.getTime() / 1000;
   const board = { tasks: [
-    { id: 'active', project: 'ai-task-board', projectFolder: '/a/ai-task-board', instanceId: 'business', title: 'Waiting task', updatedAt: today, codexStatus: 'Waiting for input' },
+    { id: 'active', project: 'jab', projectFolder: '/a/jab', instanceId: 'business', title: 'Waiting task', updatedAt: today, codexStatus: 'Waiting for input' },
     { id: 'merged', project: 'other', projectFolder: '/b/other', instanceId: 'personal', updatedAt: today, pullState: 'merged' },
     { id: 'closed', project: 'other', instanceId: 'business', updatedAt: today - 86400, pullState: 'closed' },
   ] };
   const entries = boardEntries(board);
   assert.equal(entries.find(e => e.task.id === 'merged').lane, 'resolved');
   assert.equal(entries.find(e => e.task.id === 'closed').lane, 'open');
-  assert.deepEqual(filterEntries(entries, { project: '/a/ai-task-board', search: 'AI Task Board', instance: 'business' }, now).map(e => e.task.id), ['active']);
+  assert.deepEqual(filterEntries(entries, { project: '/a/jab', search: 'JAB', instance: 'business' }, now).map(e => e.task.id), ['active']);
   assert.deepEqual(filterEntries(entries, { attention: true }, now).map(e => e.task.id), ['active']);
   assert.equal(filterEntries(entries, { today: false }, now).length, 3);
-  assert.equal(groupProjects(filterEntries(entries, {}, now)).find(g => g.name === 'AI Task Board').entries.length, 1);
+  assert.equal(groupProjects(filterEntries(entries, {}, now)).find(g => g.name === 'JAB').entries.length, 1);
 });
 
 test('Later tasks remain visible across days while keeping project and search filters', () => {

@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-AI Task Board is a native macOS application for Codex chats and GitHub pull requests. The Rust backend and test modules live in `src-tauri/src/`. React and TypeScript live in `frontend/src/`, shared browser helpers and CSS in `public/`, pure browser tests in `test/`, and synthetic fixtures in `frontend/e2e/`. Read `docs/development.md` and `docs/release.md` for local checks. Demos are local-only in ignored `demos/` and must not be committed.
+JAB is a native macOS application for Codex chats and GitHub pull requests. The Rust backend and test modules live in `src-tauri/src/`. React and TypeScript live in `frontend/src/`, shared browser helpers and CSS in `public/`, pure browser tests in `test/`, and synthetic fixtures in `frontend/e2e/`. Read `docs/development.md` and `docs/release.md` for local checks. Demos are local-only in ignored `demos/` and must not be committed.
 
 ## Build, Test, and Development Commands
 - `npm ci`: install the locked dependencies.

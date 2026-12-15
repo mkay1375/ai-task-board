@@ -25,6 +25,10 @@ test('preserves the board layout, list view, and search shortcut', async ({
   page,
 }) => {
   await openBoard(page);
+  await expect(page).toHaveTitle('JAB');
+  await expect(page.getByRole('link', { name: 'JAB', exact: true })).toHaveText(
+    'jab.',
+  );
   await expect(page.locator('#home-link + nav #all-projects')).toBeVisible();
   await expect(page.locator('#lane-open .task-card')).toHaveCount(3);
   await expect(page.locator('#lane-later')).toHaveClass(/column-collapsed/);
@@ -241,13 +245,13 @@ test('saves board preferences only after saving settings', async ({
     await request.get(`${fixtureUrl}/__fixture/state`)
   ).json();
   expect(state.preferences).toMatchObject({
-    'ai-board-theme': 'dark',
-    'ai-board-card-click': 'details',
+    'jab-theme': 'dark',
+    'jab-card-click': 'details',
   });
   expect(
     await page.evaluate(() => ({
-      theme: localStorage.getItem('ai-board-theme'),
-      cardClick: localStorage.getItem('ai-board-card-click'),
+      theme: localStorage.getItem('jab-theme'),
+      cardClick: localStorage.getItem('jab-card-click'),
     })),
   ).toEqual({ theme: null, cardClick: null });
   await taskCard(page, 'demo-running').locator('.task-title-open').click();
@@ -316,6 +320,7 @@ test('keeps full transcript pagination and safe Markdown rendering', async ({
   await expect(page.locator('#chat-title')).toHaveText(
     'Improve keyboard navigation',
   );
+  await expect(page).toHaveTitle('Improve keyboard navigation · JAB');
   await expect(page.locator('#chat-messages .chat-message')).toHaveCount(2);
   await expect(
     page.locator('#chat-messages img, #chat-messages script'),
@@ -650,11 +655,11 @@ test('imports legacy browser preferences once without writing them and preserves
   request,
 }) => {
   await request.post(`${fixtureUrl}/__fixture/update`, {
-    data: { preferences: { 'ai-board-theme': 'light' } },
+    data: { preferences: { 'jab-theme': 'light' } },
   });
   const legacy = {
-    'ai-board-theme': 'dark',
-    'ai-board-card-click': 'details',
+    'jab-theme': 'dark',
+    'jab-card-click': 'details',
     'unrelated-setting': 'keep-me',
   };
   await page.addInitScript((values) => {
@@ -665,8 +670,8 @@ test('imports legacy browser preferences once without writing them and preserves
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   let state = await (await request.get(`${fixtureUrl}/__fixture/state`)).json();
   expect(state.preferences).toMatchObject({
-    'ai-board-theme': 'light',
-    'ai-board-card-click': 'details',
+    'jab-theme': 'light',
+    'jab-card-click': 'details',
   });
   expect(state.preferences).not.toHaveProperty('unrelated-setting');
   await page.locator('#settings').click();
@@ -684,8 +689,8 @@ test('imports legacy browser preferences once without writing them and preserves
   await expect(page.locator('#settings-dialog')).not.toBeVisible();
   state = await (await request.get(`${fixtureUrl}/__fixture/state`)).json();
   expect(state.preferences).toMatchObject({
-    'ai-board-theme': 'system',
-    'ai-board-card-click': 'codex',
+    'jab-theme': 'system',
+    'jab-card-click': 'codex',
   });
   expect(
     await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))),
@@ -712,7 +717,7 @@ test('keeps failed durable preference selections editable and retries them befor
     .poll(
       async () =>
         (await (await request.get(`${fixtureUrl}/__fixture/state`)).json())
-          .preferences['ai-board-collapsed-columns'],
+          .preferences['jab-collapsed-columns'],
     )
     .toBe('["later","resolved"]');
   await request.post(`${fixtureUrl}/__fixture/fail`, {
@@ -748,12 +753,12 @@ test('keeps failed durable preference selections editable and retries them befor
     await request.get(`${fixtureUrl}/__fixture/state`)
   ).json();
   expect(state.preferences).toMatchObject({
-    'ai-board-theme': 'dark',
-    'ai-board-sound': 'false',
-    'ai-board-card-click': 'details',
+    'jab-theme': 'dark',
+    'jab-sound': 'false',
+    'jab-card-click': 'details',
   });
   expect(
-    await page.evaluate(() => localStorage.getItem('ai-board-theme')),
+    await page.evaluate(() => localStorage.getItem('jab-theme')),
   ).toBeNull();
   await page.reload();
   await expect(page.locator('#all-count')).toHaveText('5');
@@ -954,7 +959,7 @@ test('keeps grouped controls reachable on mobile in light and dark themes', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   for (const theme of ['light', 'dark']) {
     await request.post(`${fixtureUrl}/__fixture/update`, {
-      data: { preferences: { 'ai-board-theme': theme } },
+      data: { preferences: { 'jab-theme': theme } },
     });
     await openBoard(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

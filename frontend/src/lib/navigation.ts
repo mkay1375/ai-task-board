@@ -8,8 +8,8 @@ import {
 } from 'react';
 
 const breakpoint = '(max-width:760px)';
-const sidebarKey = 'ai-board-sidebar';
-const widthKey = 'ai-board-sidebar-width';
+const sidebarKey = 'jab-sidebar';
+const widthKey = 'jab-sidebar-width';
 
 export function createSidebarResize(
   app: HTMLElement,

@@ -201,10 +201,10 @@ it('retains failed settings edits, then saves them in the existing endpoint orde
     '/api/settings',
   ]);
   expect(requests[3].body).toMatchObject({ autoResolve: { enabled: true } });
-  expect(persistence.values.get('ai-board-card-click')).toBe('details');
-  expect(persistence.values.get('ai-board-theme')).toBe('dark');
-  expect(localStorage.getItem('ai-board-card-click')).toBeNull();
-  expect(localStorage.getItem('ai-board-theme')).toBeNull();
+  expect(persistence.values.get('jab-card-click')).toBe('details');
+  expect(persistence.values.get('jab-theme')).toBe('dark');
+  expect(localStorage.getItem('jab-card-click')).toBeNull();
+  expect(localStorage.getItem('jab-theme')).toBeNull();
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(saved).toHaveBeenCalledOnce();
   expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
@@ -395,16 +395,16 @@ it('retains the preference draft after a durable save failure and requeues the s
   persistence.error = null;
   await submit();
   expect(persistence.writes).toEqual([
-    'ai-board-card-click',
-    'ai-board-theme',
-    'ai-board-sound',
-    'ai-board-card-click',
-    'ai-board-theme',
-    'ai-board-sound',
+    'jab-card-click',
+    'jab-theme',
+    'jab-sound',
+    'jab-card-click',
+    'jab-theme',
+    'jab-sound',
   ]);
   expect(el<HTMLDialogElement>('settings-dialog').open).toBe(false);
   expect(document.documentElement.dataset.theme).toBe('dark');
-  expect(localStorage.getItem('ai-board-theme')).toBeNull();
+  expect(localStorage.getItem('jab-theme')).toBeNull();
 });
 
 it('keeps settings locked until the board acknowledges durable preference writes', async () => {

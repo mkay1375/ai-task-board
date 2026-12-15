@@ -16,11 +16,12 @@ fn validate_links_and_profile_removal() {
     assert!(validate_profiles(&previous, &list).is_err());
     let id = "00000000-0000-0000-0000-000000000001";
     let url = chat_link(&previous[0], id);
+    assert_eq!(url, format!("jab://personal/threads/{id}"));
     assert_eq!(
         target(&previous, url.as_str().unwrap()).unwrap().1,
         format!("codex://threads/{id}")
     );
-    assert!(target(&previous, "ai-task-board://personal/threads/bad").is_err());
+    assert!(target(&previous, "jab://personal/threads/bad").is_err());
     assert!(target(&previous, "codex://new?path=%2Fworkspace").is_err());
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Example + Project");

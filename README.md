@@ -1,4 +1,4 @@
-# AI Task Board
+# JAB — Just a Board
 
 A native macOS board for Codex chats and GitHub pull requests. Track active work, keep notes, defer a task and review recent conversations from a single window.
 
@@ -18,7 +18,7 @@ A native macOS board for Codex chats and GitHub pull requests. Track active work
 
 ## Getting started
 
-Use the DMG for your Mac's processor on macOS 13 or later. Drag AI Task Board to Applications. Start empty or import a stopped installation. Local browsing uses an initialized Codex profile and works offline. Start conversations in Codex. The board discovers them automatically. GitHub is optional. Enable private macOS alerts in **Board settings**.
+Use the DMG for your Mac's processor on macOS 13 or later. Drag JAB to Applications. Start empty or import a stopped installation. Local browsing uses an initialized Codex profile and works offline. Start conversations in Codex. The board discovers them automatically. GitHub is optional. Enable private macOS alerts in **Board settings**.
 
 This branch includes build instructions for unsigned development packages. Production signing and distribution require a protected release job.
 

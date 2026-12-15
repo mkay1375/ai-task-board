@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindOpenInCodex } from '../public/open-codex.js';
 
-const url = 'ai-task-board://business/threads/c23740a2-7241-4b04-99b0-e074555a0000';
+const url = 'jab://business/threads/c23740a2-7241-4b04-99b0-e074555a0000';
 function link() {
   return {
     setAttribute(name, value) { this[name] = value; },

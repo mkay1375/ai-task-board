@@ -34,7 +34,7 @@ fn authorize() -> Result<()> {
         .context("No response from macOS. Try saving again.")?;
     ensure!(
         allowed,
-        "Allow AI Task Board in System Settings → Notifications, then save again."
+        "Allow JAB in System Settings → Notifications, then save again."
     );
     Ok(())
 }
@@ -64,7 +64,7 @@ pub async fn notifications(
 
 pub fn send() {
     let content = UNMutableNotificationContent::new();
-    content.setTitle(&NSString::from_str("AI Task Board"));
+    content.setTitle(&NSString::from_str("JAB"));
     content.setBody(&NSString::from_str("Task activity changed."));
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
         &NSString::from_str(&uuid::Uuid::new_v4().to_string()),

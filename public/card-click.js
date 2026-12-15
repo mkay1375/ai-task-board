@@ -1,5 +1,5 @@
 import { preferenceStorage } from './preferences.js';
-const storageKey = 'ai-board-card-click';
+const storageKey = 'jab-card-click';
 const normalize = value => value === 'details' ? 'details' : 'codex';
 
 export function createCardClickPreference(getStorage = () => preferenceStorage) {

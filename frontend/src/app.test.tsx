@@ -261,7 +261,7 @@ it('distinguishes filter counts and clears every filter from the empty state', a
   expect(result.visible).toHaveLength(1);
   expect(result.statusEntries).toHaveLength(1);
   expect(result.base).toHaveLength(1);
-  preferenceStorage.setItem('ai-board-status-filter', '[]');
+  preferenceStorage.setItem('jab-status-filter', '[]');
   data.board = board;
   await render();
   expect(el('#status-no-results').hidden).toBe(false);
@@ -294,7 +294,7 @@ it('plays one sweep per board update that moves existing tasks between lanes', a
 });
 
 it('keeps lane changes silent when sound is disabled', async () => {
-  preferenceStorage.setItem('ai-board-sound', 'false');
+  preferenceStorage.setItem('jab-sound', 'false');
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
   const first = snapshot();
   data.board = first;

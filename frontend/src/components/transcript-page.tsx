@@ -41,7 +41,7 @@ export function TranscriptPage() {
     document.body.classList.remove('board-page');
     let theme = 'system';
     try {
-      const saved = preferenceStorage.getItem('ai-board-theme');
+      const saved = preferenceStorage.getItem('jab-theme');
       if (saved === 'light' || saved === 'dark') theme = saved;
     } catch {
       /* Browser storage is optional. */
@@ -50,9 +50,7 @@ export function TranscriptPage() {
     return () => document.body.classList.add('board-page');
   }, []);
   useEffect(() => {
-    document.title = chat
-      ? chat.title + ' · AI Task Board'
-      : 'Codex chat · AI Task Board';
+    document.title = chat ? chat.title + ' · JAB' : 'Codex chat · JAB';
   }, [chat?.title]);
   const state =
     notice ||
@@ -67,9 +65,9 @@ export function TranscriptPage() {
     <>
       <header className="masthead">
         <div className="shell masthead-inner">
-          <a className="wordmark" href="/">
+          <a className="wordmark" aria-label="JAB" href="/">
             <span className="mark" aria-hidden="true" />
-            AI Task Board
+            jab.
           </a>
         </div>
       </header>

@@ -42,7 +42,7 @@ pub fn rpc(p: &Value) -> Result<Rpc> {
     let (socket, _) = tungstenite::client("ws://localhost/rpc", stream)
         .map_err(|e| anyhow::anyhow!("App Server WebSocket handshake failed: {e}"))?;
     let mut rpc = Rpc { socket, id: 0 };
-    rpc.call("initialize",json!({"clientInfo":{"name":"ai_task_board","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
+    rpc.call("initialize",json!({"clientInfo":{"name":"jab","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     rpc.send(json!({"method":"initialized"}))?;
     Ok(rpc)
 }

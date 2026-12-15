@@ -37,7 +37,7 @@ export default defineConfig({
     {
       command: `npm run dev:frontend -- --port ${frontendPort} --strictPort`,
       cwd: fileURLToPath(new URL('..', import.meta.url)),
-      env: { BOARD_API_TARGET: `http://127.0.0.1:${apiPort}` },
+      env: { JAB_API_TARGET: `http://127.0.0.1:${apiPort}` },
       url: `http://127.0.0.1:${frontendPort}`,
       reuseExistingServer: false,
     },

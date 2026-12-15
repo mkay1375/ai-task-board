@@ -5,8 +5,8 @@ import { createCardClickPreference, taskClickActions } from '../public/card-clic
 function storage(value = null) {
   return {
     value,
-    getItem(key) { assert.equal(key, 'ai-board-card-click'); return this.value; },
-    setItem(key, next) { assert.equal(key, 'ai-board-card-click'); this.value = next; },
+    getItem(key) { assert.equal(key, 'jab-card-click'); return this.value; },
+    setItem(key, next) { assert.equal(key, 'jab-card-click'); this.value = next; },
   };
 }
 const linked = { kind: 'chat', task: { openUrl: 'codex://threads/demo-thread' } };

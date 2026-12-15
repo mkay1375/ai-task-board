@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix='board-smoke-') as home:
         (root / folder).mkdir(mode=0o700, parents=True)
     (root / 'data/.start-empty').touch()
     env = dict(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home+'/tmp/',
-               AI_BOARD_DATA_DIR=home+'/data', GH_CONFIG_DIR=home+'/gh', PATH=home+'/bin')
+               JAB_DATA_DIR=home+'/data', GH_CONFIG_DIR=home+'/gh', PATH=home+'/bin')
     exe = os.path.abspath(sys.argv[1])
     state = root / '.codex/state_1.sqlite'
     business = root / '.chatgpt-business/codex/state_1.sqlite'
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='board-smoke-') as home:
                 if app.poll() is not None:
                     sys.exit(f'Board exited early with status {app.returncode}')
                 for cmd in (['/usr/sbin/lsof','-nP','-a','-p',str(app.pid),'-iTCP','-sTCP:LISTEN'],
-                            ['/usr/bin/pgrep','-P',str(app.pid),'-fl','node|server|connector|ai-task-board']):
+                            ['/usr/bin/pgrep','-P',str(app.pid),'-fl','node|server|connector|jab']):
                     if subprocess.run(cmd).returncode != 1:
                         sys.exit('Unexpected listener, backend child or inspection failure')
                 if tick == 6 and attempt == 0:

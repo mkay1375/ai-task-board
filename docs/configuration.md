@@ -1,6 +1,6 @@
 # Configuration and storage
 
-The application identifier is `com.mkay1375.aitaskboard`. State lives in `~/Library/Application Support/com.mkay1375.aitaskboard/board.sqlite`. Replacing the app bundle leaves the board intact. The directory uses mode 0700, the database 0600 and a separate lock enforces one writer. Protect backups as carefully as chats. Prompts, notes and paths can be sensitive. GitHub credentials remain with GitHub CLI.
+The application identifier is `com.mkay1375.jab`. State lives in `~/Library/Application Support/com.mkay1375.jab/board.sqlite`. Replacing the app bundle leaves the board intact. The directory uses mode 0700, the database 0600 and a separate lock enforces one writer. Protect backups as carefully as chats. Prompts, notes and paths can be sensitive. GitHub credentials remain with GitHub CLI.
 
 ## Profiles
 
@@ -10,10 +10,10 @@ For launches from a shell, these optional variables apply to the app process.
 
 | Variable | Effect |
 | --- | --- |
-| AI_BOARD_CODEX_HOME or CODEX_HOME | Use a single local Codex home |
-| AI_BOARD_CODEX_SOCKET | Select a Unix App Server control socket |
-| AI_BOARD_GITHUB_HOSTS | Add comma-separated GitHub Enterprise hostnames |
-| AI_BOARD_DATA_DIR | Override the private board directory for isolated testing. Use a dedicated directory as the app restricts its permissions. |
+| JAB_CODEX_HOME or CODEX_HOME | Use a single local Codex home |
+| JAB_CODEX_SOCKET | Select a Unix App Server control socket |
+| JAB_GITHUB_HOSTS | Add comma-separated GitHub Enterprise hostnames |
+| JAB_DATA_DIR | Override the private board directory for isolated testing. Use a dedicated directory as the app restricts its permissions. |
 
 ## Storage version 3
 
