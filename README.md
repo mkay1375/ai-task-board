@@ -18,9 +18,24 @@ A native macOS board for Codex chats and GitHub pull requests. Track active work
 
 ## Getting started
 
-Use the DMG for your Mac's processor on macOS 13 or later. Drag JAB to Applications. Start empty or import a stopped installation. Local browsing uses an initialized Codex profile and works offline. Start conversations in Codex. The board discovers them automatically. GitHub is optional. Enable private macOS alerts in **Board settings**.
+1. **Check your Mac.** Open the **Apple menu** → **About This Mac**. JAB requires macOS 13 or later.
+2. **Download the right disk image** from [GitHub Releases](https://github.com/mkay1375/jab/releases/latest). For an Apple **Chip** (M1, M2 or newer), choose the file ending in `_aarch64.dmg`. For an Intel **Processor**, choose `_x86_64.dmg`.
+3. **Install JAB.** Open the DMG, drag **JAB** to **Applications**, then eject the disk image.
+4. **Open JAB** from **Applications**. If macOS can’t verify the developer, follow [the Gatekeeper steps below](#if-gatekeeper-blocks-jab).
+5. **Set up your board.** Choose **Start empty** for a new board. Moving from AI Task Board? [Back up and import your old board](docs/setup.md#import-a-stopped-board) using **Import folder**.
+6. **Start a chat in Codex.** JAB picks it up automatically. You can browse chats offline without signing in to GitHub.
 
-This branch includes build instructions for unsigned development packages. Production signing and distribution require a protected release job.
+### If Gatekeeper blocks JAB
+
+JAB 0.1.0 is ad hoc signed and lacks Apple Developer ID signing and notarization. Only proceed if you trust the download from this repository. **Stop if macOS says the app is damaged or will harm your Mac.**
+
+1. Try opening **JAB** from **Applications**, then dismiss the verification alert.
+2. Open **System Settings → Privacy & Security** and scroll to **Security**.
+3. Click **Open Anyway** next to JAB. Authenticate if prompted, then click **Open** to confirm.
+
+This creates an exception for JAB alone. If the button is missing, try opening JAB again. [Apple says the button is available for about an hour](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
+
+## Guides
 
 - [Setup, migration and recovery](docs/setup.md)
 - [Using the board](docs/usage.md)
