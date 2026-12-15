@@ -1,0 +1,88 @@
+//! IPC bodies are decoded before the worker sees a command. External Codex
+//! records retain version-specific fields when crossing the WebView boundary.
+use crate::board::Input;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+macro_rules! record {
+    ($name:ident { $($key:ident: $ty:ty),* }) => {
+        #[derive(Deserialize,Serialize)]
+        #[serde(rename_all="camelCase")]
+        pub struct $name { $($key:$ty),* }
+    };
+}
+record!(Url { url: String });
+record!(Pull {url:Option<String>});
+record!(Note { note: String });
+record!(Title { title: String });
+record!(Hold { later: bool });
+record!(Completion { done: bool });
+record!(Override {enabled:Option<bool>});
+record!(Countdown { turn_id: String });
+record!(Folder {
+    instance_id: String,
+    cwd: String
+});
+record!(Configure {
+    auto_resolve: Value
+});
+record!(Create {
+    instance_id:String,title:Option<String>,prompt:String,cwd:String,
+    skills:Vec<String>,model:Option<String>,reasoning_effort:Option<String>,send:Option<bool>
+});
+record!(Created { id: String });
+record!(Refreshing { refreshing: bool });
+record!(Requested { requested: bool });
+record!(Instances {instances:Vec<Value>});
+record!(Layout {
+    column_layout: Value
+});
+record!(Transcript {messages:Vec<Value>,next_cursor:Option<String>,title:Value,project:Value,instance:Value,open_url:Value});
+record!(Project {
+    name: String,
+    path: String,
+    project_open_url: Value
+});
+record!(Skill {
+    name: String,
+    path: String,
+    description: Value
+});
+record!(Model {
+    model: String,
+    display_name: Value,
+    supported_reasoning_efforts: Value,
+    default_reasoning_effort: Value
+});
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Columns {
+    collapsed_columns: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width_mode: Option<String>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PreferencePatch {
+    Legacy {
+        legacy: BTreeMap<String, String>,
+    },
+    Changes {
+        changes: BTreeMap<String, Option<String>>,
+    },
+}
+pub type Preferences = BTreeMap<String, String>;
+pub type Fields = BTreeMap<String, Value>;
+
+pub fn decode<T: serde::de::DeserializeOwned>(input: &Input, action: &str) -> anyhow::Result<()> {
+    if let Some(key) = match action {
+        "auto_resolve" => Some("enabled"),
+        "pull" => Some("url"),
+        _ => None,
+    } {
+        anyhow::ensure!(input.body.get(key).is_some(), "Missing {key}");
+    }
+    T::deserialize(&input.body)?;
+    Ok(())
+}

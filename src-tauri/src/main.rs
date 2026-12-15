@@ -2,6 +2,7 @@
 mod board;
 mod discovery;
 mod engine;
+mod ipc;
 mod lifecycle;
 mod platform;
 mod storage;
@@ -43,46 +44,57 @@ fn failure(error: impl ToString) -> Failure {
     };
     Failure { status, message }
 }
-macro_rules! commands{
- ($($name:ident),*)=>{
- $(
- #[tauri::command]
- async fn $name(state:tauri::State<'_,Arc<Engine>>,input:Input)->Result<Value,Failure>{
- let engine=state.inner().clone();
- tauri::async_runtime::spawn_blocking(move||engine.execute(stringify!($name),input)).await.map_err(failure)?.map_err(failure)
- }
- )*
- fn builder()->tauri::Builder<tauri::Wry>{
- tauri::Builder::default().invoke_handler(tauri::generate_handler![$($name,)*external_link])
- }
- }
+macro_rules! commands {
+    ($($name:ident($body:ty) -> $reply:ty),* $(,)?) => {
+        $(
+            #[tauri::command]
+            async fn $name(
+                state: tauri::State<'_, Arc<Engine>>,
+                input: Input,
+            ) -> Result<$reply, Failure> {
+                let engine = state.inner().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let action = stringify!($name);
+                    ipc::decode::<$body>(&input, action).map_err(failure)?;
+                    let result = engine.execute(action, input).map_err(failure)?;
+                    serde_json::from_value(result).map_err(|error|Failure{
+                        status:500, message:format!("Invalid {action} response: {error}")
+                    })
+                }).await.map_err(failure)?
+            }
+        )*
+        fn builder() -> tauri::Builder<tauri::Wry> {
+            tauri::Builder::default().invoke_handler(tauri::generate_handler![$($name,)*external_link])
+        }
+    }
 }
+
 commands!(
-    board,
-    preferences,
-    save_preferences,
-    column_layout,
-    settings,
-    instances,
-    open_codex,
-    projects,
-    models,
-    skills,
-    history_more,
-    refresh,
-    create_todo,
-    open_terminal,
-    note,
-    rename,
-    send_todo,
-    remove_todo,
-    auto_resolve,
-    cancel_auto_resolve,
-    later,
-    done,
-    pull,
-    todo_detail,
-    conversation
+    board(()) -> board::Snapshot,
+    preferences(()) -> ipc::Preferences,
+    save_preferences(ipc::PreferencePatch) -> ipc::Preferences,
+    column_layout(ipc::Columns) -> ipc::Layout,
+    settings(ipc::Configure) -> board::Snapshot,
+    instances(Vec<ipc::Fields>) -> ipc::Instances,
+    open_codex(ipc::Url) -> ipc::Requested,
+    projects(()) -> Vec<ipc::Project>,
+    models(()) -> Vec<ipc::Model>,
+    skills(ipc::Folder) -> Vec<ipc::Skill>,
+    history_more(Option<ipc::Fields>) -> board::Snapshot,
+    refresh(Option<ipc::Fields>) -> ipc::Refreshing,
+    create_todo(ipc::Create) -> ipc::Created,
+    open_terminal(Option<ipc::Fields>) -> ipc::Requested,
+    note(ipc::Note) -> board::Snapshot,
+    rename(ipc::Title) -> board::Snapshot,
+    send_todo(Option<ipc::Fields>) -> board::Snapshot,
+    remove_todo(Option<ipc::Fields>) -> board::Snapshot,
+    auto_resolve(ipc::Override) -> board::Snapshot,
+    cancel_auto_resolve(ipc::Countdown) -> board::Snapshot,
+    later(ipc::Hold) -> board::Snapshot,
+    done(ipc::Completion) -> board::Snapshot,
+    pull(ipc::Pull) -> board::Snapshot,
+    todo_detail(()) -> ipc::Fields,
+    conversation(()) -> ipc::Transcript,
 );
 
 #[tauri::command]

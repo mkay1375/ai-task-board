@@ -296,6 +296,31 @@ impl Store {
         Ok(())
     }
 
+    pub fn row(&self, todo: bool, id: &str) -> Result<Option<Value>> {
+        let sql = if todo {
+            "SELECT payload FROM todos WHERE id=?"
+        } else {
+            "SELECT payload FROM tasks WHERE id=?"
+        };
+        let payload: Option<String> = self.db.query_row(sql, [id], |r| r.get(0)).optional()?;
+        payload
+            .map(|data| Ok(serde_json::from_str(&data)?))
+            .transpose()
+    }
+
+    pub fn recent(&self, since: i64) -> Result<Vec<Value>> {
+        let mut query = self.db.prepare(
+            "SELECT payload FROM tasks WHERE updated_at>=? OR later=1 ORDER BY position,rowid",
+        )?;
+        let data = query.query_map([since], |row| row.get::<_, String>(0))?;
+        data.map(|item| Ok(serde_json::from_str(&item?)?)).collect()
+    }
+
+    pub fn due(&self, since: i64, now: i64) -> Result<bool> {
+        let mut query=self.db.prepare("SELECT 1 FROM tasks WHERE updated_at>=? AND json_extract(payload,'$.autoResolve.state')='pending' AND json_extract(payload,'$.autoResolve.deadline')<=?")?;
+        Ok(query.exists([since, now])?)
+    }
+
     pub fn rows(&self, table: &str) -> Result<Vec<Value>> {
         ensure!(matches!(table, "tasks" | "todos"), "Unknown collection");
         let mut statement = self.db.prepare(&format!(

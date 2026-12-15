@@ -91,22 +91,22 @@ pub struct Board {
     pub syncing: bool,
     pub github: bool,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot<'a> {
+pub struct Snapshot {
     revision: u64,
     server_now: i64,
     history_since: i64,
     loaded_days: u64,
     has_more: bool,
-    last_sync: &'a Value,
+    last_sync: Value,
     refreshing: bool,
     github_refreshing: bool,
-    sources: &'a Value,
+    sources: Value,
     poll_seconds: u32,
     column_layout: Value,
     instances: Value,
-    auto_resolve: &'a Settings,
+    auto_resolve: Settings,
     tasks: Vec<Value>,
     todos: Vec<Value>,
 }
@@ -189,14 +189,12 @@ impl Board {
             .unwrap_or_default()
     }
     pub fn visible(&self) -> Result<Vec<Value>> {
-        let since = self.since() as f64;
         Ok(self
             .store
-            .rows("tasks")?
+            .recent(self.since())?
             .into_iter()
             .filter(|t| {
-                (t["instanceId"].is_null() || profile(&self.profiles, &t["instanceId"]).is_ok())
-                    && (t["later"] == true || t["updatedAt"].as_f64().unwrap_or_default() >= since)
+                t["instanceId"].is_null() || profile(&self.profiles, &t["instanceId"]).is_ok()
             })
             .collect())
     }
@@ -262,30 +260,29 @@ impl Board {
             history_since: self.since(),
             loaded_days: self.days,
             has_more: self.days < 365,
-            last_sync: &self.last_sync,
+            last_sync: self.last_sync.clone(),
             refreshing: self.syncing,
             github_refreshing: self.github,
-            sources: &self.sources,
+            sources: self.sources.clone(),
             poll_seconds: 60,
             column_layout: self.store.setting("column-layout")?,
             instances: platform::public_profiles(&self.profiles),
-            auto_resolve: &self.settings,
+            auto_resolve: self.settings.clone(),
             tasks,
             todos,
         })?)
     }
     pub fn find(&self, todo: bool, id: &str) -> Result<Value> {
-        let rows = self.store.rows(if todo { "todos" } else { "tasks" })?;
-        if let Some(row) = rows.iter().find(|r| r["id"] == id) {
-            return Ok(row.clone());
+        if let Some(row) = self.store.row(todo, id)? {
+            return Ok(row);
         }
         if !todo {
             for (i, p) in self.profiles.iter().enumerate() {
                 let prefix = format!("{}-", text(&p["id"]));
                 if let Some(thread) = id.strip_prefix(&prefix).or_else(|| (i == 0).then_some(id)) {
                     if let Some(local) = self.store.task_id(text(&p["id"]), thread)? {
-                        if let Some(row) = rows.iter().find(|r| r["id"] == local) {
-                            return Ok(row.clone());
+                        if let Some(row) = self.store.row(false, &local)? {
+                            return Ok(row);
                         }
                     }
                 }
@@ -308,7 +305,6 @@ impl Board {
         incoming: Vec<Value>,
         before: &HashMap<String, Value>,
     ) -> Result<bool> {
-        let mut rows = index(self.store.rows("tasks")?);
         let mut notify = false;
         let tx = self.store.db.unchecked_transaction()?;
         let mut ids = HashMap::new();
@@ -324,22 +320,34 @@ impl Board {
             let id = &ids[&format!("{}-{}", text(&p["id"]), text(&patch["threadId"]))];
             // Several sessions may refer to one local task. Only the latest session
             // supplies the display fields for this batch. Never drop manual fields.
-            let old = rows.get(id).cloned().unwrap_or_default();
-            if old["threadId"] != patch["threadId"]
+            let old = self.store.row(false, id)?.unwrap_or_default();
+            if (old["instanceId"] != patch["instanceId"] || old["threadId"] != patch["threadId"])
                 && old["updatedAt"].as_f64() > patch["updatedAt"].as_f64()
             {
                 continue;
             }
-            let unchanged = old["revision"] == before.get(id).unwrap_or(&Value::Null)["revision"];
+            let previous = before.get(id).unwrap_or(&Value::Null);
+            let unchanged = old["revision"] == previous["revision"];
             let mut t = if old.is_null() {
                 json!({"id":id})
             } else {
                 old.clone()
             };
-            if let Some(parent) = ids.get(text(&patch["attachedParentId"])) {
-                patch["attachedParentId"] = json!(parent)
+            if let Some(parent) = patch["attachedParentId"].as_str() {
+                let resolved = if let Some(id) = ids.get(parent) {
+                    Some(id.clone())
+                } else {
+                    let profile = text(&p["id"]);
+                    let native = parent
+                        .strip_prefix(&format!("{profile}-"))
+                        .context("Invalid parent session")?;
+                    self.store.task_id(profile, native)?
+                };
+                if let Some(parent) = resolved {
+                    patch["attachedParentId"] = json!(parent)
+                }
             }
-            if !t["pull"].is_null() || !unchanged {
+            if !t["pull"].is_null() || !unchanged || previous["pull"] != old["pull"] {
                 for key in ["pull", "linkSource", "match"] {
                     patch.as_object_mut().unwrap().remove(key);
                 }
@@ -362,7 +370,7 @@ impl Board {
                 reconcile(&mut t, &old, &self.settings, now())
             }
             notify |= active(&old) && !active(&t);
-            rows.insert(id.clone(), t.clone());
+
             self.write(&old, t)?;
         }
         tx.commit()?;

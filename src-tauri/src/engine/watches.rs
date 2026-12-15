@@ -9,7 +9,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Watches(HashMap<PathBuf, RecommendedWatcher>);
 
-fn relevant(path: &Path) -> bool {
+pub(super) fn relevant(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return false;
     };

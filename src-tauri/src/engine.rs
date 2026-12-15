@@ -105,42 +105,57 @@ impl Engine {
     }
     fn due(&self) -> Result<bool> {
         let b = self.lock();
-        Ok(b.store.db.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE json_extract(payload,'$.autoResolve.state')='pending' AND json_extract(payload,'$.autoResolve.deadline')<=?)",[now()],|r|r.get(0))?)
+        b.store.due(b.since(), now())
     }
     fn sync(&self) -> Result<()> {
         let (profiles, since, before) = {
             let mut b = self.lock();
             b.syncing = true;
-            (b.profiles.clone(), b.since(), index(b.store.rows("tasks")?))
+            (b.profiles.clone(), b.since(), index(b.visible()?))
         };
         let mut errors = vec![];
-        for p in profiles.iter().filter(|p| p["enabled"] == true) {
-            let result = discovery::discover(p, since);
-            let mut b = self.lock();
-            if b.profiles != profiles {
-                break;
-            }
-            match result {
-                Ok(rows) => {
-                    let notify = b.merge(p, rows, &before)?;
-                    b.last_sync = json!(chrono::Utc::now().to_rfc3339());
-                    self.publish(&mut b);
-                    drop(b);
-                    if notify {
-                        (self.notify)()
+        let enabled: Vec<_> = profiles.iter().filter(|p| p["enabled"] == true).collect();
+        for batch in enabled.chunks(4) {
+            thread::scope(|scope| -> Result<()> {
+                let (send, results) = mpsc::channel();
+                for &p in batch {
+                    let send = send.clone();
+                    scope.spawn(move || {
+                        let _ = send.send((p, discovery::discover(p, since)));
+                    });
+                }
+                drop(send);
+                for (p, result) in results {
+                    let mut b = self.lock();
+                    if b.profiles != profiles {
+                        break;
+                    }
+                    match result {
+                        Ok(rows) => {
+                            let notify = b.merge(p, rows, &before)?;
+                            b.last_sync = json!(chrono::Utc::now().to_rfc3339());
+                            self.publish(&mut b);
+                            drop(b);
+                            if notify {
+                                (self.notify)()
+                            }
+                        }
+                        Err(e) => errors.push(format!("{}: {e}", text(&p["name"]))),
                     }
                 }
-                Err(e) => errors.push(format!("{}: {e}", text(&p["name"]))),
-            }
+                Ok(())
+            })?;
         }
         let mut b = self.lock();
         b.syncing = false;
         b.sources["board"] = Value::Null;
-        b.sources["codex"] = if errors.is_empty() {
-            Value::Null
-        } else {
-            json!(errors.join(" "))
-        };
+        if b.profiles == profiles {
+            b.sources["codex"] = if errors.is_empty() {
+                Value::Null
+            } else {
+                json!(errors.join(" "))
+            };
+        }
         self.publish(&mut b);
         Ok(())
     }
@@ -409,6 +424,7 @@ impl Engine {
                             )?;
                             b = self.lock();
                             let latest = b.find(false, id)?;
+                            profile(&b.profiles, &latest["instanceId"])?;
                             ensure!(
                                 latest["revision"] == old["revision"]
                                     && latest["pull"] == old["pull"],
@@ -451,9 +467,10 @@ fn fingerprint(profiles: &[Value]) -> Vec<(std::path::PathBuf, std::time::System
             for file in entries.flatten() {
                 let name = file.file_name();
                 let name = name.to_string_lossy();
-                if name.starts_with("state_")
-                    || name.starts_with("thread_history_")
-                    || name == "session_index.jsonl"
+                if watches::relevant(&file.path())
+                    && (name.ends_with(".sqlite")
+                        || name.ends_with(".sqlite-wal")
+                        || name == "session_index.jsonl")
                 {
                     if let Ok(time) = file.metadata().and_then(|m| m.modified()) {
                         files.push((file.path(), time))
