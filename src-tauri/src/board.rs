@@ -1,0 +1,434 @@
+use crate::{discovery, lifecycle::*, platform, storage::Store};
+use anyhow::{ensure, Context, Result};
+use chrono::{Days, Local, TimeZone};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
+use uuid::Uuid;
+
+pub fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+pub fn now() -> i64 {
+    Local::now().timestamp_millis()
+}
+pub fn extend(row: &mut Value, fields: Value) {
+    if let (Some(map), Value::Object(fields)) = (row.as_object_mut(), fields) {
+        map.extend(fields);
+    }
+}
+pub fn profile<'a>(profiles: &'a [Value], id: &Value) -> Result<&'a Value> {
+    profiles
+        .iter()
+        .find(|p| p["id"] == *id && p["enabled"] == true)
+        .context("Choose an enabled Codex instance.")
+}
+pub fn field(v: &Value, max: usize) -> Result<&str> {
+    let value = v.as_str().context("Expected text")?;
+    ensure!(
+        !value.trim().is_empty() && value.encode_utf16().count() <= max && !value.contains('\0'),
+        "Missing or oversized text"
+    );
+    Ok(value)
+}
+fn path(v: &Value) -> Result<&str> {
+    let folder = field(v, 4096)?;
+    ensure!(
+        Path::new(folder).is_absolute(),
+        "Enter an absolute project folder."
+    );
+    Ok(folder)
+}
+pub fn draft(v: &Value, p: &Value) -> Result<Value> {
+    let prompt = field(&v["prompt"], 32000)?;
+    let cwd = path(&v["cwd"])?;
+    let list = v["skills"].as_array().context("Expected skills")?;
+    ensure!(
+        list.len() <= 50 && (v["send"].is_null() || v["send"].is_boolean()),
+        "Invalid skills or send option."
+    );
+    let mut skills = vec![];
+    for item in list {
+        let skill = path(item)?;
+        if !skills.contains(&skill) {
+            skills.push(skill);
+        }
+    }
+    let mut row = json!({"id":Uuid::new_v4().to_string(),"instanceId":p["id"],"prompt":prompt,"cwd":cwd,"skills":skills,"status":"draft"});
+    if !v["model"].is_null() {
+        row["model"] = json!(field(&v["model"], 200)?);
+    }
+    if !v["reasoningEffort"].is_null() {
+        ensure!(row["model"].is_string(), "Select a model first");
+        row["reasoningEffort"] = json!(field(&v["reasoningEffort"], 100)?);
+    }
+    ensure!(
+        v["title"].is_null() || v["title"].is_string(),
+        "Invalid title"
+    );
+    row["title"] = if text(&v["title"]).trim().is_empty() {
+        json!(platform::title(p, prompt)?
+            .trim()
+            .chars()
+            .take(240)
+            .collect::<String>())
+    } else {
+        json!(field(&v["title"], 240)?.trim())
+    };
+    Ok(row)
+}
+pub struct Board {
+    pub store: Store,
+    pub profiles: Vec<Value>,
+    pub settings: Settings,
+    pub revision: u64,
+    pub days: u64,
+    pub last_sync: Value,
+    pub sources: Value,
+    pub syncing: bool,
+    pub github: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot<'a> {
+    revision: u64,
+    server_now: i64,
+    history_since: i64,
+    loaded_days: u64,
+    has_more: bool,
+    last_sync: &'a Value,
+    refreshing: bool,
+    github_refreshing: bool,
+    sources: &'a Value,
+    poll_seconds: u32,
+    column_layout: Value,
+    instances: Value,
+    auto_resolve: &'a Settings,
+    tasks: Vec<Value>,
+    todos: Vec<Value>,
+}
+fn public_pull(p: &Value) -> Value {
+    if p.is_null() {
+        return Value::Null;
+    }
+    json!({"url":discovery::pull_url(p),"number":p["number"],"repository":format!("{}/{}",text(&p["owner"]),text(&p["name"]))})
+}
+fn links(t: &mut Value, p: &Value) {
+    t["openUrl"] = t["threadId"]
+        .as_str()
+        .map(|id| platform::chat_link(p, id))
+        .unwrap_or_default();
+    t["projectOpenUrl"] = ["mainProjectFolder", "projectFolder", "cwd"]
+        .iter()
+        .find_map(|k| t[*k].as_str())
+        .map(|path| platform::project_link(p, path))
+        .unwrap_or_default();
+}
+fn status(t: &Value) -> Value {
+    json!([
+        t["codexStatus"],
+        t["pullState"],
+        t["later"] == true,
+        t["manualDone"] == true,
+        t["autoResolve"]["state"] == "resolved",
+        t["githubError"] == true,
+        t["match"]
+    ])
+}
+impl Board {
+    pub fn new(store: Store) -> Result<Self> {
+        let profiles = platform::profiles(store.instances()?)?;
+        let saved = store.setting("settings")?;
+        let settings = if saved.is_null() {
+            Settings::default()
+        } else {
+            Settings::parse(&saved["autoResolve"])?
+        };
+        for mut task in store.rows("tasks")? {
+            if task["linkSource"] == "chat" {
+                let mut items = task["pullSuggestions"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if task["pull"].is_object() && !items.contains(&task["pull"]) {
+                    items.push(task["pull"].clone())
+                }
+                task["pullSuggestions"] = json!(items);
+                clear_pull(&mut task);
+                store.put("tasks", &task)?;
+            }
+        }
+        Ok(Self {
+            store,
+            profiles,
+            settings,
+            revision: 0,
+            days: 0,
+            last_sync: Value::Null,
+            sources: json!({}),
+            syncing: false,
+            github: false,
+        })
+    }
+    pub fn since(&self) -> i64 {
+        let date = Local::now().date_naive() - Days::new(self.days);
+        (0..24)
+            .find_map(|h| {
+                Local
+                    .from_local_datetime(&date.and_hms_opt(h, 0, 0)?)
+                    .earliest()
+            })
+            .map(|d| d.timestamp())
+            .unwrap_or_default()
+    }
+    pub fn visible(&self) -> Result<Vec<Value>> {
+        let since = self.since() as f64;
+        Ok(self
+            .store
+            .rows("tasks")?
+            .into_iter()
+            .filter(|t| {
+                (t["instanceId"].is_null() || profile(&self.profiles, &t["instanceId"]).is_ok())
+                    && (t["later"] == true || t["updatedAt"].as_f64().unwrap_or_default() >= since)
+            })
+            .collect())
+    }
+    pub fn snapshot(&self) -> Result<Value> {
+        let mut tasks = self.visible()?;
+        let mut todos = self.store.rows("todos")?;
+        let mut seen = HashSet::new();
+        for t in &mut tasks {
+            let session = (t["instanceId"].clone(), t["threadId"].clone());
+            if t["note"].is_null() {
+                t["note"] = json!(todos
+                    .iter()
+                    .find(|d| d["instanceId"] == session.0 && d["threadId"] == session.1)
+                    .map(|d| text(&d["note"]))
+                    .unwrap_or_default());
+            }
+            if let Ok(p) = profile(&self.profiles, &session.0) {
+                links(t, p)
+            }
+            if session.1.is_string() {
+                seen.insert(session);
+            }
+            if !t["customTitle"].is_null() {
+                t["title"] = t["customTitle"].clone();
+                t["titlePending"] = json!(false)
+            }
+            t["resolvePulls"] = json!(self.settings.resolve_pulls);
+            t["autoResolveEnabled"] = json!(self.settings.enabled_for(t));
+            if let Some(repo) = t["repo"].as_object() {
+                let name = format!("{}/{}", text(&repo["owner"]), text(&repo["name"]));
+                let url = format!("https://{}/{}", text(&repo["host"]), name);
+                t["repository"] = json!(name);
+                t["repositoryUrl"] = json!(url);
+            }
+            t["pull"] = public_pull(&t["pull"]);
+            t["pullSuggestions"] = Value::Array(
+                t["pullSuggestions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(public_pull)
+                    .collect(),
+            );
+            for k in ["repo", "threadId", "revision", "reply", "prompt", "skills"] {
+                t.as_object_mut().unwrap().remove(k);
+            }
+        }
+        todos.retain(|d| {
+            d["status"] != "sent"
+                || !seen.contains(&(d["instanceId"].clone(), d["threadId"].clone()))
+        });
+        for d in &mut todos {
+            if let Ok(p) = profile(&self.profiles, &d["instanceId"]) {
+                links(d, p)
+            }
+            for k in ["prompt", "skills"] {
+                d.as_object_mut().unwrap().remove(k);
+            }
+        }
+        Ok(serde_json::to_value(Snapshot {
+            revision: self.revision,
+            server_now: now(),
+            history_since: self.since(),
+            loaded_days: self.days,
+            has_more: self.days < 365,
+            last_sync: &self.last_sync,
+            refreshing: self.syncing,
+            github_refreshing: self.github,
+            sources: &self.sources,
+            poll_seconds: 60,
+            column_layout: self.store.setting("column-layout")?,
+            instances: platform::public_profiles(&self.profiles),
+            auto_resolve: &self.settings,
+            tasks,
+            todos,
+        })?)
+    }
+    pub fn find(&self, todo: bool, id: &str) -> Result<Value> {
+        let rows = self.store.rows(if todo { "todos" } else { "tasks" })?;
+        if let Some(row) = rows.iter().find(|r| r["id"] == id) {
+            return Ok(row.clone());
+        }
+        if !todo {
+            for (i, p) in self.profiles.iter().enumerate() {
+                let prefix = format!("{}-", text(&p["id"]));
+                if let Some(thread) = id.strip_prefix(&prefix).or_else(|| (i == 0).then_some(id)) {
+                    if let Some(local) = self.store.task_id(text(&p["id"]), thread)? {
+                        if let Some(row) = rows.iter().find(|r| r["id"] == local) {
+                            return Ok(row.clone());
+                        }
+                    }
+                }
+            }
+        }
+        anyhow::bail!("Task was not found.")
+    }
+    pub fn write(&self, old: &Value, mut t: Value) -> Result<()> {
+        if old == &t {
+            return Ok(());
+        }
+        if !old.is_null() && status(old) != status(&t) {
+            t["statusChangedAt"] = json!(now() as f64 / 1000.)
+        }
+        self.store.put("tasks", &t)
+    }
+    pub fn merge(
+        &self,
+        p: &Value,
+        incoming: Vec<Value>,
+        before: &HashMap<String, Value>,
+    ) -> Result<bool> {
+        let mut rows = index(self.store.rows("tasks")?);
+        let mut notify = false;
+        let tx = self.store.db.unchecked_transaction()?;
+        let mut ids = HashMap::new();
+        for row in &incoming {
+            let thread = text(&row["threadId"]);
+            let local = self
+                .store
+                .task_id(text(&p["id"]), thread)?
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            ids.insert(format!("{}-{thread}", text(&p["id"])), local);
+        }
+        for mut patch in incoming {
+            let id = &ids[&format!("{}-{}", text(&p["id"]), text(&patch["threadId"]))];
+            let old = rows.remove(id).unwrap_or_default();
+            let unchanged = old["revision"] == before.get(id).unwrap_or(&Value::Null)["revision"];
+            let mut t = if old.is_null() {
+                json!({"id":id})
+            } else {
+                old.clone()
+            };
+            if let Some(parent) = ids.get(text(&patch["attachedParentId"])) {
+                patch["attachedParentId"] = json!(parent)
+            }
+            if !t["pull"].is_null() || !unchanged {
+                for key in ["pull", "linkSource", "match"] {
+                    patch.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let mut suggestions = patch["pullSuggestions"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for pull in t["pullSuggestions"].as_array().into_iter().flatten() {
+                if (patch["repo"].is_null()
+                    || discovery::repo_key(pull) == discovery::repo_key(&patch["repo"]))
+                    && !suggestions.contains(pull)
+                {
+                    suggestions.push(pull.clone())
+                }
+            }
+            patch["pullSuggestions"] = json!(suggestions);
+            extend(&mut t, patch);
+            if unchanged {
+                reconcile(&mut t, &old, &self.settings, now())
+            }
+            notify |= active(&old) && !active(&t);
+            self.write(&old, t)?;
+        }
+        tx.commit()?;
+        Ok(notify)
+    }
+    pub fn layout(&self, input: &Value) -> Result<Value> {
+        let mut columns = vec![];
+        for id in input["collapsedColumns"]
+            .as_array()
+            .context("Choose columns")?
+        {
+            ensure!(
+                matches!(id.as_str(), Some("todo" | "later" | "open" | "resolved")),
+                "Invalid column"
+            );
+            if !columns.contains(id) {
+                columns.push(id.clone())
+            }
+        }
+        let old = self.store.setting("column-layout")?;
+        let mut layout = json!({"collapsedColumns":columns,"revision":old["revision"].as_u64().unwrap_or_default().saturating_add(1)});
+        if let Some(width) = input.get("widthMode").or_else(|| old.get("widthMode")) {
+            ensure!(width == "full" || width == "limited", "Invalid width");
+            layout["widthMode"] = width.clone();
+        }
+        self.store.save_setting("column-layout", &layout)?;
+        Ok(json!({"columnLayout":layout}))
+    }
+    pub fn configure(&mut self, input: &Value) -> Result<()> {
+        ensure!(
+            input["enabled"].is_boolean() && input["delaySeconds"].is_i64(),
+            "Provide enabled and delaySeconds"
+        );
+        let mut merged = json!(self.settings);
+        extend(&mut merged, input.clone());
+        let settings = Settings::parse(&merged)?;
+        let tx = self.store.db.unchecked_transaction()?;
+        self.store
+            .save_setting("settings", &json!({"autoResolve":settings}))?;
+        for mut task in self.store.rows("tasks")? {
+            if task["autoResolve"]["state"] == "pending"
+                && (!settings.enabled_for(&task)
+                    || (!settings.resolve_pulls
+                        && (closed(&task) || task["autoResolve"]["reason"].is_string()))
+                    || (task["autoResolve"]["reason"].is_null()
+                        && task["userMessageCount"]
+                            .as_i64()
+                            .is_none_or(|n| n > settings.max_user_messages)))
+            {
+                cancel(&mut task);
+                self.store.put("tasks", &task)?;
+            }
+        }
+        tx.commit()?;
+        self.settings = settings;
+        Ok(())
+    }
+}
+pub fn index(rows: Vec<Value>) -> HashMap<String, Value> {
+    rows.into_iter()
+        .map(|r| (text(&r["id"]).to_owned(), r))
+        .collect()
+}
+pub fn clear_pull(t: &mut Value) {
+    if t["autoResolve"]["reason"].is_string() {
+        cancel(t)
+    }
+    extend(
+        t,
+        json!({"pull":null,"linkSource":null,"pullState":null,"mergedAt":null,"pullTitle":null,"match":null,"githubError":false}),
+    );
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Input {
+    pub id: Option<String>,
+    pub todo: bool,
+    pub instance_id: Option<String>,
+    pub before: Option<String>,
+    pub body: Value,
+}

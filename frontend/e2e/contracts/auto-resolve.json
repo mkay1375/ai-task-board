@@ -1,0 +1,1100 @@
+[
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "pending",
+      "deadline": 530000,
+      "delayMs": 30000
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 452000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 421999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 380000,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 349999,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 0,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 1,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 3,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": 4,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": 0,
+        "completedAt": 500000
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {
+      "codexStatus": "Codex running"
+    },
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  },
+  {
+    "input": {
+      "userMessageCount": null,
+      "codexStatus": "Last turn completed",
+      "turn": {
+        "id": "turn-1",
+        "startedAt": -30001,
+        "completedAt": 469999
+      }
+    },
+    "previous": {},
+    "now": 500000,
+    "expected": {
+      "turnId": "turn-1",
+      "state": "skipped"
+    }
+  }
+]

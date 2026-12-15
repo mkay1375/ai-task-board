@@ -8,6 +8,7 @@ case "$target" in
   *) echo "Unsupported target $target" >&2; exit 2 ;;
 esac
 bundle=src-tauri/target/$target/release/bundle
+mkdir -p src-tauri/target
 report=src-tauri/target/sizes-$target.tsv
 printf 'target\tprofile\texecutable\tinstalled\tdmg\n' | tee "$report"
 build_variant() (
