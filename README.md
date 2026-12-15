@@ -1,44 +1,17 @@
 # AI Task Board
 
-A local board for Codex chats and GitHub pull requests. Track ongoing work, defer tasks in On Hold, and resolve completed work. Open a chat in Codex or its project folder in Terminal.
+A native macOS board for Codex chats and GitHub pull requests. Track active work, keep notes, defer a task and review recent conversations from a single window.
 
-![AI Task Board showing synthetic example tasks in Open, On Hold, and Resolved lanes](docs/images/task-board.png)
+![Board with synthetic example tasks](docs/images/task-board.png)
 
-## Features
+## Getting started
 
-- 📋 **Task tracking** — View Codex chats by project in Open, On Hold, and Resolved lanes.
-- 🖥️ **Multiple Codex instances** — Track chats across instances and open each chat in its matching Codex instance directly from the board.
-- ⚡ **Live updates** — See running tasks, completed turns, failures, and requests for input as they change.
-- 🔗 **GitHub PRs** — Automatically match pull requests to chats or link them manually.
-- ✅ **Auto-resolution** — Resolve closed or merged PRs and short completed tasks after a configurable, cancellable countdown. Each task’s Clock check icon follows the Settings default; click it for an On or Off override. Restore the default with **Use Settings** in task details. Board settings also controls whether closed or merged PRs qualify.
-- 🔎 **Search and filters** — Filter by project, instance, date, or attention; switch between Board and List views.
-- 💬 **Chat details** — Read prompts and transcripts, rename tasks, and open chats in Codex.
-- 💻 **Terminal access** — Open Terminal in a task’s working directory, including its worktree.
-- 🏠 **Local storage** — Run on localhost and keep board settings and task state on your machine.
+Use the DMG for your Mac's processor on macOS 13 or later. Drag AI Task Board to Applications. Start empty or import a stopped installation. Local browsing uses an initialized Codex profile and works offline. GitHub and sending tasks are optional.
 
-## Quick start
+This branch includes build instructions for unsigned development packages. Production signing and distribution require a protected release job.
 
-Requires macOS, ChatGPT with Codex, Docker Compose, Git, the GitHub CLI (`gh`), Node.js 24 LTS, and Xcode command line tools. Open Codex once to initialize `~/.codex`.
-
-```sh
-git clone https://github.com/mkay1375/ai-task-board.git
-cd ai-task-board
-gh auth login --hostname github.com
-npm ci
-./scripts/start-compose.sh --wait
-./scripts/install-mac-connector.sh
-./scripts/install-mac-links.sh
-```
-
-Open [the board](http://127.0.0.1:4177). Docker uses only `~/.codex` by default; local state stays in the ignored `.board/` directory. Sending tasks requires the [shared desktop dispatch setup](docs/setup.md#shared-desktop-dispatch).
-
-## Documentation
-
-- [Setup and updates](docs/setup.md)
-- [User guide](docs/usage.md)
-- [Configuration and local data](docs/configuration.md)
-- [Development and repository layout](docs/development.md)
-
-## License
-
-[MIT](LICENSE).
+- [Setup, migration and recovery](docs/setup.md)
+- [Using the board](docs/usage.md)
+- [Configuration and private data](docs/configuration.md)
+- [Development and tests](docs/development.md)
+- [Building and signing packages](docs/release.md)

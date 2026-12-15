@@ -1,0 +1,355 @@
+//! Local profile discovery does not start Codex or require GitHub credentials.
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{LazyLock, Mutex},
+    time::Instant,
+};
+mod evidence;
+mod github;
+mod rollout;
+mod socket;
+pub use github::{parse_pull, pull_url, refresh_pull, repo_key};
+fn s(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+fn arr(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+fn timestamp(v: &Value) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(s(v))
+        .ok()
+        .map(|t| t.timestamp_millis())
+}
+
+fn db(profile: &Value, prefix: &str) -> Result<Option<Connection>> {
+    let dir = Path::new(s(&profile["home"]));
+    anyhow::ensure!(dir.is_absolute(), "Set an absolute Codex home in Settings.");
+    let latest = dir
+        .read_dir()
+        .context("Check the Codex home path and read permissions.")?
+        .filter_map(|entry| {
+            let file = entry.ok()?;
+            let version = file
+                .file_name()
+                .to_str()?
+                .strip_prefix(prefix)?
+                .strip_suffix(".sqlite")?
+                .parse::<u64>()
+                .ok()?;
+            file.file_type()
+                .ok()?
+                .is_file()
+                .then_some((version, file.path()))
+        })
+        .max_by_key(|e| e.0);
+    let Some((_, path)) = latest else {
+        return Ok(None);
+    };
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
+    Ok(Some(conn))
+}
+
+fn chat(item: &Value) -> Option<Value> {
+    match s(&item["type"]) {
+        "agentMessage" => {
+            let mut paragraphs = vec![item["text"].as_str()?.to_owned()];
+            for q in arr(&item["questions"]) {
+                let mut lines = vec![s(&q["title"]).to_string()];
+                for opt in arr(&q["options"]) {
+                    lines.push(
+                        [s(&opt["label"]), s(&opt["description"])]
+                            .into_iter()
+                            .filter(|x| !x.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" — "),
+                    )
+                }
+                paragraphs.push(lines.join("\n").trim().to_owned())
+            }
+            Some(
+                json!({"role":"Codex","text":paragraphs.into_iter().filter(|p|!p.is_empty()).collect::<Vec<_>>().join("\n\n")}),
+            )
+        }
+        "userMessage" => {
+            let text = arr(&item["content"])
+                .iter()
+                .filter(|p| p["type"] == "text")
+                .map(|p| s(&p["text"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(json!({"role":"You","text":if text.is_empty(){"Attachment"}else{&text}}))
+        }
+        _ => None,
+    }
+}
+
+pub fn conversation(profile: &Value, thread: &str, cursor: Option<&str>) -> Result<Value> {
+    if profile["socket"].is_string() {
+        match socket::conversation(profile, thread, cursor) {
+            Ok(result) => return Ok(result),
+            Err(error) if db(profile, "thread_history_")?.is_none() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    let empty = json!({"messages":[],"nextCursor":null});
+    let Ok(before) = cursor.unwrap_or("9007199254740991").parse::<i64>() else {
+        return Ok(empty);
+    };
+    let Some(history) = db(profile, "thread_history_")? else {
+        return Ok(empty);
+    };
+    let mut query=history.prepare("SELECT rollout_ordinal,item_json FROM thread_items WHERE thread_id=?1 AND rollout_ordinal<?2 AND item_type IN ('userMessage','agentMessage') ORDER BY rollout_ordinal DESC LIMIT 51")?;
+    let mut rows = query.query((thread, before))?;
+    let mut messages = Vec::new();
+    let mut next = None;
+    let mut last = None;
+    for i in 0..51 {
+        let Some(row) = rows.next()? else { break };
+        if i == 50 {
+            next = last;
+            break;
+        }
+        last = Some(row.get::<_, i64>(0)?.to_string());
+        if let Some(m) = chat(&serde_json::from_str(row.get_ref(1)?.as_str()?)?) {
+            messages.push(m)
+        }
+    }
+    messages.reverse();
+    Ok(json!({"messages":messages,"nextCursor":next}))
+}
+
+#[derive(Default)]
+struct History {
+    status: String,
+    turn: Value,
+    count: Option<u64>,
+    messages: Vec<String>,
+}
+fn history(db: &Connection, id: &str) -> Result<History> {
+    let mut out = History {
+        count: Some(db.query_row(
+            "SELECT count(*) FROM thread_items WHERE thread_id=? AND item_type='userMessage'",
+            [id],
+            |r| r.get(0),
+        )?),
+        ..History::default()
+    };
+    let mut query=db.prepare_cached("SELECT t.*, i.item_json FROM thread_turns t LEFT JOIN thread_items i ON i.thread_id=t.thread_id AND i.item_id=t.final_agent_item_id WHERE t.thread_id=? ORDER BY t.rollout_ordinal DESC LIMIT 3")?;
+    let mut rows = query.query([id])?;
+    let mut first = true;
+    while let Some(row) = rows.next()? {
+        let item: Value = row
+            .get::<_, String>("item_json")
+            .ok()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        let text = s(&item["text"]).trim();
+        if !text.is_empty() && item["type"] == "agentMessage" {
+            out.messages.push(text.to_string())
+        }
+        if !first {
+            continue;
+        }
+        first = false;
+        out.status = row.get("status")?;
+        if let Ok(start) = row.get::<_, f64>("started_at") {
+            let id = row.get::<_, String>("turn_id").unwrap_or_else(|_| {
+                row.get::<_, i64>("rollout_ordinal")
+                    .unwrap_or_default()
+                    .to_string()
+            });
+            let mut turn = json!({"id":id,"startedAt":(start*1000.) as i64});
+            if out.status == "inProgress" {
+                out.turn = turn
+            } else if out.status == "completed" && !text.is_empty() {
+                if let Ok(end) = row.get::<_, f64>("completed_at") {
+                    turn["completedAt"] = json!((end * 1000.) as i64);
+                    if let Ok(duration) = row.get::<_, i64>("duration_ms") {
+                        turn["durationMs"] = json!(duration)
+                    }
+                    out.turn = turn;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+fn label(status: &str) -> &'static str {
+    match status {
+        "completed" => "Last turn completed",
+        "failed" => "Last turn failed",
+        "interrupted" => "Last turn interrupted",
+        "inProgress" => "Last recorded turn is in progress",
+        "waitingForInput" => "Waiting for input",
+        _ => "Activity unavailable",
+    }
+}
+
+fn collect_pulls(value: &Value, pulls: &mut Vec<Value>) {
+    match value {
+        Value::Object(map) => map.values().for_each(|v| collect_pulls(v, pulls)),
+        Value::Array(list) => list.iter().for_each(|v| collect_pulls(v, pulls)),
+        Value::String(url) => {
+            if let Some(p) = parse_pull(url) {
+                add(pulls, p)
+            }
+        }
+        _ => (),
+    }
+}
+fn add(pulls: &mut Vec<Value>, pull: Value) {
+    if !pulls
+        .iter()
+        .any(|p| repo_key(p) == repo_key(&pull) && p["number"] == pull["number"])
+    {
+        pulls.push(pull)
+    }
+}
+fn attachments(state: &Connection, id: &str) -> Result<Vec<Value>> {
+    let mut q=state.prepare_cached("SELECT identity_key,payload FROM thread_attachments WHERE thread_id=? AND attachment_type='pull_request'")?;
+    let mut rows = q.query([id])?;
+    let mut pulls = vec![];
+    while let Some(row) = rows.next()? {
+        if let Ok(key) = row.get::<_, String>(0) {
+            collect_pulls(&json!(key), &mut pulls)
+        }
+        if let Ok(payload) = row.get::<_, String>(1) {
+            if let Ok(value) = serde_json::from_str(&payload) {
+                collect_pulls(&value, &mut pulls)
+            }
+        }
+    }
+    Ok(pulls)
+}
+
+fn link(task: &mut Value, attached: &[Value], created: &[Value], messages: &[String]) {
+    static URL: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r#"https://[^\s<>()\[\]"'`]+"#).unwrap());
+    let mut suggestions = vec![];
+    for msg in messages {
+        for m in URL.find_iter(msg) {
+            if let Some(p) = parse_pull(m.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?']))
+            {
+                if task["repo"].is_null() || repo_key(&task["repo"]) == repo_key(&p) {
+                    add(&mut suggestions, p)
+                }
+            }
+        }
+    }
+    task["pullSuggestions"] = json!(suggestions);
+    task["match"] = Value::Null;
+    for (pulls, source, multiple) in [
+        (attached, "attachment", "Multiple attached PRs"),
+        (created, "creation", "Multiple PRs created in chat"),
+    ] {
+        match pulls {
+            [] => continue,
+            [p] => {
+                task["pull"] = p.clone();
+                task["linkSource"] = json!(source)
+            }
+            _ => task["match"] = json!(multiple),
+        }
+        break;
+    }
+}
+type Checkout = (Option<String>, Option<Value>);
+fn checkout(cwd: &str) -> Checkout {
+    static CACHE: LazyLock<Mutex<HashMap<String, (Instant, Checkout)>>> =
+        LazyLock::new(Default::default);
+    if let Some((at, pair)) = CACHE.lock().unwrap().get(cwd) {
+        if at.elapsed().as_secs() < 60 {
+            return pair.clone();
+        }
+    }
+    let result = github::checkout(cwd);
+    let mut cache = CACHE.lock().unwrap();
+    if cache.len() >= 512 {
+        cache.clear()
+    }
+    cache.insert(cwd.to_owned(), (Instant::now(), result.clone()));
+    result
+}
+pub fn discover(profile: &Value, since: i64) -> Result<Vec<Value>> {
+    if profile["socket"].is_string() {
+        match socket::discover(profile, since) {
+            Ok(result) => return Ok(result),
+            Err(error) if db(profile, "state_")?.is_none() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    let state = db(profile, "state_")?
+        .context("No state database. Initialize Codex or check this profile's home in Settings.")?;
+    let history_db = db(profile, "thread_history_")?;
+    let mut query=state.prepare("SELECT * FROM threads WHERE archived=0 AND updated_at>=? AND source IN ('cli','vscode','appServer','unknown') ORDER BY updated_at DESC")?;
+    let mut rows = query.query([since])?;
+    let mut tasks = Vec::new();
+    while let Some(row) = rows.next()? {
+        let field = |key: &str| row.get::<_, String>(key).ok().filter(|v| !v.is_empty());
+        if field("thread_source").is_some_and(|source| source != "user") {
+            continue;
+        }
+        let id: String = row.get("id")?;
+        let instance = s(&profile["id"]);
+        let cwd = field("cwd");
+        let (main, origin) = checkout(cwd.as_deref().unwrap_or_default());
+        let project = main
+            .as_deref()
+            .or(cwd.as_deref())
+            .and_then(|p| Path::new(p).file_name()?.to_str())
+            .unwrap_or("Codex");
+        let mut activity = if let Some(db) = &history_db {
+            history(db, &id)?
+        } else {
+            History::default()
+        };
+        let mut created = vec![];
+        if let Some(path) = field("rollout_path") {
+            if let Some(scan) = rollout::scan(Path::new(s(&profile["home"])), Path::new(&path)) {
+                activity.count = activity.count.max(Some(scan.count));
+                if !scan.status.is_empty() {
+                    activity.status = scan.status;
+                    activity.turn = scan.turn;
+                }
+                if activity.messages.is_empty() {
+                    activity.messages = scan.messages
+                }
+                created = scan.created;
+            }
+        }
+        let parent = field("attached_thread_parent_id");
+        let empty_child =
+            parent.is_some() && activity.count == Some(0) && activity.status.is_empty();
+        let title = field("name").filter(|n| !n.trim().is_empty()).or_else(|| {
+            if empty_child {
+                Some("Untitled thread".into())
+            } else {
+                field("preview")
+                    .or_else(|| field("first_user_message"))
+                    .or_else(|| field("title"))
+            }
+        });
+        let title = title.as_deref().unwrap_or_default().trim();
+        let mut task = json!({"threadId":id,"instanceId":instance,"attachedParentId":parent.map(|p|format!("{instance}-{p}")),
+ "title":if title.is_empty(){"Untitled Codex chat".to_owned()}else{title.chars().take(240).collect::<String>()},"titlePending":title.is_empty(),
+ "project":project,"projectFolder":cwd,"mainProjectFolder":main,
+ "repo":github::remote_repo(&json!(field("git_origin_url")),&origin),"branch":field("git_branch"),
+ "createdAt":row.get::<_,i64>("created_at")?,"updatedAt":row.get::<_,i64>("updated_at")?,
+ "codexStatus":label(&activity.status),"turn":activity.turn,"userMessageCount":activity.count});
+        link(
+            &mut task,
+            &attachments(&state, &id).unwrap_or_default(),
+            &created,
+            &activity.messages,
+        );
+        tasks.push(task)
+    }
+    Ok(tasks)
+}
+#[cfg(test)]
+mod tests;

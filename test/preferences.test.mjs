@@ -1,42 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { openPreferences, preferenceCharacterLimit } from '../src/storage/preferences.mjs';
 import { createPreferenceStorage, preferenceKeys, setPreferenceErrorHandler } from '../public/preferences.js';
 
-async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'board-preferences-'));
-  const file = join(directory, 'board.sqlite');
-  const store = openPreferences(file);
-  t.after(() => { store.close(); return rm(directory, { recursive: true, force: true }); });
-  return { file, store };
+// Browser retry tests use a synthetic preference endpoint. SQLite is tested in Rust.
+function fixture() {
+  const values = {};
+  let initialized = false;
+  return { store: {
+    list: () => ({ ...values }),
+    update({ legacy, changes }) {
+      if (legacy && !initialized) {
+        Object.assign(values, legacy);
+        initialized = true;
+      }
+      for (const [key, value] of Object.entries(changes || {})) {
+        if (value == null) delete values[key];
+        else values[key] = value;
+      }
+      return { ...values };
+    },
+  } };
 }
-
-test('preferences migrate once, preserve existing values, and survive restarts and deletion', async t => {
-  const { file, store } = await fixture(t);
-  store.update({ changes: { 'ai-board-theme': 'dark' } });
-  assert.deepEqual(store.update({ legacy: { 'ai-board-theme': 'light', 'ai-board-sort': 'created' } }),
-    { 'ai-board-theme': 'dark', 'ai-board-sort': 'created' });
-  store.update({ changes: { 'ai-board-sort': null } });
-  store.update({ legacy: { 'ai-board-sort': 'created', 'ai-board-sidebar': 'expanded' } });
-  assert.deepEqual(store.list(), { 'ai-board-theme': 'dark' });
-  const reopened = openPreferences(file);
-  try { assert.deepEqual(reopened.list(), { 'ai-board-theme': 'dark' }); } finally { reopened.close(); }
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
-});
-
-test('invalid preference patches never partially apply or mark migration complete', async t => {
-  const { store } = await fixture(t);
-  for (const body of [null, [], {}, { legacy: {}, changes: {} }, { changes: [] },
-    { changes: { 'ai-board-theme': 'dark', unknown: 'bad' } }, { changes: { 'ai-board-theme': 42 } },
-    { legacy: { 'ai-board-sort': null } }, { changes: { 'ai-board-theme': 'x'.repeat(preferenceCharacterLimit + 1) } }]) {
-    assert.throws(() => store.update(body), error => error.status === 400);
-    assert.deepEqual(store.list(), {});
-  }
-  assert.deepEqual(store.update({ legacy: { 'ai-board-theme': 'light' } }), { 'ai-board-theme': 'light' });
-});
 
 function client(store, options = {}) {
   const calls = [];
@@ -132,37 +116,19 @@ test('retrying the same preference selection waits for durable storage after a f
 });
 
 
-test('large legacy preferences import completely, survive restart, and remain editable', async t => {
-  const { file, store } = await fixture(t);
+test('large legacy preferences import completely and remain editable', async t => {
+  const { store } = await fixture(t);
   const original = JSON.stringify(Array.from({ length: 4000 }, (_, index) => `/workspace/demo-project-${index}`));
   assert.ok(original.length > 65536);
   const f = client(store);
   assert.equal(await f.storage.initialize(() => ({ getItem: key => key === 'ai-board-collapsed-projects' ? original : null })), true);
   assert.equal(f.storage.getItem('ai-board-collapsed-projects'), original);
-  const reopened = openPreferences(file);
-  try { assert.equal(reopened.list()['ai-board-collapsed-projects'], original); } finally { reopened.close(); }
   const changed = original.slice(0, -1) + ',"/workspace/another-demo-project"]';
   f.storage.setItem('ai-board-collapsed-projects', changed);
   await f.storage.whenSaved();
   assert.equal(store.list()['ai-board-collapsed-projects'], changed);
   assert.equal(f.calls[0].keepalive, false);
 });
-
-test('aggregate preference limits reject import and merged changes atomically', async t => {
-  const { store } = await fixture(t);
-  const half = 'x'.repeat(Math.floor(preferenceCharacterLimit / 2) + 1);
-  assert.throws(() => store.update({ legacy: {
-    'ai-board-collapsed-projects': half, 'ai-board-task-preferences': half,
-  } }), error => error.status === 400);
-  assert.deepEqual(store.list(), {});
-  store.update({ changes: { 'ai-board-collapsed-projects': half } });
-  assert.throws(() => store.update({ changes: { 'ai-board-task-preferences': half, 'ai-board-theme': 'dark' } }),
-    error => error.status === 400);
-  assert.deepEqual(store.list(), { 'ai-board-collapsed-projects': half });
-  store.update({ legacy: { 'ai-board-theme': 'light' } });
-  assert.equal(store.list()['ai-board-theme'], 'light');
-});
-
 
 test('reverting after a lost response reasserts the acknowledged value and waits for persistence', async t => {
   const { store } = await fixture(t);

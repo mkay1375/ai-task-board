@@ -8,3 +8,6 @@ frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
 *.tsbuildinfo
+
+src-tauri/target/
+src-tauri/gen/

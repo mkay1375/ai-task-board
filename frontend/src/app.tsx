@@ -37,6 +37,8 @@ import type {
   Task,
   TaskEntry,
 } from './lib/types.ts';
+import { desktop } from './lib/desktop.ts';
+import { TodoPanel } from './components/todo-panel.tsx';
 import { Icon } from './components/icon.tsx';
 import { Button } from './components/ui/button.tsx';
 import { SettingsDialog } from './components/settings-dialog.tsx';
@@ -770,6 +772,14 @@ export function BoardApp() {
             AI Task Board
           </a>
           <nav aria-label="Task views">
+            {desktop && board && (
+              <TodoPanel
+                board={board}
+                instance={instance || target?.instanceId}
+                folder={folder}
+                reload={load}
+              />
+            )}
             <button
               className={
                 'nav-item' +

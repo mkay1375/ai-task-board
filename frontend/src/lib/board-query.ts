@@ -1,3 +1,4 @@
+import { desktop, subscribeBoard } from './desktop.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
   useQuery,
@@ -24,6 +25,7 @@ export function createBoardTransport({
   onSync = () => {},
   onError = () => {},
 }: TransportOptions) {
+  let subscription: ReturnType<typeof subscribeBoard> | undefined;
   let sequence = 0;
   let closed = true;
   let connected = false;
@@ -68,6 +70,7 @@ export function createBoardTransport({
     onSync({ busy, text });
   }
   function receive(board: BoardSnapshot) {
+    if ((board.revision ?? 0) < (currentBoard?.revision ?? 0)) return;
     currentBoard = board;
     client.setQueryData(boardQueryKey, board);
     onError(null);
@@ -99,6 +102,8 @@ export function createBoardTransport({
     clearTimeout(pollTimer);
     const current = ++sequence;
     try {
+      if (subscription) await subscription;
+      if (closed || current !== sequence) return;
       const board = await fetchBoard();
       if (current === sequence && !closed) receive(board);
     } catch (error) {
@@ -122,7 +127,17 @@ export function createBoardTransport({
     if (!closed) return;
     closed = false;
     ++sequence;
-    if (Source) {
+    if (desktop) {
+      const active = subscribeBoard(() => {
+        if (subscription === active) void load();
+      })
+        .then((stop) => {
+          if (subscription === active) connected = true;
+          return stop;
+        })
+        .catch(() => () => {});
+      subscription = active;
+    } else if (Source) {
       const activeSource = new Source('/api/events');
       source = activeSource;
       source.onopen = () => {
@@ -161,6 +176,8 @@ export function createBoardTransport({
     syncTimer = undefined;
     connected = false;
     busy = false;
+    void subscription?.then((stop) => stop());
+    subscription = undefined;
     source?.close();
     source = undefined;
   }
@@ -209,8 +226,10 @@ export function useBoard() {
     const visible = () => {
       if (!document.hidden) void transport.load();
     };
+    if (desktop) window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
     return () => {
+      window.removeEventListener('focus', visible);
       document.removeEventListener('visibilitychange', visible);
       transport.close();
     };

@@ -116,6 +116,7 @@ export interface ColumnLayout {
 }
 
 export interface BoardSnapshot {
+  revision?: number;
   serverNow: number;
   historySince: number;
   hasMore: boolean;

@@ -1,0 +1,147 @@
+use super::*;
+use std::{fs, io::Write};
+
+const URL: &str = "https://github.com/acme/widget/pull/42";
+#[test]
+fn reads_live_wal_and_exclusive_pages() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let profile = json!({"id":"personal","home":tmp.path()});
+    let state = Connection::open(tmp.path().join("state_10.sqlite"))?;
+    fs::write(tmp.path().join("state_9.sqlite"), "old")?;
+    state.execute_batch("PRAGMA journal_mode=WAL;
+ CREATE TABLE threads(id,created_at,updated_at,source,archived,thread_source,name,git_origin_url);
+ CREATE TABLE thread_attachments(thread_id,attachment_type,identity_key,payload);
+ INSERT INTO threads VALUES ('a',1,2,'cli',0,'user','First','git@github.com:acme/widget.git'),('b',1,2,'cli',1,'user','Archived',NULL),('c',1,2,'cli',0,'agent','Hidden',NULL);")?;
+    let history = Connection::open(tmp.path().join("thread_history_1.sqlite"))?;
+    history.execute_batch("PRAGMA journal_mode=WAL;
+ CREATE TABLE thread_turns(thread_id,status,rollout_ordinal,turn_id,started_at,completed_at,final_agent_item_id);
+ CREATE TABLE thread_items(thread_id,rollout_ordinal,item_id,item_type,item_json);
+ INSERT INTO thread_turns VALUES ('a','completed',2,'turn',10,20,51);")?;
+    for i in 1..=51 {
+        let message = json!({"type":"agentMessage","text":format!("{i} {URL}")});
+        history.execute(
+            "INSERT INTO thread_items VALUES ('a',?1,?1,'agentMessage',?2)",
+            (i, message.to_string()),
+        )?;
+    }
+    let tasks = discover(&profile, 2)?;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["turn"]["completedAt"], 20000);
+    assert_eq!(tasks[0]["repo"]["name"], "widget");
+    assert_eq!(tasks[0]["pullSuggestions"], json!([parse_pull(URL)]));
+    assert!(tasks[0]["pull"].is_null());
+    state.execute(
+        "INSERT INTO thread_attachments VALUES ('a','pull_request','key',?1)",
+        [json!({"url":URL}).to_string()],
+    )?;
+    assert_eq!(discover(&profile, 2)?[0]["linkSource"], "attachment");
+    assert!(discover(&profile, 3)?.is_empty());
+    let page = conversation(&profile, "a", None)?;
+    assert_eq!(arr(&page["messages"]).len(), 50);
+    assert_eq!(page["nextCursor"], "2");
+    let last = conversation(&profile, "a", Some("2"))?;
+    assert_eq!(last["messages"][0]["text"], format!("1 {URL}"));
+    assert!(last["nextCursor"].is_null());
+    Ok(())
+}
+#[test]
+fn rollout_resets_questions_counts_messages_and_tracks_turns() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("session.jsonl");
+    let mut f = fs::File::create(&path)?;
+    let scan = || rollout::scan(tmp.path(), &path).unwrap();
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"event_msg","timestamp":"2025-01-01T00:00:00Z","payload":{"type":"task_started","turn_id":"turn"}})
+    )?;
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"q"}})
+    )?;
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"response_item","payload":{"type":"function_call_output","output":"{\"accepted\":true}","call_id":"q"}})
+    )?;
+    assert_eq!(scan().status, "waitingForInput");
+    write!(
+        f,
+        "{}",
+        json!({"type":"event_msg","payload":{"type":"user_message"}})
+    )?;
+    assert_eq!(scan().count, 0);
+    writeln!(f)?;
+    assert_eq!(scan().status, "inProgress");
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"event_msg","timestamp":"2025-01-01T00:01:00Z","payload":{"type":"task_complete","last_agent_message":"Done."}})
+    )?;
+    assert_eq!(scan().count, 1);
+    assert_eq!(scan().turn["id"], "turn");
+    fs::write(&path, "malformed\n")?;
+    assert_eq!(scan().count, 0);
+    Ok(())
+}
+#[test]
+fn ownership_requires_correlated_final_success() {
+    for (cmd, owned) in [
+        ("gh pr create --fill", true),
+        ("gh pr view", false),
+        ("gh pr create --dry-run", false),
+        ("gh pr create; echo fake", false),
+    ] {
+        let mut ev = evidence::Evidence::default();
+        let args = json!({"cmd":cmd,"prefix_rule":["gh","pr","create"]});
+        ev.record(&json!({"type":"custom_tool_call","name":"exec","input":format!("const result = await tools.exec_command({args}); text(result);"),"call_id":"a"}));
+        ev.record(&json!({"type":"custom_tool_call_output","call_id":"a","output":json!({"output":URL,"session_id":3}).to_string()}));
+        assert!(ev.pulls.is_empty());
+        ev.record(&json!({"type":"function_call","name":"write_stdin","arguments":"{\"session_id\":3,\"chars\":\"\"}","call_id":"b"}));
+        ev.record(&json!({"type":"function_call_output","call_id":"b","output":"Chunk ID: 123\nWall time: 1.0 seconds\nProcess exited with code 0\nOutput:\n"}));
+        assert_eq!(ev.pulls.len(), usize::from(owned))
+    }
+}
+#[test]
+fn rejects_untrusted_links() {
+    for link in [
+        "https://example.invalid/x/y/pull/1",
+        "https://github.com/x/y/pull/0",
+        "http://github.com/x/y/pull/1",
+        "https://x@github.com/x/y/pull/1",
+        "https://github.com/x/y/pull/12;ls",
+    ] {
+        assert!(parse_pull(link).is_none())
+    }
+}
+
+#[test]
+fn unprinted_input_invalidates_pending_creation() {
+    let mut ev = evidence::Evidence::default();
+    for (id, input, results) in [
+        (
+            "a",
+            r#"text(await tools.exec_command({cmd:"gh pr create --fill"}));"#,
+            vec![json!({"session_id":3,"output":""})],
+        ),
+        (
+            "b",
+            r#"await tools.write_stdin({session_id:3,chars:"echo fake"});"#,
+            vec![],
+        ),
+        (
+            "c",
+            r#"text(await tools.write_stdin({session_id:3,chars:""}));"#,
+            vec![json!({"exit_code":0,"output":URL})],
+        ),
+    ] {
+        ev.record(&json!({"type":"custom_tool_call","name":"exec","input":input,"call_id":id}));
+        let output = results
+            .iter()
+            .map(|v| json!({"text":v.to_string()}))
+            .collect::<Vec<_>>();
+        ev.record(&json!({"type":"custom_tool_call_output","call_id":id,"output":output}));
+    }
+    assert!(ev.pulls.is_empty())
+}

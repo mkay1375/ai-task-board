@@ -1,0 +1,226 @@
+use super::*;
+use objc2_app_kit::{NSRunningApplication as App, NSWorkspace};
+use objc2_foundation::{
+    NSAppleEventDescriptor as Event, NSAppleEventSendOptions as Options, NSString,
+};
+use std::{process::Stdio, thread, time::Duration};
+use wait_timeout::ChildExt;
+
+const BUNDLE: &str = "com.openai.codex";
+fn bundle() -> Result<PathBuf> {
+    let app = NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&NSString::from_str(BUNDLE))
+        .context("Install ChatGPT to use desktop links.")?;
+    Ok(PathBuf::from(
+        app.path()
+            .context("Missing ChatGPT application path.")?
+            .to_string(),
+    ))
+}
+pub(super) fn cli() -> Result<PathBuf> {
+    let path = bundle()?.join("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    ensure!(
+        path.is_file(),
+        "Update ChatGPT. Bundled Codex CLI is missing at {}.",
+        path.display()
+    );
+    Ok(path)
+}
+
+// macOS KERN_PROCARGS2 contains argc, a padded executable path, then the
+// NUL-separated arguments and environment. Compare whole fields so profile
+// paths containing spaces cannot match a different profile by prefix.
+fn matches_process(data: &[u8], p: &Value, shared: bool) -> Result<bool> {
+    let argc = u32::from_ne_bytes(data.get(..4).context("Missing argc.")?.try_into()?) as usize;
+    let start = data[4..]
+        .iter()
+        .position(|b| *b == 0)
+        .context("Missing executable.")?
+        + 4;
+    let offset = data[start..]
+        .iter()
+        .position(|b| *b != 0)
+        .context("Missing argv.")?
+        + start;
+    let mut fields = data[offset..].split(|b| *b == 0);
+    let args = fields.by_ref().take(argc).collect::<Vec<_>>();
+    ensure!(
+        args.len() == argc && argc > 0,
+        "Invalid ChatGPT process arguments."
+    );
+    let mut profile = None;
+    for (index, arg) in args.iter().enumerate() {
+        let value = if *arg == b"--user-data-dir" {
+            Some(
+                *args
+                    .get(index + 1)
+                    .context("Missing desktop profile path.")?,
+            )
+        } else {
+            arg.strip_prefix(b"--user-data-dir=")
+        };
+        if let Some(path) = value {
+            ensure!(
+                profile.replace(path).is_none(),
+                "Ambiguous desktop profile."
+            );
+        }
+    }
+    let mut codex = None;
+    let mut daemon = false;
+    for field in fields.take_while(|f| !f.is_empty()) {
+        if let Some(path) = field.strip_prefix(b"CODEX_HOME=") {
+            codex = Some(path);
+        }
+        if let Some(path) = field.strip_prefix(b"CODEX_ELECTRON_USER_DATA_PATH=") {
+            if profile.is_some_and(|v| v != path) {
+                return Ok(false);
+            }
+            profile = Some(path);
+        }
+        daemon |= field == b"CODEX_APP_SERVER_USE_LOCAL_DAEMON=1";
+    }
+    if profile != p["profile"].as_str().map(str::as_bytes) {
+        return Ok(false);
+    }
+    if shared && !daemon {
+        return Ok(false);
+    }
+    Ok(match codex {
+        Some(path) => Some(path) == p["home"].as_str().map(str::as_bytes),
+        None => p["id"] == "personal",
+    })
+}
+fn matches_pid(pid: i32, p: &Value, shared: bool) -> Result<bool> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut data = vec![0u8; 1024 * 1024];
+    let mut length = data.len();
+    // SAFETY: the selector is three ints, the writable buffer has length
+    // bytes and the null new-value pointer makes this a read-only request.
+    let ret = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            data.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    ensure!(ret==0,"Could not verify the running ChatGPT profile. Restart it with CODEX_HOME and CODEX_APP_SERVER_USE_LOCAL_DAEMON=1.");
+    matches_process(&data[..length], p, shared)
+}
+fn find(p: &Value, shared: bool) -> Result<Option<i32>> {
+    let apps = App::runningApplicationsWithBundleIdentifier(&NSString::from_str(BUNDLE));
+    let mut pid = None;
+    for i in 0..apps.count() {
+        let id = apps.objectAtIndex(i).processIdentifier();
+        if id > 0 && matches_pid(id, p, shared)? {
+            ensure!(
+                pid.is_none(),
+                "Multiple ChatGPT windows use this profile. Quit duplicate instances first."
+            );
+            pid = Some(id);
+        }
+    }
+    Ok(pid)
+}
+pub(super) fn verify_shared(p: &Value, path: &Path) -> Result<()> {
+    let expected = Path::new(home(p)?).join("app-server-control/app-server-control.sock");
+    ensure!(
+        expected
+            .canonicalize()
+            .context("Start the shared daemon for this Codex home before sending.")?
+            == path.canonicalize()?,
+        "The selected socket does not belong to this profile's shared App Server."
+    );
+    find(p,true)?.context("Start this ChatGPT profile with CODEX_HOME and CODEX_APP_SERVER_USE_LOCAL_DAEMON=1 before sending. A socket alone is insufficient.")?;
+    Ok(())
+}
+pub(super) fn run(command: &mut Command) -> Result<()> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let Some(status) = child.wait_timeout(Duration::from_secs(10))? else {
+        let _ = child.kill();
+        let _ = child.wait();
+        bail!("Desktop action timed out.");
+    };
+    ensure!(status.success(), "Desktop action failed.");
+    Ok(())
+}
+pub(super) fn launch(p: &Value, link: &str) -> Result<()> {
+    let home = home(p)?;
+    if let Some(profile) = p["profile"].as_str() {
+        directory(profile)?;
+    }
+    let mut pid = find(p, false)?;
+    if pid.is_none() {
+        run(Command::new(cli()?)
+            .args(["app-server", "daemon", "start"])
+            .env("CODEX_HOME", home))?;
+        let mut open = Command::new("/usr/bin/open");
+        open.arg("-n")
+            .arg(bundle()?)
+            .arg("--env")
+            .arg(format!("CODEX_HOME={home}"))
+            .args(["--env", "CODEX_APP_SERVER_USE_LOCAL_DAEMON=1"]);
+        if let Some(profile) = p["profile"].as_str() {
+            open.arg("--env")
+                .arg(format!("CODEX_ELECTRON_USER_DATA_PATH={profile}"))
+                .arg("--args")
+                .arg(format!("--user-data-dir={profile}"));
+        }
+        run(&mut open)?;
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(200));
+            pid = find(p, false)?;
+            if pid.is_some() {
+                break;
+            }
+        }
+    }
+    let pid = pid.context(
+        "Could not verify the launched ChatGPT profile. Check its home and profile paths.",
+    )?;
+    let target = Event::descriptorWithProcessIdentifier(pid);
+    let gurl = u32::from_be_bytes(*b"GURL");
+    let event = Event::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
+        gurl,
+        gurl,
+        Some(&target),
+        -1,
+        0,
+    );
+    event.setParamDescriptor_forKeyword(
+        &Event::descriptorWithString(&NSString::from_str(link)),
+        u32::from_be_bytes(*b"----"),
+    );
+    event
+        .sendEventWithOptions_timeout_error(Options::NoReply | Options::NeverInteract, 5.0)
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "Allow AI Task Board to control ChatGPT under Privacy & Security > Automation. {e}"
+            )
+        })?;
+    if let Some(app) = App::runningApplicationWithProcessIdentifier(pid) {
+        app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn verify_exact_profile_and_daemon() {
+    let p = json!({"profile":"/demo/user","home":"/demo/codex"});
+    let data=b"\x02\0\0\0/app\0\0/app\0--user-data-dir=/demo/user\0CODEX_HOME=/demo/codex\0CODEX_APP_SERVER_USE_LOCAL_DAEMON=1\0";
+    assert!(matches_process(data, &p, true).unwrap());
+    assert!(!matches_process(&data[..data.len() - 3], &p, true).unwrap());
+    assert!(!matches_process(
+        data,
+        &json!({"profile":"/demo/use","home":"/demo/codex"}),
+        true
+    )
+    .unwrap());
+}
