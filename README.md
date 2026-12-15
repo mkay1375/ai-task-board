@@ -18,12 +18,9 @@ A native macOS board for Codex chats and GitHub pull requests. Track active work
 
 ## Getting started
 
-1. **Check your Mac.** Open the **Apple menu** → **About This Mac**. JAB requires macOS 13 or later.
-2. **Download the right disk image** from [GitHub Releases](https://github.com/mkay1375/jab/releases/latest). For an Apple **Chip** (M1, M2 or newer), choose the file ending in `_aarch64.dmg`. For an Intel **Processor**, choose `_x86_64.dmg`.
-3. **Install JAB.** Open the DMG, drag **JAB** to **Applications**, then eject the disk image.
-4. **Open JAB** from **Applications**. If macOS can’t verify the developer, follow [the Gatekeeper steps below](#if-gatekeeper-blocks-jab).
-5. **Set up your board.** Choose **Start empty** for a new board. Moving from AI Task Board? [Back up and import your old board](docs/setup.md#import-a-stopped-board) using **Import folder**.
-6. **Start a chat in Codex.** JAB picks it up automatically. You can browse chats offline without signing in to GitHub.
+1. **Download JAB** for [Apple Silicon](https://github.com/mkay1375/jab/releases/download/v0.1.0/JAB_0.1.0_aarch64.dmg) or [Intel](https://github.com/mkay1375/jab/releases/download/v0.1.0/JAB_0.1.0_x86_64.dmg).
+2. **Install JAB** by opening the DMG and dragging **JAB** to **Applications**.
+3. **Open JAB** from **Applications**. If macOS can’t verify the developer, follow [the Gatekeeper steps below](#if-gatekeeper-blocks-jab).
 
 ### If Gatekeeper blocks JAB
 
